@@ -874,182 +874,201 @@
                 </div>
             </div>
 
-            <!-- Section 3: Detailed Button Guide (Dual Mode: XiaoZhi & Chronchi) -->
+            <!-- Section 3: Detailed Button Guide (Dual Mode: XiaoZhi & Chronos) -->
             <div class="doc-section" style="margin-top:28px;">
                 <div class="doc-section-title">
-                    <span>🎮</span> Panduan Lengkap Fungsi Ke-3 Tombol Fisik (Dual Mode)
+                    <span>🎮</span> Panduan Lengkap Fungsi Ke-3 Tombol Fisik (Dual Mode: XiaoZhi &amp; Chronos)
                 </div>
                 <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
-                    Perangkat dilengkapi 3 tombol fisik taktil serbaguna dengan dukungan gestur cerdas (<strong>Klik 1x</strong>, <strong>Klik 2x Cepat</strong>, <strong>Klik 3x Cepat</strong>, dan <strong>Tekan Tahan / Long Press</strong>). Fungsi tombol otomatis beradaptasi sesuai mode aktif saat ini:
+                    Perangkat dilengkapi 3 tombol fisik taktil serbaguna dengan dukungan gestur cerdas (<strong>1x Klik</strong>, <strong>2x Klik</strong>, <strong>3x Klik</strong>, dan <strong>Tekan Tahan / Long Press</strong>). Fungsi tombol otomatis beradaptasi sesuai mode aktif saat ini:
                 </div>
 
                 <div class="doc-tip" style="margin-bottom:16px;">
                     <strong>🔄 Cara Berpindah Antar Mode (Switch Mode):</strong><br>
-                    • <strong>Dari XiaoZhi ke Chronchi:</strong> Tekan <strong>3x Cepat Tombol BOOT (GPIO 0)</strong> atau <strong>2x Cepat Tombol VOL DOWN (GPIO 46)</strong>.<br>
-                    • <strong>Dari Chronchi kembali ke XiaoZhi:</strong> Tekan <strong>3x Cepat Tombol BOOT (GPIO 0)</strong> atau <strong>2x Cepat Tombol VOL DOWN (GPIO 46)</strong>.
+                    • <strong>Dari XiaoZhi ke Chronos:</strong> Tekan <strong>3x Klik Tombol BOOT (GPIO 0)</strong> atau <strong>2x Klik Tombol VOL DOWN (GPIO 46)</strong>.<br>
+                    • <strong>Dari Chronos kembali ke XiaoZhi:</strong> Tekan <strong>3x Klik Tombol BOOT (GPIO 0)</strong> atau <strong>2x Klik Tombol VOL DOWN (GPIO 46)</strong>.
                 </div>
 
-                <!-- Sub-tabel 1: Mode XiaoZhi -->
-                <div style="font-size:14px; font-weight:700; color:var(--app-text); margin:18px 0 8px; display:flex; align-items:center; gap:6px;">
-                    <span>🤖</span> 1. Fungsi Tombol pada Mode XiaoZhi (Voice Assistant AI &amp; YouTube Multimedia)
-                </div>
                 <div style="overflow-x:auto; margin-bottom:20px;">
                     <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
                         <thead>
                             <tr style="background:var(--app-surface-muted); text-align:left;">
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:22%;">Tombol &amp; Pin</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:18%;">Gestur</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:28%;">Fungsi Utama</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px;">Deskripsi / Keterangan</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:18%;">Tombol &amp; GPIO</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:18%;">Jumlah Klik / Aksi</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:32%;">Fungsi di Mode XiaoZhi (Asisten AI)</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:32%;">Fungsi di Mode Chronos (Jam Pintar / BLE)</th>
                             </tr>
                         </thead>
                         <tbody>
+                            <!-- ================= TOMBOL 1: BOOT (GPIO 0) ================= -->
                             <tr>
-                                <td rowspan="4" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 1: BOOT<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 0</span>
+                                <td rowspan="4" style="padding:12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top; background:rgba(99, 102, 241, 0.03);">
+                                    <div style="font-weight:700; font-size:13px; color:var(--app-brand); margin-bottom:4px;">Tombol 1: BOOT</div>
+                                    <span style="display:inline-block; font-size:11px; font-family:monospace; background:rgba(99, 102, 241, 0.12); color:var(--app-brand); padding:2px 6px; border-radius:4px;">GPIO 0</span>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Bicara / Stop / Interupsi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">
-                                    • Stop lagu YouTube jika sedang diputar.<br>
-                                    • Interupsi suara AI jika AI sedang berbicara.<br>
-                                    • Mulai mendengarkan tanpa wake-word jika standby (Toggle Chat).
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    1x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Single Click)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-sky); margin-bottom:4px;">Bicara / Stop / Interupsi:</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        • Jika standby: langsung bicara tanpa wake word.<br>
+                                        • Jika AI bicara: interupsi/stop suara AI.<br>
+                                        • Jika musik YouTube jalan: stop musik.
+                                    </div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#8b5cf6; margin-bottom:4px;">Ganti Halaman Layar Jam (Cycle Screen):</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Beralih antara: Jam Utama &rarr; Cuaca &rarr; Notifikasi HP &rarr; Pemutar Musik &rarr; Info Baterai.
+                                    </div>
                                 </td>
                             </tr>
                             <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-brand); font-weight:600;">Putar Lagu Uji YouTube</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Langsung memutar lagu pengujian audio remix dari YouTube secara instan.</td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    2x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Double Click)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:4px;">Ganti Tema Layar:</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Beralih instan antara Thema 1 Robot Mascot (wajah animasi) &harr; Thema 2 WhatsApp Bubble Chat.
+                                    </div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#8b5cf6; margin-bottom:4px;">Ganti Mode Warna Layar:</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Beralih antara Dark Mode (gelap) &harr; Light Mode (terang).
+                                    </div>
+                                </td>
                             </tr>
                             <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 3x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#8b5cf6; font-weight:600;">Switch ke Mode Chronchi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Beralih ke mode Smartwatch / BLE companion (jam pintar).</td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    3x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Triple Click)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#8b5cf6; margin-bottom:2px;">Beralih ke Mode Chronos</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">(Masuk ke tampilan jam pintar &amp; aktifkan BLE).</div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:2px;">Beralih kembali ke Mode XiaoZhi</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">(Kembali ke Asisten Suara AI).</div>
+                                </td>
                             </tr>
                             <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Tekan Tahan (&gt;3s)</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#ef4444; font-weight:600;">Reset / Portal Wi-Fi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Membuka kembali hotspot Web Config (192.168.4.1) untuk ganti SSID / Wi-Fi.</td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    Tekan Tahan<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Long Press)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#ef4444; margin-bottom:4px;">Reset Wi-Fi / Hotspot Config (&gt; 3 detik):</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Membuka web konfigurasi 192.168.4.1 untuk ganti Wi-Fi.
+                                    </div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#ea580c; margin-bottom:4px;">Find Phone / Cari Ponsel (&gt; 1.5 detik):</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Mengirim sinyal Bluetooth ke HP agar berdering kencang.
+                                    </div>
+                                </td>
                             </tr>
 
-                            <tr style="background:var(--app-surface);">
-                                <td rowspan="3" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 2: VOL UP<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 14</span>
+                            <!-- ================= TOMBOL 2: VOL UP (GPIO 14) ================= -->
+                            <tr style="background:rgba(255, 255, 255, 0.015);">
+                                <td rowspan="3" style="padding:12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top; background:rgba(99, 102, 241, 0.03);">
+                                    <div style="font-weight:700; font-size:13px; color:var(--app-brand); margin-bottom:4px;">Tombol 2: VOL UP</div>
+                                    <span style="display:inline-block; font-size:11px; font-family:monospace; background:rgba(99, 102, 241, 0.12); color:var(--app-brand); padding:2px 6px; border-radius:4px;">GPIO 14</span>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Volume +10% / Zoom In</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">
-                                    • Naikkan volume speaker +10%.<br>
-                                    • Jika live streaming kamera aktif di layar: Zoom In (1x → 2x → 3x hingga 10x).
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    1x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Single Click)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-sky); margin-bottom:4px;">Volume Speaker +10%</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        (Jika kamera live streaming aktif: Zoom In pembesaran 1x s/d 10x).
+                                    </div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-sky); margin-bottom:4px;">Volume +10% &amp; Next Track:</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Menaikkan volume dan ganti ke lagu selanjutnya di HP (atau shutter foto jika kamera HP aktif).
+                                    </div>
                                 </td>
                             </tr>
-                            <tr style="background:var(--app-surface);">
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-brand); font-weight:600;">Rotasi Layar 180°</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Memutar tampilan layar ST7789 180 derajat seketika tanpa perlu restart.</td>
+                            <tr style="background:rgba(255, 255, 255, 0.015);">
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    2x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Double Click)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:4px;">Rotasi Layar 180°</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Membalik orientasi layar ST7789 secara instan tanpa reboot.
+                                    </div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:4px;">Rotasi Layar 180°</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Membalik orientasi layar ST7789 secara instan tanpa reboot.
+                                    </div>
+                                </td>
                             </tr>
-                            <tr style="background:var(--app-surface);">
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Tekan Tahan</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-brand); font-weight:600;">Volume Maksimal (100%)</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Mengatur volume speaker langsung ke batas tertinggi 100% MAX.</td>
+                            <tr style="background:rgba(255, 255, 255, 0.015);">
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    Tekan Tahan<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Long Press)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:2px;">Volume Maksimal (100% MAX).</div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:4px;">Volume 100% MAX &amp; Play/Pause Musik</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Mengatur volume maksimal &amp; toggle lagu di HP.
+                                    </div>
+                                </td>
                             </tr>
 
+                            <!-- ================= TOMBOL 3: VOL DOWN (GPIO 46) ================= -->
                             <tr>
-                                <td rowspan="3" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 3: VOL DOWN<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 46</span>
+                                <td rowspan="3" style="padding:12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top; background:rgba(99, 102, 241, 0.03);">
+                                    <div style="font-weight:700; font-size:13px; color:var(--app-brand); margin-bottom:4px;">Tombol 3: VOL DOWN</div>
+                                    <span style="display:inline-block; font-size:11px; font-family:monospace; background:rgba(99, 102, 241, 0.12); color:var(--app-brand); padding:2px 6px; border-radius:4px;">GPIO 46</span>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Volume -10% / Zoom Out</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">
-                                    • Turunkan volume speaker -10%.<br>
-                                    • Jika live streaming kamera aktif di layar: Zoom Out perkecil gambar.
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    1x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Single Click)</span>
                                 </td>
-                            </tr>
-                            <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#8b5cf6; font-weight:600;">Switch ke Mode Chronchi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Beralih antara mode Asisten Suara AI dan mode Jam Pintar / BLE Companion.</td>
-                            </tr>
-                            <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Tekan Tahan</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#ef4444; font-weight:600;">Mute Suara (0%)</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Membisukan audio seketika (Volume 0%).</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <!-- Sub-tabel 2: Mode Chronchi -->
-                <div style="font-size:14px; font-weight:700; color:var(--app-text); margin:18px 0 8px; display:flex; align-items:center; gap:6px;">
-                    <span>⌚</span> 2. Fungsi Tombol pada Mode Chronchi (Smartwatch &amp; Phone Companion via Chronos BLE)
-                </div>
-                <div style="overflow-x:auto; margin-bottom:16px;">
-                    <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
-                        <thead>
-                            <tr style="background:var(--app-surface-muted); text-align:left;">
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:22%;">Tombol &amp; Pin</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:18%;">Gestur</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:28%;">Fungsi Utama</th>
-                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px;">Deskripsi / Keterangan</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td rowspan="4" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 1: BOOT<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 0</span>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-sky); margin-bottom:4px;">Volume Speaker -10%</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        (Jika kamera live streaming aktif: Zoom Out perkecil gambar).
+                                    </div>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Ganti Layar (Cycle Screen)</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">
-                                    Berpindah layar secara berurutan:<br>
-                                    <strong>Jam Utama ➔ Navigasi Maps ➔ Notifikasi ➔ Cuaca ➔ Kontrol Musik ➔ Status HP ➔ kembali ke Jam</strong>.
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-sky); margin-bottom:4px;">Volume -10% &amp; Previous Track:</div>
+                                    <div style="color:var(--app-muted); font-size:12px;">
+                                        Menurunkan volume dan putar ulang lagu sebelumnya di HP.
+                                    </div>
                                 </td>
                             </tr>
                             <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-brand); font-weight:600;">Toggle Dark / Light Mode</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Mengganti mode warna tema tampilan jam (Gelap / Terang / Preset Tema).</td>
-                            </tr>
-                            <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 3x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#8b5cf6; font-weight:600;">Switch ke Mode XiaoZhi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Kembali ke mode Asisten Suara AI XiaoZhi.</td>
-                            </tr>
-                            <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Tekan Tahan (1.5 detik)</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#ea580c; font-weight:600;">Find Phone (Cari Ponsel)</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Mengirim sinyal Bluetooth BLE ke ponsel agar berdering kencang untuk dicari saat terselip.</td>
-                            </tr>
-
-                            <tr style="background:var(--app-surface);">
-                                <td rowspan="2" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 2: VOL UP<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 14</span>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    2x Klik<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Double Click)</span>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Camera Shutter / Next Music</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">
-                                    • Jika kamera HP sedang dibuka: <strong>Ambil Foto (Shutter Remote Nirkabel)</strong>.<br>
-                                    • Jika pemutar musik HP sedang aktif: <strong>Lagu Berikutnya (Next Track)</strong>.
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#8b5cf6; margin-bottom:2px;">Beralih cepat ke Mode Chronos (Jam Pintar).</div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:var(--app-brand); margin-bottom:2px;">Beralih cepat kembali ke Mode XiaoZhi (Asisten AI).</div>
                                 </td>
                             </tr>
-                            <tr style="background:var(--app-surface);">
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-brand); font-weight:600;">Rotasi Layar 180°</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Memutar tampilan layar sebesar 180 derajat seketika.</td>
-                            </tr>
-
                             <tr>
-                                <td rowspan="2" style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; font-weight:700; color:var(--app-brand); vertical-align:top;">
-                                    Tombol 3: VOL DOWN<br><span style="font-size:11px; font-family:monospace; color:var(--app-muted);">GPIO 46</span>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text); vertical-align:top;">
+                                    Tekan Tahan<br><span style="font-size:11px; color:var(--app-muted); font-weight:normal;">(Long Press)</span>
                                 </td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 1x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:var(--app-sky); font-weight:600;">Previous Track Musik</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Kembali ke lagu sebelumnya pada pemutar musik smartphone.</td>
-                            </tr>
-                            <tr>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px;"><strong>Klik 2x</strong></td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:13px; color:#8b5cf6; font-weight:600;">Switch ke Mode XiaoZhi</td>
-                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Beralih kembali ke Mode Asisten Suara AI XiaoZhi.</td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#ef4444; margin-bottom:2px;">Mute Suara (Volume 0%) seketika (Hening).</div>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; line-height:1.6; vertical-align:top;">
+                                    <div style="font-weight:700; color:#ef4444; margin-bottom:2px;">Mute Suara (Volume 0%) &amp; kecilkan volume HP.</div>
+                                </td>
                             </tr>
                         </tbody>
                     </table>
