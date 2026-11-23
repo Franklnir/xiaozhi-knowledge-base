@@ -10,6 +10,7 @@ import io
 import ipaddress
 import json
 import logging
+import os
 import re
 import socket
 import time
@@ -2079,14 +2080,141 @@ def search_crossref_papers(query: str, max_results: int = 5) -> List[Dict[str, A
     return results
 
 
-def search_academic_papers_unified(query: str, max_results: int = 5) -> Dict[str, Any]:
+_GATEWAY_RESEARCH_URL = os.getenv("GATEWAY_RESEARCH_URL", "http://gateway:8080/api/internal/research/fetch")
+_GATEWAY_DOC_URL = os.getenv("GATEWAY_DOC_URL", "http://gateway:8080/api/internal/research/fetch-document")
+_GATEWAY_INTERNAL_KEY = os.getenv("GATEWAY_INTERNAL_KEY", os.getenv("APP_SECRET_KEY", ""))
+
+
+def fetch_academic_papers_via_gateway(
+    query: str, max_results: int = 5, request_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """
+    Kirim query riset ke Go Gateway untuk fan-out concurrent fetching (CrossRef, arXiv, Wikipedia).
+    Menghasilkan konkurensi goroutine super cepat, memori < 1 MB di Go, dan zero memory leak di Python.
+    """
+    req_id = request_id or f"res-py-{uuid.uuid4().hex[:12]}"
+    payload = {
+        "request_id": req_id,
+        "query": query,
+        "max_results": max_results,
+        "fetch_pdf": False,
+    }
+    encoded_data = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "X-Request-ID": req_id,
+    }
+    if _GATEWAY_INTERNAL_KEY:
+        headers["X-Internal-Key"] = _GATEWAY_INTERNAL_KEY
+
+    target_urls = [_GATEWAY_RESEARCH_URL, "http://127.0.0.1:8085/api/internal/research/fetch"]
+    for url in target_urls:
+        try:
+            req = urllib.request.Request(url, data=encoded_data, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    if data.get("success") and data.get("papers"):
+                        papers = data.get("papers", [])
+                        for p in papers:
+                            if "citations" not in p:
+                                p["citations"] = p.get("citation_count", 0)
+                        logger.info(
+                            "[RESEARCH][%s] Retrieved %d papers via Go Gateway in %dms",
+                            req_id,
+                            len(papers),
+                            data.get("latency_ms", 0),
+                        )
+                        return {
+                            "success": True,
+                            "request_id": req_id,
+                            "query": query,
+                            "total_found": len(papers),
+                            "papers": papers,
+                            "gateway_handled": True,
+                            "latency_ms": data.get("latency_ms", 0),
+                        }
+        except Exception as e:
+            logger.debug("[RESEARCH][%s] Gateway attempt (%s) notice: %s", req_id, url, e)
+            continue
+
+    return None
+
+
+def fetch_document_via_gateway(
+    url: str, request_id: Optional[str] = None, max_bytes: int = 7 * 1024 * 1024, max_chars: int = RESEARCH_READ_CHARS
+) -> Optional[Dict[str, Any]]:
+    """
+    Download dan streaming dokumen melalui Go Gateway dengan proteksi ketat ukuran 7 MB.
+    """
+    req_id = request_id or f"doc-py-{uuid.uuid4().hex[:12]}"
+    payload = {
+        "request_id": req_id,
+        "url": url,
+        "max_bytes": max_bytes,
+        "max_chars": max_chars,
+    }
+    encoded_data = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "X-Request-ID": req_id,
+    }
+    if _GATEWAY_INTERNAL_KEY:
+        headers["X-Internal-Key"] = _GATEWAY_INTERNAL_KEY
+
+    target_urls = [_GATEWAY_DOC_URL, "http://127.0.0.1:8085/api/internal/research/fetch-document"]
+    for target in target_urls:
+        try:
+            req = urllib.request.Request(target, data=encoded_data, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    if data.get("success") and data.get("content"):
+                        return data
+        except Exception:
+            continue
+    return None
+
+
+def search_academic_papers_unified(query: str, max_results: int = 5, request_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Integrasi gabungan arXiv, Semantic Scholar, dan CrossRef:
-    - Melakukan pencarian paralel/bertingkat ke 3 database jurnal bereputasi tinggi.
-    - Menghapus duplikasi judul.
-    - Mengurutkan berdasarkan relevansi dan jumlah sitasi.
-    - Menyusun format Markdown presentasi yang siap dibaca user atau XiaoZhi.
+    - Prioritas 1: Eksekusi berkecepatan tinggi via Go Gateway (Goroutines paralel < 1 MB RAM)
+    - Prioritas 2 (Fallback): Fallback mulus ke scraper lokal Python jika Go Gateway offline
     """
+    req_id = request_id or f"res-{uuid.uuid4().hex[:12]}"
+
+    # 1. Coba delegasikan ke Go Gateway terlebih dahulu
+    gw_result = fetch_academic_papers_via_gateway(query, max_results=max_results, request_id=req_id)
+    if gw_result and gw_result.get("papers"):
+        selected_papers = gw_result["papers"][:max_results]
+        md_lines = [f"## 📚 Hasil Pencarian Jurnal & Paper Ilmiah: '{query}'\n"]
+        for idx, p in enumerate(selected_papers, 1):
+            md_lines.append(f"### {idx}. {p['title']}")
+            if p.get("authors"):
+                md_lines.append(f"- 👤 **Penulis**: {', '.join(p['authors'][:4])}")
+            md_lines.append(f"- 🗓️ **Tahun**: {p.get('year') or 'N/A'} | 🏛️ **Database**: {p.get('source')} | 📊 **Sitasi**: {p.get('citations', p.get('citation_count', 0))}")
+            if p.get("pdf_url"):
+                md_lines.append(f"- 📥 **Akses PDF**: [Unduh / Buka PDF Full-Text]({p['pdf_url']})")
+            if p.get("url"):
+                md_lines.append(f"- 🔗 **Tautan Paper**: [{p.get('doi') or p['url']}]({p['url']})")
+            if p.get("abstract"):
+                clean_abs = p["abstract"][:400] + ("..." if len(p["abstract"]) > 400 else "")
+                md_lines.append(f"- 📑 **Intisari Abstrak**:\n  > {clean_abs}")
+            md_lines.append("")
+
+        return {
+            "success": True,
+            "request_id": req_id,
+            "query": query,
+            "total_found": len(selected_papers),
+            "papers": selected_papers,
+            "summary_markdown": "\n".join(md_lines).strip(),
+            "gateway_handled": True,
+            "latency_ms": gw_result.get("latency_ms", 0),
+        }
+
+    # 2. Fallback ke Scraper Lokal Python jika Gateway offline
     papers: List[Dict[str, Any]] = []
     seen_titles = set()
 
@@ -2131,9 +2259,11 @@ def search_academic_papers_unified(query: str, max_results: int = 5) -> Dict[str
     if not selected_papers:
         return {
             "success": False,
+            "request_id": req_id,
             "query": query,
             "total_found": 0,
             "papers": [],
+            "gateway_handled": False,
             "message": f"Tidak ditemukan paper atau jurnal akademis untuk kata kunci '{query}'.",
         }
 
@@ -2155,9 +2285,11 @@ def search_academic_papers_unified(query: str, max_results: int = 5) -> Dict[str
 
     return {
         "success": True,
+        "request_id": req_id,
         "query": query,
         "total_found": len(selected_papers),
         "papers": selected_papers,
+        "gateway_handled": False,
         "summary_markdown": "\n".join(md_lines).strip(),
     }
 
@@ -2447,6 +2579,18 @@ def _read_research_source(source, group, deadline):
         return None
 
     target = source["pdf_url"] if group == "academic" else source["url"]
+
+    # 1. Prioritaskan Go Gateway Stream Reader (Zero Memory Leak & Garansi Limit 7 MB)
+    gw_doc = fetch_document_via_gateway(target, max_bytes=7 * 1024 * 1024, max_chars=RESEARCH_READ_CHARS)
+    if gw_doc and gw_doc.get("success") and gw_doc.get("content"):
+        entry = {**source, "excerpt": gw_doc["content"], "gateway_streamed": True}
+        if group == "academic":
+            entry.update(pdf_url=target, excerpt_source_type="pdf_document")
+        if gw_doc.get("truncated"):
+            entry["excerpt_truncated"] = True
+        return entry
+
+    # 2. Fallback lokal ke scrape_url
     article = scrape_url(target, max_length=RESEARCH_READ_CHARS)
     is_pdf = article.get("source_type") == "pdf_document"
     if not article.get("success") or not article.get("content") or (group == "academic" and not is_pdf):

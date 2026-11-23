@@ -20,6 +20,7 @@ import (
 	"gateway-go/internal/handler"
 	"gateway-go/internal/hub"
 	"gateway-go/internal/relaymqtt"
+	"gateway-go/internal/research"
 	"gateway-go/internal/store"
 )
 
@@ -65,6 +66,8 @@ func main() {
 	wsHandler := handler.NewWSDeviceHandler(cfg, deviceStore, audioStore, sseHub, deviceHub)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
+	researchService := research.NewService()
+	researchHandler := handler.NewResearchHandler(cfg, researchService)
 
 	// Router
 	r := chi.NewRouter()
@@ -72,10 +75,13 @@ func main() {
 	// Essential Middlewares (Zero-bloat)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var randomID [16]byte
-			_, _ = rand.Read(randomID[:])
-			id := "req-" + hex.EncodeToString(randomID[:])
-			r.Header.Set("X-Request-ID", id)
+			id := r.Header.Get("X-Request-ID")
+			if id == "" {
+				var randomID [16]byte
+				_, _ = rand.Read(randomID[:])
+				id = "req-" + hex.EncodeToString(randomID[:])
+				r.Header.Set("X-Request-ID", id)
+			}
 			w.Header().Set("X-Request-ID", id)
 			next.ServeHTTP(w, r)
 		})
@@ -129,6 +135,10 @@ func main() {
 
 	// High-Performance Audio Streaming Pipeline
 	r.Get("/api/audio/stream/{video_id}", streamHandler.HandleStream)
+
+	// High-Performance Concurrent Research & Document Fetcher Pipeline
+	r.Post("/api/internal/research/fetch", researchHandler.HandleFetchResearch)
+	r.Post("/api/internal/research/fetch-document", researchHandler.HandleFetchDocument)
 
 	server := &http.Server{
 		Addr:        ":" + cfg.Port,
