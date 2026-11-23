@@ -39,6 +39,11 @@ def test_mcp_overlay_gating_behavior(tmp_path, monkeypatch):
     assert res_hist.status_code == 200
     assert "id=\"mcpRequiredOverlay\"" in res_hist.text
 
+    # Access /penelitian without MCP connection -> should show mcpRequiredOverlay
+    res_research = client.get("/penelitian", cookies={SESSION_COOKIE: user_token})
+    assert res_research.status_code == 200
+    assert "id=\"mcpRequiredOverlay\"" in res_research.text
+
     # Access /dokumentasi without MCP connection -> MUST NOT show mcpRequiredOverlay
     res_doc = client.get("/dokumentasi", cookies={SESSION_COOKIE: user_token})
     assert res_doc.status_code == 200
