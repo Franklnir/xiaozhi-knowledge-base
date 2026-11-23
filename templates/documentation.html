@@ -389,7 +389,7 @@
 
     <!-- Tabs -->
     {% set doc_topics = [
-        ('quickstart', '🚀 Alur Cepat (0-100)'),
+        ('quickstart', '🚀 Alur Cara Penggunaan XiaoZhi AI'),
         ('hardware', '⚡ Pinout ESP32-S3 & Layar'),
         ('hardware-es3c28p', '📱 ES3C28P 2.8" Touchscreen'),
         ('hardware-c3', '🔌 Pinout ESP32-C3'),
@@ -416,7 +416,7 @@
     </label>
 
     <!-- ======================================================== -->
-    <!-- TAB 1: 🚀 ALUR CEPAT MULAI DARI NOL (PANDUAN 5 LANGKAH)   -->
+    <!-- TAB 1: 🚀 ALUR CARA PENGGUNAAN XIAOZHI AI (5 LANGKAH)   -->
     <!-- ======================================================== -->
     <div id="tab-quickstart" class="doc-tab-content active">
         <div class="app-card">
@@ -424,7 +424,7 @@
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:12px;">
                     <div>
                         <div class="doc-section-title" style="margin-bottom:6px;">
-                            <span>🚀</span> Alur Cepat Mulai Dari Nol (Zero to Hero)
+                            <span>🚀</span> Alur Cara Penggunaan XiaoZhi AI
                         </div>
                         <div style="font-size:13.5px; color:var(--app-muted); line-height:1.6;">
                             Panduan berurutan untuk pengguna baru. Dari board ESP32 kosong hingga asisten suara XiaoZhi aktif 100% dengan otak lokal di <strong>xiaozhiscig.biz.id</strong>.
@@ -492,6 +492,22 @@
 
                     <div style="font-size:13px; color:var(--app-muted); line-height:1.65; margin-bottom:14px;">
                         Hubungkan board ESP32 Anda ke komputer menggunakan kabel data USB Type-C yang mendukung transfer data (bukan sekadar kabel casan).
+                    </div>
+
+                    <!-- Keterangan Kapan Perlu Flash -->
+                    <div style="background:rgba(37, 99, 235, 0.08); border-left:4px solid #2563eb; padding:12px 14px; border-radius:6px; margin-bottom:14px; font-size:12.5px; line-height:1.6; color:var(--app-text);">
+                        <div style="font-weight:800; color:#2563eb; margin-bottom:4px; display:flex; align-items:center; gap:6px;">
+                            <span>📌</span> Kapan Anda Perlu Melakukan Flash Firmware?
+                        </div>
+                        <div>Lakukan proses flash ini apabila:</div>
+                        <ul style="margin:4px 0 6px 18px; padding:0;">
+                            <li>Board ESP32 Anda <strong>belum pernah di-flash</strong> firmware XiaoZhi sebelumnya (board baru dari toko).</li>
+                            <li>Ingin melakukan <strong>update ke versi firmware resmi terbaru</strong> untuk mendapatkan fitur dan stabilitas terkini.</li>
+                            <li>Ingin <strong>mengecek atau memilih versi firmware yang cocok</strong> dengan tipe modul hardware Anda (misal ESP32-S3 N16R8, ESP32-C3, atau ES3C28P 2.8" Touchscreen).</li>
+                        </ul>
+                        <div style="color:var(--app-muted); font-size:12px;">
+                            💡 <em>Catatan: Jika board Anda sudah pernah di-flash firmware yang cocok dan masih berjalan normal, Anda dapat langsung melewati langkah ini dan lanjut ke <strong>Langkah 2: Setup Wi-Fi</strong>.</em>
+                        </div>
                     </div>
 
                     <ol style="margin:0 0 16px 20px; padding:0; font-size:13px; color:var(--app-text); line-height:1.7;">
@@ -4903,7 +4919,7 @@
                 </div>
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                     <button type="button" onclick="switchTab('quickstart'); window.scrollTo({top:0, behavior:'smooth'});" class="app-button app-button-primary" style="font-size:13px; font-weight:800; padding:10px 18px; cursor:pointer;">
-                        <span>🚀 Mulai Dari Alur Cepat (0-100)</span>
+                        <span>🚀 Mulai Dari Alur Cara Penggunaan XiaoZhi AI</span>
                     </button>
                     <button type="button" onclick="switchTab('mcp'); window.scrollTo({top:0, behavior:'smooth'});" class="app-button app-button-secondary" style="font-size:13px; font-weight:750; padding:10px 18px; cursor:pointer;">
                         <span>🛠️ Lihat Panduan MCP Setup &amp; Slot</span>
