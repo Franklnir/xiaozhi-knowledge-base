@@ -391,6 +391,7 @@
     {% set doc_topics = [
         ('quickstart', '🚀 Alur Cepat (0-100)'),
         ('hardware', '⚡ Pinout ESP32-S3 & Layar'),
+        ('hardware-es3c28p', '📱 ES3C28P 2.8" Touchscreen'),
         ('hardware-c3', '🔌 Pinout ESP32-C3'),
         ('mcp', '🛠️ MCP Setup & Slot'),
         ('youtube', '🎵 Musik & Playlist'),
@@ -1622,7 +1623,452 @@
         </div>
     </div>
 
-    
+    <!-- ======================================================== -->
+    <!-- TAB: 📱 LCDWIKI ES3C28P 2.8" TOUCHSCREEN (DUAL/TRIPLE)   -->
+    <!-- ======================================================== -->
+    <div id="tab-hardware-es3c28p" class="doc-tab-content">
+        <div class="app-card">
+            <!-- Section 1: Ringkasan & Spesifikasi Hardware -->
+            <div class="doc-section">
+                <div class="doc-section-title">
+                    <span>📱</span> Panduan Pinout &amp; Cara Penggunaan LCDWiki ES3C28P 2.8" Touchscreen
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:16px;">
+                    Dokumentasi resmi untuk modul <strong>LCDWiki ES3C28P (2.8 inch ESP32-S3 Capacitive Touch Display)</strong>. Modul pintar all-in-one ini mengintegrasikan mikrokontroler <strong>ESP32-S3-WROOM-1-N16R8</strong> (16MB Flash, 8MB Octal PSRAM), layar <strong>2.8" IPS TFT 240×320 (ILI9341V)</strong>, chip layar sentuh kapasitif <strong>FT6336G</strong>, audio codec <strong>ES8311</strong>, amplifier <strong>FM8002E</strong>, dan slot MicroSD.
+                </div>
+
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+                    <span class="badge badge-primary">ESP32-S3 N16R8 (Dual-Core 240MHz)</span>
+                    <span class="badge" style="background:rgba(14, 165, 233, 0.15); color:#0284c7; border:1px solid rgba(14, 165, 233, 0.3);">Layar 2.8" IPS TFT (240x320)</span>
+                    <span class="badge" style="background:rgba(16, 185, 129, 0.15); color:#059669; border:1px solid rgba(16, 185, 129, 0.3);">Capacitive Touch FT6336G</span>
+                    <span class="badge" style="background:rgba(139, 92, 246, 0.15); color:#7c3aed; border:1px solid rgba(139, 92, 246, 0.3);">Audio Codec ES8311 + FM8002E</span>
+                    <span class="badge" style="background:rgba(245, 158, 11, 0.15); color:#d97706; border:1px solid rgba(245, 158, 11, 0.3);">Haptic Click Feedback</span>
+                </div>
+
+                <div class="doc-tip">
+                    <strong>💡 Keunggulan Board ES3C28P (Full Touch &amp; Triple-Mode OS):</strong><br>
+                    • <strong>Navigasi Layar Sentuh Penuh:</strong> Anda tidak wajib menekan tombol fisik! Cukup ketuk atau usap layar sentuh kapasitif untuk bicara, mengatur volume, membalik layar, hingga beralih mode.<br>
+                    • <strong>Tiga Mode Sistem Operasi:</strong> Mendukung <strong>Mode 0 (XiaoZhi Asisten AI)</strong>, <strong>Mode 1 (Chronchi Smartwatch BLE via Chronos App)</strong>, dan <strong>Mode 2 (Nova OS Dashboard &amp; App Launcher)</strong>.<br>
+                    • <strong>Firmware Siap Pakai:</strong> Di repositori tersedia berkas firmware siap flash <code>ES3C28P v2.bin</code> dan <code>ES3C28P V6.bin</code>.
+                </div>
+            </div>
+
+            <!-- Section 2: Spesifikasi Hardware Ringkas -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>⚙️</span> Spesifikasi Teknis Board ES3C28P
+                </div>
+                <div style="overflow-x:auto; margin-bottom:16px;">
+                    <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
+                        <thead>
+                            <tr style="background:var(--app-surface-muted); text-align:left;">
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:28%;">Komponen / Bagian</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:35%;">Spesifikasi &amp; Tipe Chip</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px;">Keterangan &amp; Antarmuka</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">Mikrokontroler Utama</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">ESP32-S3-WROOM-1-N16R8 (Dual-Core LX7 @ 240MHz)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">16MB QSPI Flash + 8MB Octal PSRAM. Wi-Fi 2.4GHz + BLE 5.0.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">Panel Layar TFT</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">2.8 Inch IPS TFT LCD (Resolusi 240×320 Piksel, 65K Warna RGB565)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Driver IC ILI9341 / ILI9341V via jalur SPI 4-wire (SPI3_HOST).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">Panel Sentuh (Touchscreen)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">Capacitive Multi-Touch FT6336G</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Komunikasi I2C (Alamat 0x38, SCL: IO15, SDA: IO16, INT: IO17).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">Audio Codec &amp; Speaker</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">ES8311 DAC/ADC + FM8002E Power Amp (3W) + Onboard MEMS Mic</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">I2S Full-Duplex 24.000 Hz, kontrol amplifier via GPIO 1 (Low-active).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">RGB LED &amp; Baterai</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">1x WS2812 Addressable RGB LED (IO42) &amp; Sensor Baterai ADC (IO9)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Mendukung soket baterai Li-Po 3.7V dengan pembacaan persentase akurat.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">Slot Penyimpanan</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">MicroSD Card Slot SDIO 4-bit (IO38, IO39, IO40, IO41, IO47, IO48)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Dapat membaca playlist lagu lokal WAV/MP3 dan dokumen dari SD Card.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Section 3: Tabel Pinout Lengkap -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>⚡</span> Tabel Pinout Lengkap GPIO LCDWiki ES3C28P
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
+                    Semua pin periferal sudah terhubung secara onboard pada PCB modul ES3C28P tanpa memerlukan solder kabel tambahan:
+                </div>
+
+                <div style="overflow-x:auto; margin-bottom:16px;">
+                    <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
+                        <thead>
+                            <tr style="background:var(--app-surface-muted); text-align:left;">
+                                <th style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; width:15%;">Pin GPIO</th>
+                                <th style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; width:28%;">Fungsi Hardware</th>
+                                <th style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px;">Keterangan &amp; Konfigurasi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO0</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;"><strong>Tombol BOOT Fisik</strong></td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Tombol taktil hardware untuk download mode saat boot, atau aksi multi-klik saat berjalan.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO1</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;"><strong>PA Enable (FM8002E)</strong></td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Power amplifier audio speaker enable (Low active = menyala).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO4</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">I2S MCLK</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Master clock audio ke chip ES8311.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO5</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">I2S BCLK</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Bit clock I2S audio.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO6</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">I2S DIN</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Data input audio (MEMS Microphone ke ESP32-S3).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO7</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">I2S WS (LRCK)</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Word select / Left-Right clock audio.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO8</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">I2S DOUT</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Data output audio (ESP32-S3 ke codec ES8311 &amp; speaker).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO9</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">BAT ADC</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Deteksi voltase baterai (ADC1 Channel 8, pembagi tegangan R1/R2).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO10</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD CS</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Chip Select layar ILI9341V (Low-active).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO11</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD MOSI</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">SPI Data Out ke layar.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO12</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD SCK</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">SPI Clock layar (hingga 40MHz DMA).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO13</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD MISO</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">SPI Data In dari layar (read ID/status).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO15</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;"><strong>Shared I2C SCL</strong></td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Clock I2C bersama untuk Audio ES8311 &amp; Touch FT6336G.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO16</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;"><strong>Shared I2C SDA</strong></td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Data I2C bersama untuk Audio ES8311 &amp; Touch FT6336G.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO17</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;"><strong>Touch INT</strong></td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Sinyal interupsi sentuhan FT6336G (Low active saat layar disentuh).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO42</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">WS2812 RGB LED</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Indikator status warna RGB cerdas (listening, thinking, error, battery).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO45</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD Backlight (BL)</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Pengatur redup/terang lampu latar via PWM timer (0 - 100%).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO46</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">LCD DC (RS)</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Data / Command select layar LCD.</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">IO38 - IO48</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">MicroSD Slot (SDIO 4-bit)</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">IO38 (CLK), IO39 (D0), IO40 (CMD), IO41 (D1), IO47 (D3), IO48 (D2).</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-family:monospace; font-weight:700; color:var(--app-brand);">EN</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px;">Hardware Reset</td>
+                                <td style="padding:6px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted);">Tombol reset modul fisik (reboot sistem).</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Section 4: Panduan Kontrol Gestur Layar Sentuh -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>👆</span> Panduan Gestur Layar Sentuh (Touchscreen Gestures Guide)
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
+                    Layar sentuh kapasitif FT6336G memiliki latensi sangat rendah (polling 15ms) dengan respon visual &amp; haptic feedback. Berikut daftar gestur lengkapnya:
+                </div>
+
+                <div style="overflow-x:auto; margin-bottom:16px;">
+                    <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
+                        <thead>
+                            <tr style="background:var(--app-surface-muted); text-align:left;">
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:25%;">Gestur Sentuhan</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:25%;">Fungsi Utama</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px;">Deskripsi / Cara Pakai</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-sky);">
+                                    Ketuk 2x di Layar<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Double Tap)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Bicara / Stop / Interupsi
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    • <strong>Saat Standby:</strong> Langsung mulai bicara tanpa wake word.<br>
+                                    • <strong>Saat AI Bicara:</strong> Menghentikan percakapan AI seketika.<br>
+                                    • <strong>Saat Lagu YouTube Jalan:</strong> Menghentikan pemutaran musik.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:#8b5cf6;">
+                                    Ketuk 3x di Tengah<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Triple Tap Center)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Beralih ke Nova OS / Chronos
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Beralih dari mode Asisten Suara XiaoZhi ke tampilan <strong>Nova Mini OS Desktop</strong> atau jam pintar Chronchi.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:#8b5cf6;">
+                                    Ketuk 4x di Tengah<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Pada Layar Jam Chronchi)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Kembali ke Nova OS / XiaoZhi
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Ketuk 4 kali di tengah layar saat berada di Mode Chronchi Watch untuk kembali ke menu Nova OS / XiaoZhi.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">
+                                    Geser ke Atas di Sisi Kanan<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Swipe UP Right Edge)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Volume Speaker +10%
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Menaikkan volume speaker sebesar 10% setiap satu usapan jari ke atas di sisi kanan layar.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">
+                                    Geser ke Bawah di Sisi Kanan<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Swipe DOWN Right Edge)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Volume Speaker -10%
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Menurunkan volume speaker sebesar 10% setiap satu usapan jari ke bawah di sisi kanan layar.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">
+                                    Geser Horizontal Kiri / Kanan<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Swipe Left / Right di Chronos)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Pindah Halaman Jam / Home
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    • <strong>Swipe Kiri:</strong> Pindah ke tab berikutnya (Jam &rarr; Maps &rarr; Notif &rarr; Cuaca &rarr; Musik &rarr; Status HP).<br>
+                                    • <strong>Swipe Kanan:</strong> Langsung kembali ke Layar Jam Utama (Home).
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:#10b981;">
+                                    Ketuk 2x di Pojok Kiri Atas<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Double Tap Top-Left)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Rotasi Layar 180°
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Memutar orientasi tampilan layar 180 derajat seketika tanpa perlu restart.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:#ef4444;">
+                                    Tekan Tahan Layar &gt; 2.5 Detik<br><span style="font-size:11px; font-weight:normal; color:var(--app-muted);">(Long Press di Tengah)</span>
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Portal Wi-Fi 192.168.4.1
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    Membuka hotspot Wi-Fi setup untuk mengganti SSID &amp; password tanpa perlu menekan tombol fisik.
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700; color:var(--app-brand);">
+                                    Tekan Tahan Pojok Kanan Atas / Bawah
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:600; color:var(--app-text);">
+                                    Shortcut Volume Ekstrem
+                                </td>
+                                <td style="padding:10px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-muted); line-height:1.6;">
+                                    • <strong>Pojok Kanan Atas:</strong> Volume langsung naik ke <strong>100% MAX</strong>.<br>
+                                    • <strong>Pojok Kanan Bawah:</strong> Volume langsung <strong>MUTE (0%)</strong> seketika.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Section 5: Fungsi Tombol Fisik BOOT (GPIO 0) -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>🔘</span> Fungsi Tombol Fisik BOOT (GPIO 0) di Tiga Mode
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
+                    Meskipun pengoperasian sentuh sangat lengkap, tombol fisik <strong>BOOT (GPIO 0)</strong> tetap aktif sebagai pengendali cadangan yang responsif:
+                </div>
+
+                <div style="overflow-x:auto; margin-bottom:16px;">
+                    <table style="width:100%; border-collapse:collapse; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius);">
+                        <thead>
+                            <tr style="background:var(--app-surface-muted); text-align:left;">
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:20%;">Gestur Tombol</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:26%;">Mode XiaoZhi (AI)</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:27%;">Mode Chronchi (Smartwatch BLE)</th>
+                                <th style="padding:10px 12px; border:1px solid var(--app-border); font-size:13px; width:27%;">Mode Nova OS (Desktop)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700;">1x Klik (Single)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-sky);">Bicara / Interupsi suara AI / Stop lagu YouTube</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:#8b5cf6;">Ganti layar jam (Cycle Screen berurutan)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-brand);">Toggle antara Layar Utama &amp; Menu Aplikasi</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700;">2x Klik (Double)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-brand);">Putar lagu remix uji coba YouTube instan</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-brand);">Beralih ke Nova Mini OS</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-sky);">Beralih langsung ke Asisten AI XiaoZhi</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700;">3x Klik (Triple)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:#8b5cf6;">Beralih ke Mode Nova Mini OS / Chronchi</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-sky);">Beralih kembali ke Mode XiaoZhi AI</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:#8b5cf6;">Beralih langsung ke Mode Chronchi Smartwatch</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12.5px; font-weight:700;">Tekan Tahan (&gt;3s)</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:#ef4444;">Masuk mode konfigurasi Wi-Fi 192.168.4.1</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:var(--app-brand);">Kembali ke menu Nova Mini OS</td>
+                                <td style="padding:8px 12px; border:1px solid var(--app-border); font-size:12px; color:#ef4444;">Buka Portal Konfigurasi Wi-Fi</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Section 6: Panduan Koneksi Smartphone via Chronos App -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>⌚</span> Menghubungkan ES3C28P ke Aplikasi Smartphone Chronos
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
+                    Ketika berada di <strong>Mode Chronchi</strong>, layar 2.8 inci akan berubah menjadi jam pintar meja dengan konektivitas Bluetooth Low Energy (BLE):
+                </div>
+
+                <div class="doc-step">
+                    <div class="doc-step-number">1</div>
+                    <div class="doc-step-content">
+                        <div class="doc-step-title">Unduh Aplikasi Pendamping di Smartphone</div>
+                        <div class="doc-step-desc">
+                            Pasang aplikasi <strong>Chronos</strong> (tersedia gratis di Google Play Store &amp; Apple App Store) atau <strong>ESPBridge</strong> di HP Anda.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="doc-step">
+                    <div class="doc-step-number">2</div>
+                    <div class="doc-step-content">
+                        <div class="doc-step-title">Scan &amp; Pasangkan BLE</div>
+                        <div class="doc-step-desc">
+                            Nyalakan Bluetooth &amp; Lokasi di HP. Buka aplikasi Chronos &rarr; buka tab <strong>Watch / Devices</strong> &rarr; klik <strong>Scan</strong> &rarr; pilih perangkat bernama <strong>Chronchi</strong>.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="doc-step">
+                    <div class="doc-step-number">3</div>
+                    <div class="doc-step-content">
+                        <div class="doc-step-title">Sinkronisasi Fitur Otomatis</div>
+                        <div class="doc-step-desc">
+                            Setelah terhubung:
+                            <ul style="margin:6px 0 0 16px; padding:0; line-height:1.7;">
+                                <li><strong>Waktu &amp; Tanggal:</strong> Jam RTC internal ESP32-S3 langsung tersinkronisasi presisi hingga hitungan detik.</li>
+                                <li><strong>Notifikasi WhatsApp &amp; Panggilan:</strong> Pop-up pesan masuk, pengirim, dan isi chat akan tampil di layar disertai getaran haptic.</li>
+                                <li><strong>Navigasi Google Maps:</strong> Menampilkan petunjuk arah belokan, jarak sisa, dan perkiraan waktu tiba (ETA).</li>
+                                <li><strong>Cuaca Real-time:</strong> Menampilkan temperatur, kelembaban, dan ikon cuaca kota Anda.</li>
+                                <li><strong>Kontrol Musik HP:</strong> Play, pause, lagu berikutnya, dan atur volume HP langsung dari layar sentuh.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 7: Tips Web Portal Config 192.168.4.1 -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>🌐</span> Konfigurasi Web Portal Wi-Fi (192.168.4.1) untuk ES3C28P
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:12px;">
+                    Saat pertama kali menyalakan perangkat atau masuk ke portal Wi-Fi <code>192.168.4.1</code>:
+                </div>
+
+                <div class="doc-tip">
+                    <strong>⚡ Preset Resmi Otomatis:</strong><br>
+                    • Pada pilihan board di Web Config, pilih <strong>"2.8inch ESP32-S3 Display (ES3C28P Touch / ILI9341)"</strong>.<br>
+                    • Driver audio otomatis dikunci ke <strong><code>duplex_es8311</code></strong> (Codec I2S onboard + FM8002E amp) tanpa risiko salah pin.<br>
+                    • Pilihan kamera otomatis dinonaktifkan (<strong><code>none</code></strong>) untuk membebaskan semua pin agar layar sentuh dan slot MicroSD berjalan 100% stabil tanpa konflik resource.
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ESP32-C3 Pinout & Cara Penggunaan Tab -->
     <div id="tab-hardware-c3" class="doc-tab-content">
         <div class="app-card">
