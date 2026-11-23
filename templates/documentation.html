@@ -496,9 +496,10 @@
 
                     <ol style="margin:0 0 16px 20px; padding:0; font-size:13px; color:var(--app-text); line-height:1.7;">
                         <li>Buka menu <strong>Web Serial Flasher</strong> di tab browser Google Chrome, Microsoft Edge, Opera, atau Brave.</li>
-                        <li>Pilih opsi <strong>Preset Resmi</strong> (misal <em>ESP32-S3 N16R8</em> atau <em>ESP32-C3</em>).</li>
+                        <li>Pilih opsi <strong>Preset Resmi</strong> (misal <em>ESP32-S3 N16R8</em>, <em>ESP32-C3</em>, atau <em>ES3C28P 2.8" Touchscreen</em>).</li>
                         <li>Klik tombol hitam <strong>"Pilih &amp; Hubungkan Port COM"</strong>, lalu pilih port USB ESP32 Anda (<em>Espressif USB JTAG/CDC</em>).</li>
                         <li>Klik tombol <strong>"Mulai Flash Firmware"</strong> dan tunggu hingga progress mencapai 100%.</li>
+                        <li><strong>Wajib Restart Perangkat:</strong> Setelah proses flash berhasil (100%), tekan tombol fisik <strong>RESET (EN)</strong> pada board ESP32 Anda (atau cabut dan pasang kembali kabel USB) untuk me-restart perangkat agar firmware baru aktif.</li>
                     </ol>
 
                     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -1653,7 +1654,45 @@
                 </div>
             </div>
 
-            <!-- Section 2: Spesifikasi Hardware Ringkas -->
+            <!-- Section 2: Foto Fisik & Diagram Antarmuka Hardware ES3C28P -->
+            <div class="doc-section" style="margin-top:24px;">
+                <div class="doc-section-title">
+                    <span>🖼️</span> Foto Fisik Modul &amp; Diagram Antarmuka Port (Product Interface)
+                </div>
+                <div style="font-size:13px; color:var(--app-muted); line-height:1.6; margin-bottom:14px;">
+                    Berikut adalah foto fisik resmi modul 2.8" (ES3C28P Touchscreen vs ES3N28P Non-Touch) serta peta tata letak seluruh antarmuka port di bagian belakang PCB:
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap:16px; margin-bottom:16px;">
+                    <!-- Foto 1: Product Picture (Top & Bottom View) -->
+                    <div class="doc-screenshot-box" style="margin:0; display:flex; flex-direction:column; justify-content:space-between;">
+                        <div>
+                            <div style="font-size:13px; font-weight:700; color:var(--app-text); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+                                <span>📸</span> Tampilan Fisik Modul (Top &amp; Bottom View)
+                            </div>
+                            <img src="/static/img/docs/es3c28p-product-view.png" alt="Tampilan Fisik Modul ES3C28P dan ES3N28P" class="doc-screenshot-img" loading="lazy" style="background:#ffffff; width:100%; object-fit:contain; max-height:440px; padding:6px;">
+                        </div>
+                        <div class="doc-screenshot-caption">
+                            <span>🔍</span> Perbandingan tampak depan dan belakang: <strong>ES3C28P</strong> (dengan layar sentuh kapasitif) vs <strong>ES3N28P</strong> (versi standar tanpa touch).
+                        </div>
+                    </div>
+
+                    <!-- Foto 2: Product Interface Diagram -->
+                    <div class="doc-screenshot-box" style="margin:0; display:flex; flex-direction:column; justify-content:space-between;">
+                        <div>
+                            <div style="font-size:13px; font-weight:700; color:var(--app-text); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+                                <span>🔌</span> Diagram Port &amp; Antarmuka Hardware (Product Interface)
+                            </div>
+                            <img src="/static/img/docs/es3c28p-product-interface.jpg" alt="Diagram Antarmuka Port Hardware ES3C28P" class="doc-screenshot-img" loading="lazy" style="background:#0a0a0a; width:100%; object-fit:contain; max-height:440px; padding:6px;">
+                        </div>
+                        <div class="doc-screenshot-caption">
+                            <span>📍</span> Lokasi antarmuka: Port Speaker, LED RGB, Port I2C, Expand Pin, Mic MEMS, Chip ESP32-S3, Slot MicroSD, Serial Port, Soket Baterai, Tombol BOOT &amp; RESET, dan Port USB Type-C.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: Spesifikasi Hardware Ringkas -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>⚙️</span> Spesifikasi Teknis Board ES3C28P
@@ -1703,7 +1742,7 @@
                 </div>
             </div>
 
-            <!-- Section 3: Tabel Pinout Lengkap -->
+            <!-- Section 4: Tabel Pinout Lengkap -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>⚡</span> Tabel Pinout Lengkap GPIO LCDWiki ES3C28P
@@ -1827,7 +1866,7 @@
                 </div>
             </div>
 
-            <!-- Section 4: Panduan Kontrol Gestur Layar Sentuh -->
+            <!-- Section 5: Panduan Kontrol Gestur Layar Sentuh -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>👆</span> Panduan Gestur Layar Sentuh (Touchscreen Gestures Guide)
@@ -1954,7 +1993,7 @@
                 </div>
             </div>
 
-            <!-- Section 5: Fungsi Tombol Fisik BOOT (GPIO 0) -->
+            <!-- Section 6: Fungsi Tombol Fisik BOOT (GPIO 0) -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>🔘</span> Fungsi Tombol Fisik BOOT (GPIO 0) di Tiga Mode
@@ -2003,7 +2042,7 @@
                 </div>
             </div>
 
-            <!-- Section 6: Panduan Koneksi Smartphone via Chronos App -->
+            <!-- Section 7: Panduan Koneksi Smartphone via Chronos App -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>⌚</span> Menghubungkan ES3C28P ke Aplikasi Smartphone Chronos
@@ -2050,7 +2089,7 @@
                 </div>
             </div>
 
-            <!-- Section 7: Tips Web Portal Config 192.168.4.1 -->
+            <!-- Section 8: Tips Web Portal Config 192.168.4.1 -->
             <div class="doc-section" style="margin-top:24px;">
                 <div class="doc-section-title">
                     <span>🌐</span> Konfigurasi Web Portal Wi-Fi (192.168.4.1) untuk ES3C28P
@@ -4413,11 +4452,11 @@
                             <ol style="margin: 10px 0 10px 22px; line-height: 1.8;">
                                 <li>Buka halaman menu <strong><a href="/web-flasher" style="color: var(--app-brand); text-decoration: underline;">Web Flasher</a></strong> menggunakan peramban <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong> di PC/Laptop.</li>
                                 <li>Hubungkan modul ESP32 Anda ke komputer PC/Laptop menggunakan kabel data USB Type-C yang berkualitas.</li>
-                                <li>Pada halaman Web Flasher, pilih tab <strong>"🎯 Preset Firmware (ESP32-S3 / C3)"</strong>.</li>
+                                <li>Pada halaman Web Flasher, pilih tab <strong>"🎯 Preset Firmware (ESP32-S3 / C3 / ES3C28P)"</strong>.</li>
                                 <li>Pilih preset firmware resmi yang telah dilisensikan oleh admin ke akun Anda (atau masukkan kode klaim lisensi jika ada).</li>
                                 <li>Klik tombol <strong>"Hubungkan Perangkat (Connect Device)"</strong>, lalu pilih port serial COM board ESP32 Anda pada jendela pop-up browser.</li>
                                 <li>Klik tombol <strong>"Mulai Flash Firmware"</strong> dan tunggu hingga proses penulisan dan verifikasi mencapai <strong>100% (Selesai)</strong>.</li>
-                                <li>Setelah flash selesai, tekan tombol reset pada board ESP32, lalu hubungkan perangkat ke jaringan Wi-Fi Anda. Board otomatis terhubung ke server dan langsung siap memutar musik saat Anda berkata: <em>"Putar lagu [Judul Lagu]"</em>!</li>
+                                <li><strong>Wajib Restart:</strong> Setelah flash selesai 100%, tekan tombol <strong>RESET / EN</strong> pada board ESP32 (atau cabut dan colok ulang kabel USB) untuk me-restart perangkat ke sistem baru, lalu hubungkan perangkat ke jaringan Wi-Fi Anda. Board otomatis terhubung ke server dan langsung siap digunakan!</li>
                             </ol>
                             <div style="margin-top: 10px;">
                                 <a href="/web-flasher" 
