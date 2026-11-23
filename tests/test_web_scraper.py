@@ -639,6 +639,26 @@ void setup() {
         finally:
             mcp_active_owner_ctx.reset(token)
 
+    def test_pdf_7mb_limit_protection(self):
+        from xiaozhi.services.scraper_service import extract_pdf_content
+        # 1. Content-Length header > 7 MB
+        mock_resp_header = MagicMock()
+        mock_resp_header.headers = {"content-length": str(8 * 1024 * 1024)}
+        with patch("xiaozhi.services.scraper_service._read_research_url", return_value=mock_resp_header):
+            res = extract_pdf_content("https://example.com/heavy.pdf")
+            self.assertFalse(res["success"])
+            self.assertIn("melebihi batas maksimal 7 MB", res["error"])
+
+        # 2. Streaming chunks exceed 7 MB
+        mock_resp_stream = MagicMock()
+        mock_resp_stream.headers = {}
+        # 8 chunks of 1 MB each -> exceeds 7 MB
+        mock_resp_stream.iter_content.return_value = [b"x" * (1024 * 1024)] * 8
+        with patch("xiaozhi.services.scraper_service._read_research_url", return_value=mock_resp_stream):
+            res = extract_pdf_content("https://example.com/chunk_heavy.pdf")
+            self.assertFalse(res["success"])
+            self.assertIn("melebihi batas maksimal 7 MB", res["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

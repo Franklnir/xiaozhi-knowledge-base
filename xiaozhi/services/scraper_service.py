@@ -1071,9 +1071,10 @@ def _read_research_url(operation, url, **kwargs):
 
 def extract_pdf_content(safe_url: str, max_chars: int = 25000) -> Dict[str, Any]:
     """
-    Ekstraksi dokumen PDF online secara streaming dengan proteksi memori (max 15MB).
+    Ekstraksi dokumen PDF online secara streaming dengan proteksi memori ketat (max 7MB).
     Mendukung PyMuPDF (fitz) atau pypdf.
     """
+    max_pdf_bytes = 7 * 1024 * 1024  # Proteksi batas maksimal 7 MB
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     }
@@ -1086,16 +1087,16 @@ def extract_pdf_content(safe_url: str, max_chars: int = 25000) -> Dict[str, Any]
 
         # Check content length if available
         cl = resp.headers.get("content-length")
-        if cl and int(cl) > 15 * 1024 * 1024:
-            return {"success": False, "error": "Ukuran dokumen PDF melebihi batas maksimal 15 MB."}
+        if cl and int(cl) > max_pdf_bytes:
+            return {"success": False, "error": "Ukuran dokumen PDF melebihi batas maksimal 7 MB."}
 
         pdf_bytes = io.BytesIO()
         total_downloaded = 0
         for chunk in resp.iter_content(chunk_size=65536):
             if chunk:
                 total_downloaded += len(chunk)
-                if total_downloaded > 15 * 1024 * 1024:
-                    return {"success": False, "error": "Ukuran dokumen PDF melebihi batas maksimal 15 MB."}
+                if total_downloaded > max_pdf_bytes:
+                    return {"success": False, "error": "Ukuran dokumen PDF melebihi batas maksimal 7 MB."}
                 pdf_bytes.write(chunk)
 
         pdf_bytes.seek(0)
