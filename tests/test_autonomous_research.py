@@ -144,3 +144,53 @@ def test_auto_research_reads_article_pdf_and_multiple_videos_as_source_content(m
     assert groups["academic"][0]["excerpt_source_type"] == "pdf_document"
     assert "Halaman 5" in groups["academic"][0]["excerpt"]
     assert all(item["transcript_excerpt"] and item["subtitle_status"] == "available" for item in groups["youtube"])
+
+
+def test_research_relevance_validation_and_confirmation():
+    sources = {
+        "web": [{"title": "Panduan ESP32 Wi-Fi", "excerpt": "Cara setup Wi-Fi dan Bluetooth pada board ESP32."}],
+        "academic": [{"title": "IoT Sensors with ESP32", "abstract": "Study on IoT temperature sensor integration with ESP32."}],
+        "youtube": [{"title": "Tutorial ESP32 Pemula", "transcript_excerpt": "Halo teman-teman, hari ini kita memprogram ESP32."}],
+    }
+    validation = scraper.validate_research_relevance("setup Wi-Fi ESP32", sources)
+    assert validation["is_relevant"]
+    assert validation["relevance_level"] in ("tinggi", "sedang")
+    assert "esp32" in validation["matched_keywords"] or "wi-fi" in validation["matched_keywords"]
+    assert "Apakah data ini sudah sesuai" in validation["confirmation_prompt"]
+
+
+def test_youtube_mode_research(monkeypatch):
+    video = {"video_id": "testvid12345", "title": "Tutorial ESP32 Bahasa Indonesia", "url": "https://www.youtube.com/watch?v=testvid12345", "channel": "KodingIoT"}
+    monkeypatch.setattr(youtube, "find_research_videos", lambda query: [video])
+    monkeypatch.setattr(youtube, "read_research_video_captions", lambda item, **kwargs: (
+        {**item, "transcript_excerpt": "[00:15] Pembahasan pin GPIO ESP32."}, None,
+    ))
+
+    res = scraper.conduct_autonomous_research("tutorial ESP32", mode="youtube")
+    assert res["success"]
+    assert res["mode"] == "youtube"
+    assert len(res["sources"]["youtube"]) == 1
+    assert "relevance_validation" in res
+    assert "[00:15] Pembahasan pin GPIO ESP32." in res["summary"]
+    assert res["needs_user_confirmation"]
+
+
+def test_crossref_priority_in_academic_papers_search(monkeypatch):
+    call_order = []
+
+    def mock_crossref(query, max_results=5):
+        call_order.append("crossref")
+        return [{"title": "CrossRef Paper on AI", "url": "https://doi.org/10.1000/1", "source": "CrossRef"}]
+
+    def mock_arxiv(query, max_results=5):
+        call_order.append("arxiv")
+        return [{"title": "arXiv Paper on AI", "url": "https://arxiv.org/abs/2401.1", "source": "arXiv"}]
+
+    monkeypatch.setattr(scraper, "search_crossref_papers", mock_crossref)
+    monkeypatch.setattr(scraper, "search_arxiv_papers", mock_arxiv)
+    monkeypatch.setattr(scraper, "search_semantic_scholar_papers", lambda *a, **k: [])
+
+    res = scraper.search_academic_papers_unified("AI Microcontroller", max_results=3)
+    assert res["success"]
+    assert call_order[0] == "crossref"  # CrossRef must be searched first!
+    assert any(p["source"] == "CrossRef" for p in res["papers"])
