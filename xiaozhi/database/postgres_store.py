@@ -158,7 +158,9 @@ class PostgresStore:
                            row_security_active('public.research_topics') AND
                            row_security_active('public.research_runs') AND
                            row_security_active('public.research_sources') AND
-                           row_security_active('public.research_counters') AS rls_active,
+                           row_security_active('public.research_counters') AND
+                           row_security_active('public.audit_logs') AND
+                           row_security_active('public.users') AS rls_active,
                            (SELECT COUNT(*) FROM pg_trigger
                             WHERE tgenabled IN ('O', 'A') AND
                                 ((tgrelid = 'public.materials'::regclass AND tgname = 'trg_enforce_material_quota') OR
@@ -167,7 +169,8 @@ class PostgresStore:
                            ) AS quota_triggers,
                            (SELECT COUNT(*) FROM pg_trigger WHERE tgenabled IN ('O', 'A') AND
                                ((tgrelid = 'public.feature_settings'::regclass AND tgname = 'trg_protect_managed_features') OR
-                                (tgrelid = 'public.xiaozhi_tokens'::regclass AND tgname = 'trg_protect_managed_slot_access'))
+                                (tgrelid = 'public.xiaozhi_tokens'::regclass AND tgname = 'trg_protect_managed_slot_access') OR
+                                (tgrelid = 'public.users'::regclass AND tgname = 'trg_protect_user_role_escalation'))
                            ) AS access_triggers,
                            to_regprocedure('public.release_owned_boards(text,timestamptz)') IS NOT NULL AND
                            to_regprocedure('public.complete_due_reminder(text,timestamptz)') IS NOT NULL AS rls_helpers,
@@ -178,7 +181,7 @@ class PostgresStore:
         except psycopg.Error as exc:
             raise PostgresResourceSchemaError(error) from exc
         if (not status["rls_active"] or status["quota_triggers"] != 3
-                or status["access_triggers"] != 2 or not status["worker_roles"] or not status["rls_helpers"]):
+                or status["access_triggers"] != 3 or not status["worker_roles"] or not status["rls_helpers"]):
             raise PostgresResourceSchemaError(error)
 
     @staticmethod

@@ -2179,6 +2179,10 @@ def fetch_document_via_gateway(
 def search_academic_papers_unified(query: str, max_results: int = 5, request_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Integrasi gabungan arXiv, Semantic Scholar, dan CrossRef:
+    - Melakukan pencarian paralel/bertingkat ke 3 database jurnal bereputasi tinggi.
+    - Menghapus duplikasi judul.
+    - Mengurutkan berdasarkan relevansi dan jumlah sitasi.
+    - Menyusun format Markdown presentasi yang siap dibaca user atau XiaoZhi.
     - Prioritas 1: Eksekusi berkecepatan tinggi via Go Gateway (Goroutines paralel < 1 MB RAM)
     - Prioritas 2 (Fallback): Fallback mulus ke scraper lokal Python jika Go Gateway offline
     """

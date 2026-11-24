@@ -1,6 +1,8 @@
 .env
 .hf_db_cache/
 __pycache__/
+# Local temporary DB & cache
+tmp_pgdata/
 *.pyc
 .pytest_cache/
 .commandcode/
