@@ -108,3 +108,38 @@ func (h *ResearchHandler) HandleFetchDocument(w http.ResponseWriter, r *http.Req
 	w.Header().Set("X-Request-ID", reqID)
 	_ = json.NewEncoder(w).Encode(res)
 }
+
+// HandleLiveInfo handles breaking news and real-time weather requests.
+// POST /api/internal/research/live-info
+func (h *ResearchHandler) HandleLiveInfo(w http.ResponseWriter, r *http.Request) {
+	if !h.checkInternalAuth(r) {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+
+	var req research.LiveInfoRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "invalid request body: " + err.Error(),
+		})
+		return
+	}
+
+	reqID := req.RequestID
+	if reqID == "" {
+		reqID = r.Header.Get("X-Request-ID")
+	}
+	if reqID == "" {
+		reqID = research.GenerateRequestID("live")
+	}
+	req.RequestID = reqID
+
+	res := h.researchService.FetchLiveInfo(r.Context(), req)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Request-ID", reqID)
+	_ = json.NewEncoder(w).Encode(res)
+}

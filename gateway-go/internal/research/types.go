@@ -17,12 +17,44 @@ type PaperItem struct {
 	Journal        string   `json:"journal,omitempty"`
 }
 
-// WebSourceItem represents an encyclopedic or web source (Wikipedia / Web).
+// WebSourceItem represents an encyclopedic, news, or web source (Wikipedia / Google News).
 type WebSourceItem struct {
 	Title   string `json:"title"`
 	Snippet string `json:"snippet"`
 	URL     string `json:"url"`
 	Source  string `json:"source"`
+	PubDate string `json:"pub_date,omitempty"`
+}
+
+// WeatherResponse represents real-time weather information from Open-Meteo.
+type WeatherResponse struct {
+	Success     bool    `json:"success"`
+	City        string  `json:"city"`
+	Country     string  `json:"country,omitempty"`
+	Temperature float64 `json:"temperature"`
+	Windspeed   float64 `json:"windspeed"`
+	WeatherDesc string  `json:"weather_desc"`
+	IsDay       bool    `json:"is_day"`
+	Message     string  `json:"message,omitempty"`
+}
+
+// LiveInfoRequest payload for real-time news and weather.
+type LiveInfoRequest struct {
+	RequestID string `json:"request_id"`
+	Query     string `json:"query"`
+	Type      string `json:"type,omitempty"` // "all", "news", "weather"
+	City      string `json:"city,omitempty"`
+}
+
+// LiveInfoResponse is returned for general web news and weather queries.
+type LiveInfoResponse struct {
+	Success   bool             `json:"success"`
+	RequestID string           `json:"request_id"`
+	Query     string           `json:"query"`
+	LatencyMS int64            `json:"latency_ms"`
+	News      []WebSourceItem  `json:"news,omitempty"`
+	Weather   *WeatherResponse `json:"weather,omitempty"`
+	Message   string           `json:"message,omitempty"`
 }
 
 // ResearchRequest is the payload received from Python or external callers.

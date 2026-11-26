@@ -859,20 +859,54 @@ async def stream_ai_chat(query: str, user_id: int, store: Any, request: Request)
         gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_success = False
 
+        # Smart Grounding: Cek apakah query membutuhkan data live cuaca, berita terkini, atau peristiwa nyata
+        live_grounding_context = ""
+        q_lower = clean_q.lower()
+        if any(w in q_lower for w in ["cuaca", "suhu", "hujan", "derajat", "berita", "terbaru", "terkini", "skor", "pertandingan", "kurs", "harga emas"]):
+            try:
+                from xiaozhi.services.scraper_service import fetch_live_info_via_gateway
+                live_info = fetch_live_info_via_gateway(clean_q)
+                if live_info:
+                    parts = []
+                    if live_info.get("weather") and live_info["weather"].get("success"):
+                        w = live_info["weather"]
+                        parts.append(
+                            f"[DATA CUACA REAL-TIME]\n"
+                            f"Kota/Wilayah: {w.get('city')}, {w.get('country')}\n"
+                            f"Suhu: {w.get('temperature')} °C\n"
+                            f"Kondisi: {w.get('weather_desc')}\n"
+                            f"Kecepatan Angin: {w.get('windspeed')} km/h"
+                        )
+                    if live_info.get("news"):
+                        news_lines = ["[BERITA & PERISTIWA TERKINI TERVERIFIKASI]"]
+                        for n in live_info["news"][:4]:
+                            news_lines.append(f"- {n.get('title')} (Sumber: {n.get('source')}, Waktu: {n.get('pub_date')})")
+                        parts.append("\n".join(news_lines))
+                    if parts:
+                        live_grounding_context = "\n\n".join(parts)
+            except Exception as live_err:
+                logger.debug("Live grounding fetch notice: %s", live_err)
+
         if gemini_api_key:
             try:
                 system_instruction = (
-                    f"Anda adalah XiaoZhi AI Indonesia, asisten AI ramah, cerdas, dan menguasai seluruh dokumentasi sistem XiaoZhi. "
+                    f"Anda adalah XiaoZhi AI Indonesia, asisten kecerdasan buatan serba tahu, ramah, bijaksana, dan berwawasan luas. "
                     f"Pengguna aktif: {username} (Role: {role}, MAC: {user_mac or 'belum disetel'}). "
+                    f"KEMAMPUAN UTAMA: Anda menguasai sains, teknologi, matematika, kedokteran & biologi, sejarah, hukum, "
+                    f"filsafat, pemrograman & algoritma, riset akademis, analisis data, edukasi, kehidupan sehari-hari, "
+                    f"serta ekosistem lengkap XiaoZhi (IoT mikrokontroler ESP32, relay smart home GPIO nyata, FastMCP 63 tools, dan YouTube audio streaming). "
+                    f"GAYA JAWABAN: Berikan jawaban yang komprehensif, akurat, analitis, mudah dipahami, ramah, dan berstruktur rapi dengan Markdown. "
+                    f"Jika ditanya topik umum atau pertanyaan sehari-hari, jelaskan secara mendalam dan berbobot layaknya ensiklopedia dan konsultan ahli terpercaya. "
                     f"ATURAN KEAMANAN MUTLAK: Anda HANYA diizinkan merujuk dan melayani data milik pengguna {username}. "
-                    f"JANGAN PERNAH membocorkan, menyebutkan, atau mengarang data pengguna lain. "
-                    f"Anda memiliki pengetahuan lengkap tentang dokumentasi XiaoZhi: setup FastMCP WSS, YouTube Music streaming Opus di ESP32, "
-                    f"smart home relay nyata via GPIO, knowledge base RAG, dan 63 tools FastMCP. "
-                    f"Jawablah dalam Bahasa Indonesia yang jelas, ramah, dan terstruktur."
+                    f"JANGAN PERNAH membocorkan, menyebutkan, atau mengarang data pengguna lain."
                 )
+                user_content = clean_q
+                if live_grounding_context:
+                    user_content = f"{clean_q}\n\n[FAKTA DATA REAL-TIME TERKINI (GUNAKAN DATA INI SEBAGAI RUJUKAN UTAMA)]:\n{live_grounding_context}"
+
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse&key={gemini_api_key}"
                 payload = {
-                    "contents": [{"parts": [{"text": clean_q}]}],
+                    "contents": [{"parts": [{"text": user_content}]}],
                     "systemInstruction": {"parts": [{"text": system_instruction}]},
                 }
 
@@ -922,6 +956,13 @@ async def stream_ai_chat(query: str, user_id: int, store: Any, request: Request)
                     f"1. Pastikan MAC board Anda (`{user_mac if user_mac else 'Belum disetel di profil'}`) sudah terhubung.\n"
                     f"2. Katakan ke speaker XiaoZhi: *'XiaoZhi, putar {clean_q}'*.\n"
                     f"3. Atau Anda dapat mencari dan memutar lagu langsung dari dashboard web XiaoZhi."
+                )
+            elif live_grounding_context:
+                full_text = (
+                    f"Berikut informasi terkini yang berhasil dikonfirmasi secara langsung untuk **'{clean_q}'**:\n\n"
+                    f"{live_grounding_context}\n\n"
+                    f"---\n"
+                    f"💡 *Data diperoleh secara langsung dari jaringan live gateway XiaoZhi.*"
                 )
             else:
                 full_text = (

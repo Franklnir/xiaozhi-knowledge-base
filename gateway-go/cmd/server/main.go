@@ -139,6 +139,7 @@ func main() {
 	// High-Performance Concurrent Research & Document Fetcher Pipeline
 	r.Post("/api/internal/research/fetch", researchHandler.HandleFetchResearch)
 	r.Post("/api/internal/research/fetch-document", researchHandler.HandleFetchDocument)
+	r.Post("/api/internal/research/live-info", researchHandler.HandleLiveInfo)
 
 	server := &http.Server{
 		Addr:        ":" + cfg.Port,

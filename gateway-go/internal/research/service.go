@@ -320,3 +320,90 @@ func (s *Service) FetchDocument(ctx context.Context, req DocumentFetchRequest) D
 	log.Printf("[RESEARCH][%s] Streaming document from %s (limit: %d bytes)", req.RequestID, req.URL, req.MaxBytes)
 	return StreamAndCleanDocument(ctx, s.httpClient, req)
 }
+
+// FetchLiveInfo retrieves breaking news and real-time weather concurrently.
+func (s *Service) FetchLiveInfo(ctx context.Context, req LiveInfoRequest) LiveInfoResponse {
+	start := time.Now()
+	reqID := req.RequestID
+	if reqID == "" {
+		reqID = GenerateRequestID("live")
+	}
+
+	cleanQuery := strings.TrimSpace(req.Query)
+	infoCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	res := LiveInfoResponse{
+		RequestID: reqID,
+		Query:     cleanQuery,
+	}
+
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		news    []WebSourceItem
+		weather *WeatherResponse
+	)
+
+	// Fetch weather if city is specified or query mentions cuaca / suhu
+	needWeather := req.City != "" || strings.Contains(strings.ToLower(cleanQuery), "cuaca") || strings.Contains(strings.ToLower(cleanQuery), "suhu")
+	targetCity := req.City
+	if targetCity == "" && needWeather {
+		parts := strings.Fields(cleanQuery)
+		for i, p := range parts {
+			if (strings.EqualFold(p, "cuaca") || strings.EqualFold(p, "suhu") || strings.EqualFold(p, "di")) && i+1 < len(parts) {
+				next := strings.Trim(parts[i+1], "?.,")
+				if !strings.EqualFold(next, "di") && len(next) > 2 {
+					targetCity = next
+					break
+				}
+			}
+		}
+		if targetCity == "" {
+			targetCity = "Jakarta"
+		}
+	}
+
+	if needWeather && targetCity != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w, err := FetchLiveWeather(infoCtx, s.httpClient, targetCity)
+			if err == nil && w != nil {
+				mu.Lock()
+				weather = w
+				mu.Unlock()
+			}
+		}()
+	}
+
+	// Fetch live news (Google News RSS)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		newsQuery := cleanQuery
+		if newsQuery == "" && targetCity != "" {
+			newsQuery = targetCity
+		}
+		if newsQuery != "" {
+			items, err := FetchLiveNews(infoCtx, s.httpClient, "", newsQuery, 5)
+			if err == nil && len(items) > 0 {
+				mu.Lock()
+				news = items
+				mu.Unlock()
+			}
+		}
+	}()
+
+	wg.Wait()
+
+	res.News = news
+	res.Weather = weather
+	res.Success = len(news) > 0 || (weather != nil && weather.Success)
+	res.LatencyMS = time.Since(start).Milliseconds()
+
+	log.Printf("[LIVE-INFO][%s] Complete in %dms. Returning %d news items, weather=%v",
+		reqID, res.LatencyMS, len(news), weather != nil)
+
+	return res
+}

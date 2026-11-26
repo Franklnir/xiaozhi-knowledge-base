@@ -198,6 +198,49 @@ class TestGatewayScraperIntegration(unittest.TestCase):
         self.assertEqual(doc["request_id"], "doc-test-99")
         self.assertEqual(doc["content"], "Ini teks bersih hasil streaming dari Go Gateway.")
 
+    def test_fetch_live_info_via_gateway_success(self):
+        from xiaozhi.services.scraper_service import fetch_live_info_via_gateway
+
+        mock_live_data = {
+            "success": True,
+            "request_id": "live-test-88",
+            "query": "cuaca Jakarta",
+            "news": [
+                {
+                    "title": "Prakiraan Cuaca Hari Ini",
+                    "snippet": "BMKG merilis informasi cuaca terkini.",
+                    "url": "https://news.com/cuaca",
+                    "source": "BMKG News",
+                    "pub_date": "Thu, 26 Nov 2026"
+                }
+            ],
+            "weather": {
+                "success": True,
+                "city": "Jakarta",
+                "country": "Indonesia",
+                "temperature": 29.5,
+                "windspeed": 5.2,
+                "weather_desc": "Cerah Berawan",
+                "is_day": True
+            }
+        }
+
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.read.return_value = json.dumps(mock_live_data).encode("utf-8")
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = None
+
+        with patch("urllib.request.urlopen", return_value=mock_resp):
+            info = fetch_live_info_via_gateway("cuaca Jakarta", request_id="live-test-88", city="Jakarta")
+
+        self.assertIsNotNone(info)
+        self.assertTrue(info["success"])
+        self.assertEqual(info["request_id"], "live-test-88")
+        self.assertEqual(len(info["news"]), 1)
+        self.assertEqual(info["weather"]["temperature"], 29.5)
+        self.assertEqual(info["weather"]["weather_desc"], "Cerah Berawan")
+
 
 if __name__ == "__main__":
     unittest.main()

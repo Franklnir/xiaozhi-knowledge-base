@@ -292,3 +292,53 @@ func TestFetchPubMed_Mock(t *testing.T) {
 		t.Errorf("expected PMC PDF URL, got '%s'", p.PDFURL)
 	}
 }
+
+func TestFetchLiveNews_Mock(t *testing.T) {
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+	<channel>
+		<title>Google News</title>
+		<item>
+			<title>Timnas Indonesia Raih Kemenangan Bersejarah</title>
+			<link>https://news.google.com/articles/123</link>
+			<pubDate>Thu, 26 Nov 2026 10:00:00 GMT</pubDate>
+			<source url="https://kompas.com">Kompas</source>
+		</item>
+	</channel>
+</rss>`)
+	}))
+	defer mockServer.Close()
+
+	items, err := FetchLiveNews(context.Background(), mockServer.Client(), mockServer.URL, "timnas", 2)
+	if err != nil {
+		t.Fatalf("unexpected error from FetchLiveNews: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 news item, got %d", len(items))
+	}
+	if items[0].Title != "Timnas Indonesia Raih Kemenangan Bersejarah" {
+		t.Errorf("expected news title, got '%s'", items[0].Title)
+	}
+	if items[0].Source != "Kompas" {
+		t.Errorf("expected source Kompas, got '%s'", items[0].Source)
+	}
+}
+
+func TestFetchLiveWeather_Decode(t *testing.T) {
+	desc1 := decodeWeatherCode(0)
+	if !strings.Contains(desc1, "Cerah") {
+		t.Errorf("expected Cerah for code 0, got %s", desc1)
+	}
+
+	desc2 := decodeWeatherCode(61)
+	if !strings.Contains(desc2, "Hujan") {
+		t.Errorf("expected Hujan for code 61, got %s", desc2)
+	}
+
+	desc3 := decodeWeatherCode(95)
+	if !strings.Contains(desc3, "Badai Petir") {
+		t.Errorf("expected Badai Petir for code 95, got %s", desc3)
+	}
+}
