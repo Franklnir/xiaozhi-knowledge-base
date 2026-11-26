@@ -348,9 +348,21 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 	if ownerIDStr != "" {
 		ownerID, _ = strconv.ParseInt(ownerIDStr, 10, 64)
 	}
-	if ownerID == 0 {
+	if ownerID == 0 && h.deviceStore != nil {
 		resolved, _ := h.deviceStore.ResolveOwner(r.Context(), token, mac)
 		ownerID = resolved
+	}
+
+	// Permission guard: Verify YouTube Music is enabled for this owner
+	if ownerID > 0 && h.deviceStore != nil {
+		enabled, err := h.deviceStore.IsYouTubeMusicEnabled(r.Context(), ownerID)
+		if err == nil && !enabled {
+			log.Printf("[STREAM REJECTED] YouTube Music is disabled for owner %d", ownerID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"success":false,"error":"feature_disabled","message":"Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}`))
+			return
+		}
 	}
 
 	bitrate := ResolveBitrate(requestedBr, rssi, chip)

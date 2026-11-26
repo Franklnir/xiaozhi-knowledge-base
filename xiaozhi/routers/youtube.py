@@ -942,7 +942,7 @@ async def audio_stream_ogg_opus(
             logger.warning(f"YouTube stream rejected for user {user_id} ({username}): feature youtube_music disabled.")
             raise HTTPException(
                 status_code=403,
-                detail="Anda tidak diizinkan putar lagu YouTube. Fitur YouTube Music telah dinonaktifkan oleh administrator."
+                detail="Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
             )
 
     logger.info(
@@ -1440,6 +1440,12 @@ async def youtube_audio_stream(video_id: str, request: Request):
 async def queue_audio(request: Request):
     user = require_user(request)
     store = get_store()
+    features = store.get_user_features(user["id"]) if hasattr(store, "get_user_features") else {}
+    if not features.get("youtube_music", True):
+        raise HTTPException(
+            status_code=403,
+            detail="Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
+        )
     body = await request.json()
     title = str(body.get("title", "")).strip()
     stream_url = str(body.get("stream_url", "")).strip()
@@ -1510,6 +1516,22 @@ async def audio_play_direct(
                 resolved_owner_id = su["id"]
         except Exception:
             pass
+
+    # Check YouTube Music permission for owner
+    if resolved_owner_id:
+        features = store.get_user_features(resolved_owner_id) if hasattr(store, "get_user_features") else {}
+        if not features.get("youtube_music", True):
+            logger.warning(f"[PLAY DIRECT] Rejected for owner {resolved_owner_id}: youtube_music feature disabled.")
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "success": False,
+                    "error": "feature_disabled",
+                    "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.",
+                    "detail": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.",
+                    "owner_id": resolved_owner_id,
+                }
+            )
 
     clean_mac = ""
     if device_mac:

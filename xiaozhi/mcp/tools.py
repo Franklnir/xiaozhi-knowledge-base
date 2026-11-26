@@ -2189,7 +2189,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
 
                     features = store.get_user_features(owner_id)
                     if not features.get("youtube_music", True):
-                        response = {"success": False, "message": "Anda tidak diizinkan putar lagu YouTube. Fitur YouTube Music telah dinonaktifkan oleh administrator.", "results": []}
+                        response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
                         record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
                         return response
 
@@ -2290,7 +2290,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             if owner_id:
                 features = store.get_user_features(owner_id)
                 if not features.get("youtube_music", True):
-                    response = {"success": False, "message": "Anda tidak diizinkan putar lagu YouTube. Fitur YouTube Music telah dinonaktifkan oleh administrator.", "results": []}
+                    response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
                     record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
                     return response
                 user_mac = store.get_user_mac_address(owner_id) if hasattr(store, "get_user_mac_address") else ""
@@ -2415,7 +2415,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
         if not owner or not slot:
             return {"success": False, "message": "Sesi MCP aktif diperlukan."}
         if not store.get_user_features(owner).get("youtube_music", True):
-            return {"success": False, "message": "Pemutaran audio YouTube dinonaktifkan untuk akun ini."}
+            return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
         from xiaozhi.services.youtube_playback_service import take_playback_choice
         from xiaozhi.mcp.context import mcp_active_mac_ctx
         from urllib.parse import urlencode
@@ -2916,7 +2916,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
 
             features = store.get_user_features(owner_id)
             if not features.get("youtube_music", True):
-                return {"success": False, "message": "Fitur YouTube Music telah dinonaktifkan untuk akun Anda."}
+                return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
 
             all_tracks = store.get_user_playlist(owner_id) if hasattr(store, "get_user_playlist") else []
             if not all_tracks:

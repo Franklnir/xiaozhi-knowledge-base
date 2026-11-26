@@ -227,3 +227,33 @@ func (s *DeviceStore) GetDeviceInfo(ctx context.Context, rawMAC string) (ownerID
 	}
 	return ownerID, name, devType
 }
+
+// IsYouTubeMusicEnabled checks whether youtube_music_enabled is true for given owner_id.
+func (s *DeviceStore) IsYouTubeMusicEnabled(ctx context.Context, ownerID int64) (bool, error) {
+	if ownerID <= 0 {
+		return true, nil
+	}
+	conn, err := s.db.Pool.Acquire(ctx)
+	if err != nil {
+		return true, fmt.Errorf("acquire conn error: %w", err)
+	}
+	defer conn.Release()
+
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return true, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.db.SetAccountContext(ctx, tx, 0); err != nil {
+		return true, err
+	}
+
+	var enabled bool
+	err = tx.QueryRow(ctx, "SELECT COALESCE(youtube_music_enabled, TRUE) FROM feature_settings WHERE user_id = $1 LIMIT 1", ownerID).Scan(&enabled)
+	if err != nil {
+		// If no row exists in feature_settings, default is true
+		return true, nil
+	}
+	return enabled, nil
+}
+
