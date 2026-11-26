@@ -2080,9 +2080,9 @@ def search_crossref_papers(query: str, max_results: int = 5) -> List[Dict[str, A
     return results
 
 
-_GATEWAY_RESEARCH_URL = os.getenv("GATEWAY_RESEARCH_URL", "http://gateway:8080/api/internal/research/fetch")
-_GATEWAY_DOC_URL = os.getenv("GATEWAY_DOC_URL", "http://gateway:8080/api/internal/research/fetch-document")
-_GATEWAY_INTERNAL_KEY = os.getenv("GATEWAY_INTERNAL_KEY", os.getenv("APP_SECRET_KEY", ""))
+_GATEWAY_RESEARCH_URL = os.getenv("GATEWAY_RESEARCH_URL") or "http://gateway:8080/api/internal/research/fetch"
+_GATEWAY_DOC_URL = os.getenv("GATEWAY_DOC_URL") or "http://gateway:8080/api/internal/research/fetch-document"
+_GATEWAY_INTERNAL_KEY = os.getenv("GATEWAY_INTERNAL_KEY") or os.getenv("APP_SECRET_KEY") or ""
 
 
 def fetch_academic_papers_via_gateway(
@@ -2104,8 +2104,9 @@ def fetch_academic_papers_via_gateway(
         "Content-Type": "application/json",
         "X-Request-ID": req_id,
     }
-    if _GATEWAY_INTERNAL_KEY:
-        headers["X-Internal-Key"] = _GATEWAY_INTERNAL_KEY
+    key = _GATEWAY_INTERNAL_KEY or os.getenv("GATEWAY_INTERNAL_KEY") or os.getenv("APP_SECRET_KEY") or ""
+    if key:
+        headers["X-Internal-Key"] = key
 
     target_urls = [_GATEWAY_RESEARCH_URL, "http://127.0.0.1:8085/api/internal/research/fetch"]
     for url in target_urls:
@@ -2160,8 +2161,9 @@ def fetch_document_via_gateway(
         "Content-Type": "application/json",
         "X-Request-ID": req_id,
     }
-    if _GATEWAY_INTERNAL_KEY:
-        headers["X-Internal-Key"] = _GATEWAY_INTERNAL_KEY
+    key = _GATEWAY_INTERNAL_KEY or os.getenv("GATEWAY_INTERNAL_KEY") or os.getenv("APP_SECRET_KEY") or ""
+    if key:
+        headers["X-Internal-Key"] = key
 
     target_urls = [_GATEWAY_DOC_URL, "http://127.0.0.1:8085/api/internal/research/fetch-document"]
     for target in target_urls:
