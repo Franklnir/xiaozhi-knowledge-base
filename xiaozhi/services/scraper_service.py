@@ -2111,7 +2111,7 @@ def fetch_academic_papers_via_gateway(
     for url in target_urls:
         try:
             req = urllib.request.Request(url, data=encoded_data, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
                     data = json.loads(resp.read().decode("utf-8"))
                     if data.get("success") and data.get("papers"):
