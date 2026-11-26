@@ -12,8 +12,10 @@ import (
 )
 
 var (
-	scriptRegex = regexp.MustCompile(`(?is)<script.*?</script>|<style.*?</style>`)
-	spaceRegex  = regexp.MustCompile(`\s+`)
+	scriptRegex  = regexp.MustCompile(`(?is)<script.*?</script>|<style.*?</style>|<noscript.*?</noscript>|<header.*?</header>|<footer.*?</footer>|<nav.*?</nav>`)
+	metaRegex    = regexp.MustCompile(`(?i)<meta\s+[^>]*?(?:name|property)=["']([^"']+)["'][^>]*?content=["']([^"']*)["'][^>]*>|<meta\s+[^>]*?content=["']([^"']*)["'][^>]*?(?:name|property)=["']([^"']+)["'][^>]*>`)
+	articleRegex = regexp.MustCompile(`(?is)<(?:article|main)[^>]*>(.*?)</(?:article|main)>`)
+	spaceRegex   = regexp.MustCompile(`\s+`)
 )
 
 // StreamAndCleanDocument safely downloads a document up to maxBytes (7MB) and extracts text up to maxChars (18000).
@@ -32,6 +34,7 @@ func StreamAndCleanDocument(ctx context.Context, client *http.Client, req Docume
 	res := DocumentFetchResponse{
 		RequestID: req.RequestID,
 		URL:       req.URL,
+		Metadata:  make(map[string]string),
 	}
 
 	if client == nil {
@@ -98,11 +101,60 @@ func StreamAndCleanDocument(ctx context.Context, client *http.Client, req Docume
 	rawStr := ""
 
 	if strings.Contains(contentType, "pdf") || strings.HasSuffix(strings.ToLower(req.URL), ".pdf") {
-		// Basic printable ASCII/UTF-8 text extraction from raw PDF buffer
+		// Printable text extraction from PDF buffer
 		rawStr = extractPrintableText(buf)
 	} else if strings.Contains(contentType, "html") {
-		noScript := scriptRegex.ReplaceAllString(string(buf), " ")
-		rawStr = stripHTML(noScript)
+		htmlContent := string(buf)
+
+		// Deep scrape: extract citation and OpenGraph meta tags
+		metaMatches := metaRegex.FindAllStringSubmatch(htmlContent, -1)
+		for _, m := range metaMatches {
+			k, v := "", ""
+			if m[1] != "" {
+				k = strings.ToLower(strings.TrimSpace(m[1]))
+				v = strings.TrimSpace(m[2])
+			} else if m[4] != "" {
+				k = strings.ToLower(strings.TrimSpace(m[4]))
+				v = strings.TrimSpace(m[3])
+			}
+			if k != "" && v != "" {
+				switch k {
+				case "citation_title", "og:title":
+					if res.Metadata["title"] == "" {
+						res.Metadata["title"] = v
+					}
+				case "citation_pdf_url":
+					res.Metadata["pdf_url"] = v
+				case "citation_abstract", "dc.description", "og:description", "description":
+					if res.Metadata["abstract"] == "" || len(v) > len(res.Metadata["abstract"]) {
+						res.Metadata["abstract"] = v
+					}
+				case "citation_doi", "dc.identifier":
+					if res.Metadata["doi"] == "" {
+						res.Metadata["doi"] = v
+					}
+				case "citation_author":
+					if res.Metadata["author"] == "" {
+						res.Metadata["author"] = v
+					}
+				}
+			}
+		}
+
+		// Strip scripts, nav, header, footer
+		noScript := scriptRegex.ReplaceAllString(htmlContent, " ")
+
+		// If article/main tags exist, prioritize them for cleaner content
+		if artMatch := articleRegex.FindStringSubmatch(noScript); len(artMatch) > 1 && len(artMatch[1]) > 100 {
+			rawStr = stripHTML(artMatch[1])
+		} else {
+			rawStr = stripHTML(noScript)
+		}
+
+		// Prepend extracted abstract/summary if available and informative
+		if res.Metadata["abstract"] != "" && !strings.Contains(rawStr, res.Metadata["abstract"][:min(len(res.Metadata["abstract"]), 50)]) {
+			rawStr = fmt.Sprintf("[Intisari/Abstrak]: %s\n\n%s", res.Metadata["abstract"], rawStr)
+		}
 	} else {
 		rawStr = string(buf)
 	}
@@ -122,6 +174,13 @@ func StreamAndCleanDocument(ctx context.Context, client *http.Client, req Docume
 	res.Success = true
 	res.DurationMS = time.Since(start).Milliseconds()
 	return res
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func extractPrintableText(data []byte) string {

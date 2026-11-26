@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-var titleNormRegex = regexp.MustCompile(`[^a-z0-9]`)
+var (
+	titleNormRegex = regexp.MustCompile(`[^a-z0-9]`)
+	noiseWordRegex = regexp.MustCompile(`(?i)\b(apakah|bagaimana|mengapa|kenapa|apa|itu|yang|dan|di|dari|pada|untuk|dengan|dalam|the|and|of|in|to|a|an|is|for|on)\b`)
+)
 
 // Service handles concurrent research operations.
 type Service struct {
@@ -24,8 +27,8 @@ type Service struct {
 // NewService creates a new research service instance with optimized connection pooling.
 func NewService() *Service {
 	tr := &http.Transport{
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 20,
+		MaxIdleConns:        150,
+		MaxIdleConnsPerHost: 30,
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression: false,
 	}
@@ -47,7 +50,7 @@ func GenerateRequestID(prefix string) string {
 	return fmt.Sprintf("%s-%s", prefix, hex.EncodeToString(b[:]))
 }
 
-// FetchAcademicResearch performs concurrent fan-out research across CrossRef, arXiv, and Wikipedia.
+// FetchAcademicResearch performs concurrent fan-out research across CrossRef, arXiv, OpenAlex, DOAJ, PubMed, and Wikipedia.
 func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest) ResearchResponse {
 	start := time.Now()
 
@@ -72,9 +75,8 @@ func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest
 		}
 	}
 
-	log.Printf("[RESEARCH][%s] Starting parallel academic search for '%s' (max=%d)", reqID, cleanQuery, maxResults)
+	log.Printf("[RESEARCH][%s] Starting 6-way parallel fan-out academic search for '%s' (max=%d)", reqID, cleanQuery, maxResults)
 
-	// Ensure overall timeout context
 	researchCtx, cancel := context.WithTimeout(ctx, DefaultTimeoutSec)
 	defer cancel()
 
@@ -85,46 +87,105 @@ func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest
 		webSources []WebSourceItem
 	)
 
-	// 1. Goroutine: CrossRef Search (Primary, high reliability)
+	// Helper to safely collect papers
+	addPapers := func(papers []PaperItem, source string, elapsed int64) {
+		if len(papers) == 0 {
+			return
+		}
+		mu.Lock()
+		allPapers = append(allPapers, papers...)
+		mu.Unlock()
+		log.Printf("[RESEARCH][%s] %s returned %d papers (%dms)", reqID, source, len(papers), elapsed)
+	}
+
+	// 1. Goroutine: CrossRef (Global publisher index)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		t0 := time.Now()
-		papers, err := FetchCrossRef(researchCtx, s.httpClient, "", cleanQuery, maxResults)
+		subCtx, subCancel := context.WithTimeout(researchCtx, 6*time.Second)
+		defer subCancel()
+		papers, err := FetchCrossRef(subCtx, s.httpClient, "", cleanQuery, maxResults)
 		elapsed := time.Since(t0).Milliseconds()
 		if err != nil {
 			log.Printf("[RESEARCH][%s] CrossRef notice: %v (%dms)", reqID, err, elapsed)
 			return
 		}
-		mu.Lock()
-		allPapers = append(allPapers, papers...)
-		mu.Unlock()
-		log.Printf("[RESEARCH][%s] CrossRef returned %d papers (%dms)", reqID, len(papers), elapsed)
+		addPapers(papers, "CrossRef", elapsed)
 	}()
 
-	// 2. Goroutine: arXiv Search (Secondary, preprints)
+	// 2. Goroutine: arXiv (Physics, CS, Math, AI preprints - fast 4s timeout)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		t0 := time.Now()
-		papers, err := FetchArxiv(researchCtx, s.httpClient, "", cleanQuery, maxResults)
+		subCtx, subCancel := context.WithTimeout(researchCtx, 4*time.Second)
+		defer subCancel()
+		papers, err := FetchArxiv(subCtx, s.httpClient, "", cleanQuery, maxResults)
 		elapsed := time.Since(t0).Milliseconds()
 		if err != nil {
 			log.Printf("[RESEARCH][%s] arXiv notice: %v (%dms)", reqID, err, elapsed)
 			return
 		}
-		mu.Lock()
-		allPapers = append(allPapers, papers...)
-		mu.Unlock()
-		log.Printf("[RESEARCH][%s] arXiv returned %d papers (%dms)", reqID, len(papers), elapsed)
+		addPapers(papers, "arXiv", elapsed)
 	}()
 
-	// 3. Goroutine: Wikipedia OpenSearch (Encyclopedic reference)
+	// 3. Goroutine: OpenAlex (100M+ international research papers & citation graphs)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		t0 := time.Now()
-		sources, err := FetchWikipedia(researchCtx, s.httpClient, "", cleanQuery, maxResults, req.Language)
+		subCtx, subCancel := context.WithTimeout(researchCtx, 5*time.Second)
+		defer subCancel()
+		papers, err := FetchOpenAlex(subCtx, s.httpClient, "", cleanQuery, maxResults)
+		elapsed := time.Since(t0).Milliseconds()
+		if err != nil {
+			log.Printf("[RESEARCH][%s] OpenAlex notice: %v (%dms)", reqID, err, elapsed)
+			return
+		}
+		addPapers(papers, "OpenAlex", elapsed)
+	}()
+
+	// 4. Goroutine: DOAJ (Directory of Open Access Journals)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t0 := time.Now()
+		subCtx, subCancel := context.WithTimeout(researchCtx, 5*time.Second)
+		defer subCancel()
+		papers, err := FetchDOAJ(subCtx, s.httpClient, "", cleanQuery, maxResults)
+		elapsed := time.Since(t0).Milliseconds()
+		if err != nil {
+			log.Printf("[RESEARCH][%s] DOAJ notice: %v (%dms)", reqID, err, elapsed)
+			return
+		}
+		addPapers(papers, "DOAJ", elapsed)
+	}()
+
+	// 5. Goroutine: PubMed / NCBI (Health, medicine, biology)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t0 := time.Now()
+		subCtx, subCancel := context.WithTimeout(researchCtx, 5*time.Second)
+		defer subCancel()
+		papers, err := FetchPubMed(subCtx, s.httpClient, "", cleanQuery, maxResults)
+		elapsed := time.Since(t0).Milliseconds()
+		if err != nil {
+			log.Printf("[RESEARCH][%s] PubMed notice: %v (%dms)", reqID, err, elapsed)
+			return
+		}
+		addPapers(papers, "PubMed", elapsed)
+	}()
+
+	// 6. Goroutine: Wikipedia OpenSearch (Encyclopedic reference)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t0 := time.Now()
+		subCtx, subCancel := context.WithTimeout(researchCtx, 5*time.Second)
+		defer subCancel()
+		sources, err := FetchWikipedia(subCtx, s.httpClient, "", cleanQuery, maxResults, req.Language)
 		elapsed := time.Since(t0).Milliseconds()
 		if err != nil {
 			log.Printf("[RESEARCH][%s] Wikipedia notice: %v (%dms)", reqID, err, elapsed)
@@ -137,6 +198,48 @@ func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest
 	}()
 
 	wg.Wait()
+
+	fallbackUsed := false
+
+	// --- INTELLIGENT INTENT FALLBACK ---
+	// If 0 papers found, attempt intent relaxation fallback
+	if len(allPapers) == 0 {
+		relaxedQuery := noiseWordRegex.ReplaceAllString(cleanQuery, " ")
+		relaxedQuery = strings.TrimSpace(spaceRegex.ReplaceAllString(relaxedQuery, " "))
+
+		if relaxedQuery != "" && relaxedQuery != cleanQuery {
+			log.Printf("[RESEARCH][%s] Primary search 0 papers. Initiating relaxed intent search: '%s'", reqID, relaxedQuery)
+			fallbackUsed = true
+
+			var fbWg sync.WaitGroup
+			fbWg.Add(2)
+
+			// Try OpenAlex with relaxed query
+			go func() {
+				defer fbWg.Done()
+				t0 := time.Now()
+				papers, err := FetchOpenAlex(researchCtx, s.httpClient, "", relaxedQuery, maxResults)
+				if err == nil && len(papers) > 0 {
+					addPapers(papers, "OpenAlex-Fallback", time.Since(t0).Milliseconds())
+				}
+			}()
+
+			// Try Wikipedia with relaxed query
+			go func() {
+				defer fbWg.Done()
+				t0 := time.Now()
+				sources, err := FetchWikipedia(researchCtx, s.httpClient, "", relaxedQuery, maxResults, req.Language)
+				if err == nil && len(sources) > 0 {
+					mu.Lock()
+					webSources = append(webSources, sources...)
+					mu.Unlock()
+					log.Printf("[RESEARCH][%s] Wikipedia-Fallback returned %d sources (%dms)", reqID, len(sources), time.Since(t0).Milliseconds())
+				}
+			}()
+
+			fbWg.Wait()
+		}
+	}
 
 	// Deduplicate papers by normalized title
 	seenTitles := make(map[string]bool)
@@ -151,7 +254,7 @@ func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest
 		dedupedPapers = append(dedupedPapers, p)
 	}
 
-	// Sort papers: open-access PDF availability first, then citation count descending
+	// Sort papers: Open-Access PDF availability first, then citation count descending
 	sort.SliceStable(dedupedPapers, func(i, j int) bool {
 		hasPDFi := dedupedPapers[i].PDFURL != ""
 		hasPDFj := dedupedPapers[j].PDFURL != ""
@@ -165,39 +268,47 @@ func (s *Service) FetchAcademicResearch(ctx context.Context, req ResearchRequest
 		dedupedPapers = dedupedPapers[:maxResults]
 	}
 
-	// Optional: Fetch PDF / content preview for the top paper if requested
-	if req.FetchPDF && len(dedupedPapers) > 0 {
+	// Deep Scraping & Preview: Extract citation preview for top papers if requested
+	if (req.FetchPDF || req.DeepScrape) && len(dedupedPapers) > 0 {
 		for i := 0; i < len(dedupedPapers) && i < 2; i++ {
+			if dedupedPapers[i].ContentPreview != "" {
+				continue
+			}
 			targetURL := dedupedPapers[i].PDFURL
 			if targetURL == "" {
 				targetURL = dedupedPapers[i].URL
 			}
-			if targetURL != "" {
+			if targetURL != "" && strings.HasPrefix(targetURL, "http") {
 				docRes := StreamAndCleanDocument(researchCtx, s.httpClient, DocumentFetchRequest{
 					RequestID: reqID,
 					URL:       targetURL,
 					MaxBytes:  DefaultMaxPDFBytes,
-					MaxChars:  2000, // Short preview for paper item
+					MaxChars:  2500, // Short preview for research card
 				})
 				if docRes.Success && docRes.Content != "" {
 					dedupedPapers[i].ContentPreview = docRes.Content
+					// Enrich abstract if missing
+					if dedupedPapers[i].Abstract == "" && docRes.Metadata["abstract"] != "" {
+						dedupedPapers[i].Abstract = docRes.Metadata["abstract"]
+					}
 				}
 			}
 		}
 	}
 
 	totalLatency := time.Since(start).Milliseconds()
-	log.Printf("[RESEARCH][%s] Completed in %dms. Returning %d papers and %d web sources.",
-		reqID, totalLatency, len(dedupedPapers), len(webSources))
+	log.Printf("[RESEARCH][%s] Fan-out complete in %dms. Returning %d papers and %d web sources (fallback=%v).",
+		reqID, totalLatency, len(dedupedPapers), len(webSources), fallbackUsed)
 
 	return ResearchResponse{
-		Success:    len(dedupedPapers) > 0 || len(webSources) > 0,
-		RequestID:  reqID,
-		Query:      cleanQuery,
-		TotalFound: len(dedupedPapers) + len(webSources),
-		LatencyMS:  totalLatency,
-		Papers:     dedupedPapers,
-		WebSources: webSources,
+		Success:      len(dedupedPapers) > 0 || len(webSources) > 0,
+		RequestID:    reqID,
+		Query:        cleanQuery,
+		TotalFound:   len(dedupedPapers) + len(webSources),
+		LatencyMS:    totalLatency,
+		Papers:       dedupedPapers,
+		WebSources:   webSources,
+		FallbackUsed: fallbackUsed,
 	}
 }
 

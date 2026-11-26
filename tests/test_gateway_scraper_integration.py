@@ -86,6 +86,68 @@ class TestGatewayScraperIntegration(unittest.TestCase):
         self.assertIn("Hasil Pencarian Jurnal & Paper Ilmiah", res["summary_markdown"])
         self.assertIn("Quantum Error Correction", res["summary_markdown"])
 
+    def test_search_academic_papers_unified_with_multisource_and_fallback_notice(self):
+        mock_response_data = {
+            "success": True,
+            "request_id": "res-gw-multi",
+            "query": "biomedical deep learning",
+            "total_found": 3,
+            "latency_ms": 320,
+            "fallback_used": True,
+            "papers": [
+                {
+                    "title": "Deep Learning in Genomic Medicine",
+                    "authors": ["Dr. Watson"],
+                    "year": 2025,
+                    "source": "PubMed",
+                    "journal": "The Lancet",
+                    "citation_count": 30,
+                    "url": "https://pubmed.ncbi.nlm.nih.gov/12345/",
+                    "pdf_url": "https://ncbi.nlm.nih.gov/pmc/articles/PMC12345/pdf/",
+                    "abstract": "Revolutionary AI applications in genomics.",
+                },
+                {
+                    "title": "Open Access Agro-Informatics",
+                    "authors": ["Dr. Agro"],
+                    "year": 2024,
+                    "source": "DOAJ",
+                    "journal": "Journal of Open Science",
+                    "citation_count": 12,
+                    "url": "https://doi.org/10.1234/agro",
+                    "pdf_url": "https://journal.org/agro.pdf",
+                    "abstract": "Machine learning for sustainable agriculture.",
+                },
+                {
+                    "title": "Global Science Citation Graph",
+                    "authors": ["Alex Scientist"],
+                    "year": 2024,
+                    "source": "OpenAlex",
+                    "citation_count": 95,
+                    "url": "https://openalex.org/W999",
+                    "pdf_url": "https://nature.com/article.pdf",
+                    "abstract": "A massive citation network across open access literature.",
+                }
+            ],
+            "web_sources": [],
+        }
+
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.read.return_value = json.dumps(mock_response_data).encode("utf-8")
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = None
+
+        with patch("urllib.request.urlopen", return_value=mock_resp):
+            res = search_academic_papers_unified("biomedical deep learning", max_results=3, request_id="res-gw-multi")
+
+        self.assertTrue(res["success"])
+        self.assertEqual(len(res["papers"]), 3)
+        self.assertIn("PubMed", res["summary_markdown"])
+        self.assertIn("DOAJ", res["summary_markdown"])
+        self.assertIn("OpenAlex", res["summary_markdown"])
+        self.assertIn("The Lancet", res["summary_markdown"])
+        self.assertIn("perluasan intent cerdas (fallback)", res["summary_markdown"])
+
     def test_search_academic_papers_unified_fallback_when_gateway_offline(self):
         # When Go Gateway is offline, urllib.request raises exception
         with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")), \

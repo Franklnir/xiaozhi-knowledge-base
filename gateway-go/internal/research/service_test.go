@@ -95,42 +95,200 @@ func TestStreamAndCleanDocument_ValidExtractionAndCharLimit(t *testing.T) {
 	}
 }
 
-func TestFetchAcademicResearch_MockFanOut(t *testing.T) {
-	// Mock CrossRef
-	mockCrossRef := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestStreamAndCleanDocument_DeepScrapeMetaTags(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		html := `<!DOCTYPE html>
+<html>
+<head>
+	<meta name="citation_title" content="Autonomous Robot Navigation Using Edge AI">
+	<meta name="citation_author" content="Dr. Budi Santoso">
+	<meta name="citation_abstract" content="This paper presents a novel edge computing approach for autonomous drones.">
+	<meta name="citation_pdf_url" content="https://example.com/robot.pdf">
+	<meta name="citation_doi" content="10.1016/j.robot.2025.01">
+</head>
+<body>
+	<article>
+		<p>Detailed body content of the academic paper describing the full experiments and results.</p>
+	</article>
+</body>
+</html>`
+		_, _ = w.Write([]byte(html))
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	req := DocumentFetchRequest{
+		RequestID: "test-meta-001",
+		URL:       server.URL,
+		MaxBytes:  1024 * 1024,
+		MaxChars:  5000,
+	}
+
+	res := StreamAndCleanDocument(ctx, server.Client(), req)
+	if !res.Success {
+		t.Fatalf("expected successful deep scrape, got error: %s", res.Error)
+	}
+
+	if res.Metadata["title"] != "Autonomous Robot Navigation Using Edge AI" {
+		t.Errorf("expected title in metadata, got: %s", res.Metadata["title"])
+	}
+	if res.Metadata["author"] != "Dr. Budi Santoso" {
+		t.Errorf("expected author in metadata, got: %s", res.Metadata["author"])
+	}
+	if res.Metadata["pdf_url"] != "https://example.com/robot.pdf" {
+		t.Errorf("expected pdf_url in metadata, got: %s", res.Metadata["pdf_url"])
+	}
+	if res.Metadata["doi"] != "10.1016/j.robot.2025.01" {
+		t.Errorf("expected doi in metadata, got: %s", res.Metadata["doi"])
+	}
+	if !strings.Contains(res.Content, "novel edge computing approach") {
+		t.Errorf("expected content to include abstract, got: %s", res.Content)
+	}
+}
+
+func TestFetchOpenAlex_Mock(t *testing.T) {
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{
-			"message": {
-				"items": [
-					{
-						"title": ["Deep Learning in Robotics"],
-						"author": [{"given": "Alice", "family": "Smith"}],
-						"created": {"date-parts": [[2024, 1, 1]]},
-						"URL": "https://doi.org/10.1234/robotics",
-						"is-referenced-by-count": 42,
-						"link": [{"URL": "https://doi.org/10.1234/robotics.pdf", "content-type": "application/pdf"}]
-					}
-				]
-			}
+			"results": [
+				{
+					"id": "https://openalex.org/W123",
+					"title": "Quantum Computing Frontiers",
+					"publication_year": 2025,
+					"cited_by_count": 88,
+					"doi": "https://doi.org/10.1038/s41586-025",
+					"abstract_inverted_index": {
+						"Quantum": [0],
+						"computing": [1],
+						"breakthroughs": [2]
+					},
+					"authorships": [{"author": {"display_name": "Prof. John Doe"}}],
+					"primary_location": {
+						"landing_page_url": "https://nature.com/articles/s41586-025",
+						"pdf_url": "https://nature.com/articles/s41586-025.pdf",
+						"source": {"display_name": "Nature"}
+					},
+					"open_access": {"is_oa": true, "oa_url": "https://nature.com/articles/s41586-025.pdf"}
+				}
+			]
 		}`)
 	}))
-	defer mockCrossRef.Close()
+	defer mockServer.Close()
 
-	// Direct test of FetchCrossRef using mock server
-	papers, err := FetchCrossRef(context.Background(), mockCrossRef.Client(), mockCrossRef.URL, "robotics", 5)
+	papers, err := FetchOpenAlex(context.Background(), mockServer.Client(), mockServer.URL, "quantum", 5)
 	if err != nil {
-		t.Fatalf("unexpected error from FetchCrossRef: %v", err)
+		t.Fatalf("unexpected error from FetchOpenAlex: %v", err)
 	}
 	if len(papers) != 1 {
 		t.Fatalf("expected 1 paper, got %d", len(papers))
 	}
-	if papers[0].Title != "Deep Learning in Robotics" {
-		t.Errorf("expected title 'Deep Learning in Robotics', got '%s'", papers[0].Title)
+	p := papers[0]
+	if p.Title != "Quantum Computing Frontiers" {
+		t.Errorf("expected title 'Quantum Computing Frontiers', got '%s'", p.Title)
 	}
-	if papers[0].CitationCount != 42 {
-		t.Errorf("expected citation count 42, got %d", papers[0].CitationCount)
+	if p.Source != "OpenAlex" {
+		t.Errorf("expected source 'OpenAlex', got '%s'", p.Source)
 	}
-	if papers[0].PDFURL != "https://doi.org/10.1234/robotics.pdf" {
-		t.Errorf("expected pdf url, got '%s'", papers[0].PDFURL)
+	if p.CitationCount != 88 {
+		t.Errorf("expected citations 88, got %d", p.CitationCount)
+	}
+	if p.Abstract != "Quantum computing breakthroughs" {
+		t.Errorf("expected reconstructed abstract 'Quantum computing breakthroughs', got '%s'", p.Abstract)
+	}
+	if p.PDFURL != "https://nature.com/articles/s41586-025.pdf" {
+		t.Errorf("expected pdf url, got '%s'", p.PDFURL)
+	}
+}
+
+func TestFetchDOAJ_Mock(t *testing.T) {
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{
+			"results": [
+				{
+					"bibjson": {
+						"title": "Machine Learning in Agriculture",
+						"year": "2024",
+						"journal": {"title": "Journal of Agro-Informatics"},
+						"author": [{"name": "Siti Rahma"}],
+						"abstract": "Smart farming application using deep learning models.",
+						"identifier": [{"type": "doi", "id": "10.1234/agro.2024"}],
+						"link": [{"type": "fulltext", "url": "https://journal.agro.id/article.pdf"}]
+					}
+				}
+			]
+		}`)
+	}))
+	defer mockServer.Close()
+
+	papers, err := FetchDOAJ(context.Background(), mockServer.Client(), mockServer.URL, "agriculture", 5)
+	if err != nil {
+		t.Fatalf("unexpected error from FetchDOAJ: %v", err)
+	}
+	if len(papers) != 1 {
+		t.Fatalf("expected 1 paper, got %d", len(papers))
+	}
+	p := papers[0]
+	if p.Title != "Machine Learning in Agriculture" {
+		t.Errorf("expected title 'Machine Learning in Agriculture', got '%s'", p.Title)
+	}
+	if p.Source != "DOAJ" {
+		t.Errorf("expected source 'DOAJ', got '%s'", p.Source)
+	}
+	if p.Year != 2024 {
+		t.Errorf("expected year 2024, got %d", p.Year)
+	}
+	if p.PDFURL != "https://journal.agro.id/article.pdf" {
+		t.Errorf("expected PDF URL, got '%s'", p.PDFURL)
+	}
+}
+
+func TestFetchPubMed_Mock(t *testing.T) {
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "esearch.fcgi") {
+			fmt.Fprint(w, `{"esearchresult": {"idlist": ["12345678"]}}`)
+		} else if strings.Contains(r.URL.Path, "esummary.fcgi") {
+			fmt.Fprint(w, `{
+				"result": {
+					"uids": ["12345678"],
+					"12345678": {
+						"title": "Clinical Efficacy of Novel Vaccines.",
+						"pubdate": "2025 Jan",
+						"source": "The Lancet",
+						"authors": [{"name": "Dr. Sarah Connor"}],
+						"articleids": [
+							{"idtype": "doi", "value": "10.1016/lancet.2025"},
+							{"idtype": "pmc", "value": "PMC99999"}
+						]
+					}
+				}
+			}`)
+		}
+	}))
+	defer mockServer.Close()
+
+	papers, err := FetchPubMed(context.Background(), mockServer.Client(), mockServer.URL, "vaccine", 5)
+	if err != nil {
+		t.Fatalf("unexpected error from FetchPubMed: %v", err)
+	}
+	if len(papers) != 1 {
+		t.Fatalf("expected 1 paper, got %d", len(papers))
+	}
+	p := papers[0]
+	if p.Title != "Clinical Efficacy of Novel Vaccines" {
+		t.Errorf("expected title stripped of trailing period, got '%s'", p.Title)
+	}
+	if p.Source != "PubMed" {
+		t.Errorf("expected source 'PubMed', got '%s'", p.Source)
+	}
+	if p.Year != 2025 {
+		t.Errorf("expected year 2025, got %d", p.Year)
+	}
+	if p.PDFURL != "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC99999/pdf/" {
+		t.Errorf("expected PMC PDF URL, got '%s'", p.PDFURL)
 	}
 }

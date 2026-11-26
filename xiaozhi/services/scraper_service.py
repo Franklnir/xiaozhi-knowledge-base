@@ -2133,6 +2133,7 @@ def fetch_academic_papers_via_gateway(
                             "papers": papers,
                             "gateway_handled": True,
                             "latency_ms": data.get("latency_ms", 0),
+                            "fallback_used": bool(data.get("fallback_used")),
                         }
         except Exception as e:
             logger.debug("[RESEARCH][%s] Gateway attempt (%s) notice: %s", req_id, url, e)
@@ -2197,15 +2198,24 @@ def search_academic_papers_unified(query: str, max_results: int = 5, request_id:
             md_lines.append(f"### {idx}. {p['title']}")
             if p.get("authors"):
                 md_lines.append(f"- 👤 **Penulis**: {', '.join(p['authors'][:4])}")
-            md_lines.append(f"- 🗓️ **Tahun**: {p.get('year') or 'N/A'} | 🏛️ **Database**: {p.get('source')} | 📊 **Sitasi**: {p.get('citations', p.get('citation_count', 0))}")
+            year_str = p.get('year') or 'N/A'
+            source_str = p.get('source') or 'Akademik'
+            citations = p.get('citations', p.get('citation_count', 0))
+            md_lines.append(f"- 🗓️ **Tahun**: {year_str} | 🏛️ **Database**: {source_str} | 📊 **Sitasi**: {citations}")
+            if p.get("journal"):
+                md_lines.append(f"- 📖 **Jurnal / Prosiding**: {p['journal']}")
             if p.get("pdf_url"):
                 md_lines.append(f"- 📥 **Akses PDF**: [Unduh / Buka PDF Full-Text]({p['pdf_url']})")
             if p.get("url"):
-                md_lines.append(f"- 🔗 **Tautan Paper**: [{p.get('doi') or p['url']}]({p['url']})")
+                link_text = p.get('doi') or p['url']
+                md_lines.append(f"- 🔗 **Tautan Paper**: [{link_text}]({p['url']})")
             if p.get("abstract"):
                 clean_abs = p["abstract"][:400] + ("..." if len(p["abstract"]) > 400 else "")
                 md_lines.append(f"- 📑 **Intisari Abstrak**:\n  > {clean_abs}")
             md_lines.append("")
+
+        if gw_result.get("fallback_used"):
+            md_lines.append("> 💡 *Catatan: Sistem menerapkan perluasan intent cerdas (fallback) untuk memastikan literatur relevan tetap ditemukan.*")
 
         return {
             "success": True,
