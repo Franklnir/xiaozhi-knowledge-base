@@ -1912,7 +1912,32 @@
         relayModal.classList.remove("is-open");
     }
 
-    function computeVoiceCommands(roomName, relayName, channelNumber) {
+    function detectActionStyle(voiceOn, voiceOff) {
+        const onStr = String(voiceOn || "").trim().toLowerCase();
+        const offStr = String(voiceOff || "").trim().toLowerCase();
+        if (!onStr && !offStr) return { style: "nyala_mati", customOn: "", customOff: "" };
+
+        if (onStr.includes("buka kunci") || offStr.includes("kunci")) {
+            return { style: "kunci", customOn: "", customOff: "" };
+        }
+        if (onStr.includes("tarik") || offStr.includes("lepas")) {
+            return { style: "tarik_lepas", customOn: "", customOff: "" };
+        }
+        if (onStr.includes("buka") || offStr.includes("tutup")) {
+            return { style: "buka_tutup", customOn: "", customOff: "" };
+        }
+        if (onStr.includes("aktifkan") || offStr.includes("nonaktifkan") || onStr.includes("aktif") || offStr.includes("nonaktif")) {
+            return { style: "aktif_nonaktif", customOn: "", customOff: "" };
+        }
+        if (onStr.includes("nyalakan") || offStr.includes("matikan") || onStr.includes("nyala") || offStr.includes("mati")) {
+            return { style: "nyala_mati", customOn: "", customOff: "" };
+        }
+        const customOn = onStr.split(" ")[0] || "";
+        const customOff = offStr.split(" ")[0] || "";
+        return { style: "custom", customOn, customOff };
+    }
+
+    function computeVoiceCommands(roomName, relayName, channelNumber, actionStyle = "nyala_mati", customVerbOn = "", customVerbOff = "") {
         const roomClean = String(roomName || "ruangan").trim().toLowerCase().replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ").trim();
         const relayClean = String(relayName || `relay ${channelNumber}`).trim().toLowerCase().replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ").trim();
         let target = relayClean || `relay ${channelNumber}`;
@@ -1920,10 +1945,70 @@
             target = `${target} ${roomClean}`;
         }
         target = target.replace(/\s+/g, " ").trim();
+
+        let verbOn = "nyalakan";
+        let verbOff = "matikan";
+        let labelOn = "Nyala";
+        let labelOff = "Mati";
+
+        if (actionStyle === "buka_tutup") {
+            verbOn = "buka";
+            verbOff = "tutup";
+            labelOn = "Buka";
+            labelOff = "Tutup";
+        } else if (actionStyle === "tarik_lepas") {
+            verbOn = "tarik";
+            verbOff = "lepas";
+            labelOn = "Tarik";
+            labelOff = "Lepas";
+        } else if (actionStyle === "kunci") {
+            verbOn = "buka kunci";
+            verbOff = "kunci";
+            labelOn = "Terbuka";
+            labelOff = "Terkunci";
+        } else if (actionStyle === "aktif_nonaktif") {
+            verbOn = "aktifkan";
+            verbOff = "nonaktifkan";
+            labelOn = "Aktif";
+            labelOff = "Nonaktif";
+        } else if (actionStyle === "custom") {
+            verbOn = String(customVerbOn || "").trim().toLowerCase() || "nyalakan";
+            verbOff = String(customVerbOff || "").trim().toLowerCase() || "matikan";
+            labelOn = verbOn.charAt(0).toUpperCase() + verbOn.slice(1);
+            labelOff = verbOff.charAt(0).toUpperCase() + verbOff.slice(1);
+        }
+
+        let cmdOn = `${verbOn} ${target}`.trim();
+        let cmdOff = `${verbOff} ${target}`.trim();
+
+        if (verbOff && target.startsWith(verbOff + " ")) {
+            cmdOff = target;
+        }
+        if (verbOn === "buka kunci" && target.startsWith("kunci ")) {
+            cmdOn = `buka ${target}`.trim();
+        } else if (verbOn && target.startsWith(verbOn + " ")) {
+            cmdOn = target;
+        }
+
         return {
-            on: `nyalakan ${target}`,
-            off: `matikan ${target}`
+            on: cmdOn,
+            off: cmdOff,
+            verbOn,
+            verbOff,
+            labelOn,
+            labelOff
         };
+    }
+
+    function toggleCustomActionFields(number) {
+        const styleSelect = document.getElementById(`relay${number}ActionStyle`);
+        const customRow = document.getElementById(`relay${number}CustomRow`);
+        if (!styleSelect || !customRow) return;
+        if (styleSelect.value === "custom") {
+            customRow.style.display = "grid";
+        } else {
+            customRow.style.display = "none";
+        }
     }
 
     function updateVoiceCommandPreviews() {
@@ -1936,9 +2021,16 @@
             let relayName = relayNameInput ? relayNameInput.value.trim() : `Relay ${index}`;
             if (!relayName) relayName = `Relay ${index}`;
 
-            let cmds = computeVoiceCommands(roomName, relayName, index);
+            const styleSelect = document.getElementById(`relay${index}ActionStyle`);
+            const actionStyle = styleSelect ? styleSelect.value : "nyala_mati";
+            const customOnInput = document.getElementById(`relay${index}CustomOn`);
+            const customOffInput = document.getElementById(`relay${index}CustomOff`);
+            const customOn = customOnInput ? customOnInput.value : "";
+            const customOff = customOffInput ? customOffInput.value : "";
+
+            let cmds = computeVoiceCommands(roomName, relayName, index, actionStyle, customOn, customOff);
             if (seenCommands.has(cmds.on)) {
-                cmds = computeVoiceCommands(roomName, `${relayName} ${index}`, index);
+                cmds = computeVoiceCommands(roomName, `${relayName} ${index}`, index, actionStyle, customOn, customOff);
             }
             seenCommands.add(cmds.on);
 
@@ -1951,6 +2043,11 @@
             if (offPreview) offPreview.textContent = `"${cmds.off}"`;
             if (onInput) onInput.value = cmds.on;
             if (offInput) offInput.value = cmds.off;
+
+            const optOff = document.getElementById(`relay${index}StatusOff`);
+            const optOn = document.getElementById(`relay${index}StatusOn`);
+            if (optOff) optOff.textContent = `OFF (${cmds.labelOff})`;
+            if (optOn) optOn.textContent = `ON (${cmds.labelOn})`;
         }
     }
 
@@ -1961,32 +2058,58 @@
             const number = index + 1;
             const relay = relays[index] || {};
             const initialRelayName = relay.nama_relay || `Lampu ${number}`;
-            const initialCmds = computeVoiceCommands(roomName, initialRelayName, number);
+            const detected = detectActionStyle(relay.voice_command_on, relay.voice_command_off);
+            const initialCmds = computeVoiceCommands(roomName, initialRelayName, number, detected.style, detected.customOn, detected.customOff);
             const defaultOn = relay.voice_command_on || initialCmds.on;
             const defaultOff = relay.voice_command_off || initialCmds.off;
+            const isCustom = detected.style === "custom";
+
             return `
-                <div class="app-muted-panel" style="background:var(--app-soft); border:1px solid var(--app-border); border-radius:12px; padding:15px; margin-bottom:10px;">
+                <div class="app-muted-panel" style="background:var(--app-soft); border:1px solid var(--app-border); border-radius:12px; padding:15px; margin-bottom:12px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
                         <strong style="font-size:13.5px; color:var(--app-text); display:flex; align-items:center; gap:6px;">
                             <span>⚡ Channel Relay ${number}</span>
                         </strong>
                         <span class="app-chip app-chip-small" style="font-size:10.5px; font-weight:800;">CH ${number}</span>
                     </div>
-                    <div class="relay-form-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                    <div class="relay-form-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px;">
                         <div>
                             <label class="app-label" for="relay${number}Nama">Nama Beban / Perangkat</label>
-                            <input id="relay${number}Nama" name="relay_${number}_nama" class="app-input" required maxlength="80" value="${escapeHtml(initialRelayName)}" placeholder="Contoh: Lampu Utama, Kipas" oninput="updateVoiceCommandPreviews()">
+                            <input id="relay${number}Nama" name="relay_${number}_nama" class="app-input" required maxlength="80" value="${escapeHtml(initialRelayName)}" placeholder="Contoh: Lampu Utama, Slot Pintu, Servo" oninput="updateVoiceCommandPreviews()">
+                        </div>
+                        <div>
+                            <label class="app-label" for="relay${number}ActionStyle">Istilah Aksi / Perintah</label>
+                            <select id="relay${number}ActionStyle" name="relay_${number}_action_style" class="app-select" onchange="toggleCustomActionFields(${number}); updateVoiceCommandPreviews();">
+                                <option value="nyala_mati" ${detected.style === "nyala_mati" ? "selected" : ""}>⚡ Nyala / Mati ("nyalakan" / "matikan")</option>
+                                <option value="buka_tutup" ${detected.style === "buka_tutup" ? "selected" : ""}>🚪 Buka / Tutup ("buka" / "tutup")</option>
+                                <option value="tarik_lepas" ${detected.style === "tarik_lepas" ? "selected" : ""}>🧲 Tarik / Lepas ("tarik" / "lepas")</option>
+                                <option value="kunci" ${detected.style === "kunci" ? "selected" : ""}>🔒 Buka Kunci / Kunci ("buka kunci" / "kunci")</option>
+                                <option value="aktif_nonaktif" ${detected.style === "aktif_nonaktif" ? "selected" : ""}>⚙️ Aktif / Nonaktif ("aktifkan" / "nonaktifkan")</option>
+                                <option value="custom" ${isCustom ? "selected" : ""}>✏️ Kustom Sendiri (Bebas Ketik Kata Aksi)</option>
+                            </select>
                         </div>
                         <div>
                             <label class="app-label" for="relay${number}Status">Status Awal</label>
                             <select id="relay${number}Status" name="relay_${number}_status" class="app-select">
-                                <option value="OFF" ${relay.status === "ON" ? "" : "selected"}>OFF (Mati)</option>
-                                <option value="ON" ${relay.status === "ON" ? "selected" : ""}>ON (Nyala)</option>
+                                <option value="OFF" ${relay.status === "ON" ? "" : "selected"} id="relay${number}StatusOff">OFF (${initialCmds.labelOff})</option>
+                                <option value="ON" ${relay.status === "ON" ? "selected" : ""} id="relay${number}StatusOn">ON (${initialCmds.labelOn})</option>
                             </select>
                         </div>
                     </div>
 
-                    <!-- Live Auto-Generated Speech Box (No manual typing, prevents duplicate errors) -->
+                    <!-- Row Input Kata Aksi Kustom (Hanya muncul jika Kustom Sendiri dipilih) -->
+                    <div id="relay${number}CustomRow" style="display:${isCustom ? 'grid' : 'none'}; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; background:var(--app-card-bg); padding:10px 14px; border-radius:10px; border:1px dashed var(--app-border);">
+                        <div>
+                            <label class="app-label" style="font-size:11.5px; margin-bottom:4px;" for="relay${number}CustomOn">Kata Aksi ON (Perintah Aktif / Hidup / Buka)</label>
+                            <input id="relay${number}CustomOn" name="relay_${number}_custom_on" class="app-input" style="height:36px; font-size:12.5px;" value="${escapeHtml(detected.customOn)}" placeholder="Misal: dorong, putar, naikkan" oninput="updateVoiceCommandPreviews()">
+                        </div>
+                        <div>
+                            <label class="app-label" style="font-size:11.5px; margin-bottom:4px;" for="relay${number}CustomOff">Kata Aksi OFF (Perintah Mati / Lepas / Tutup)</label>
+                            <input id="relay${number}CustomOff" name="relay_${number}_custom_off" class="app-input" style="height:36px; font-size:12.5px;" value="${escapeHtml(detected.customOff)}" placeholder="Misal: lepas, hentikan, turunkan" oninput="updateVoiceCommandPreviews()">
+                        </div>
+                    </div>
+
+                    <!-- Live Auto-Generated Speech Box -->
                     <div class="relay-voice-gen-preview">
                         <div class="relay-voice-gen-header">
                             <span class="relay-voice-gen-title">🎙️ Perintah Suara XiaoZhi AI (Otomatis)</span>
@@ -2003,7 +2126,7 @@
                             </div>
                         </div>
                         <div class="relay-voice-gen-hint">
-                            💡 Ucapkan kalimat di atas ke mikrofon XiaoZhi AI untuk menyalakan atau mematikan perangkat ini.
+                            💡 Ucapkan kalimat di atas ke mikrofon XiaoZhi AI untuk mengontrol channel ini.
                         </div>
                     </div>
 

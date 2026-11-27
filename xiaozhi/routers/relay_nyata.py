@@ -230,7 +230,7 @@ def control_real_relay(owner_id: int, room: dict, relay: dict, command: str, sou
             if confirmed:
                 break
 
-        action_word = "dinyalakan" if target_status == "ON" else "dimatikan"
+        action_word = _format_action_verb(relay, target_status)
         status_word = "aktif (ON)" if target_status == "ON" else "mati (OFF)"
         if confirmed:
             return {
@@ -388,12 +388,18 @@ NUMBER_WORDS_MAP = {
 _NUMBER_WORDS_DESC = sorted(NUMBER_WORDS_MAP.items(), key=lambda item: len(item[0]), reverse=True)
 _ON_ACTION_WORDS = {
     "nyalakan", "nyala", "nyalain", "hidupkan", "hidup", "hidupin",
-    "aktifkan", "aktifin", "buka", "fungsikan", "operasikan", "bunyikan",
-    "dinginkan", "on",
+    "aktifkan", "aktifin", "buka", "bukain", "fungsikan", "operasikan", "bunyikan",
+    "dinginkan", "on", "start",
+    # Solenoid, servo, valve, lock, motor verbs
+    "tarik", "tarikin", "dorong", "dorongin", "putar", "putarin",
+    "geser", "geserin", "angkat", "naikkan", "naik", "naikin", "pencet", "tekan",
 }
 _OFF_ACTION_WORDS = {
     "matikan", "mati", "matiin", "padamkan", "padam", "padamin",
-    "nonaktifkan", "nonaktifin", "tutup", "hentikan", "senyapkan", "diamkan", "off",
+    "nonaktifkan", "nonaktifin", "tutup", "tutupin", "hentikan", "senyapkan", "diamkan", "off",
+    "stop", "setop", "close",
+    # Solenoid, servo, valve, lock, motor verbs
+    "lepas", "lepasin", "kunci", "kunciin", "turunkan", "turun", "turunin",
 }
 _FILLER_WORDS = {"tolong", "dong", "xiaozhi", "coba", "mohon", "silakan", "sekarang", "ya", "yah", "turn"}
 _ACTION_AND_FILLER_WORDS = _ON_ACTION_WORDS | _OFF_ACTION_WORDS | _FILLER_WORDS
@@ -425,6 +431,12 @@ def normalize_smart_text(text: str) -> str:
 
 def detect_relay_action(text: str) -> str:
     norm = normalize_smart_text(text)
+    # Check multi-word compound actions first
+    if _has_phrase(norm, "buka kunci") or _has_phrase(norm, "unlock"):
+        return "ON"
+    if _has_phrase(norm, "tutup kunci") or _has_phrase(norm, "kunci kembali"):
+        return "OFF"
+
     words = norm.split()
     for w in words:
         if w in _OFF_ACTION_WORDS:
@@ -443,6 +455,42 @@ def _has_phrase(haystack: str, needle: str) -> bool:
     if not haystack or not needle:
         return False
     return f" {needle} " in f" {haystack} "
+
+
+def _format_action_verb(relay: dict, target_status: str) -> str:
+    target_voice = relay.get("voice_command_on", "") if target_status == "ON" else relay.get("voice_command_off", "")
+    v_norm = normalize_smart_text(target_voice)
+    words = v_norm.split()
+    if not words:
+        return "dinyalakan" if target_status == "ON" else "dimatikan"
+
+    if _has_phrase(v_norm, "buka kunci"):
+        return "dibuka kuncinya"
+    first = words[0]
+    if first in ("buka", "bukain"):
+        return "dibuka"
+    if first in ("tutup", "tutupin"):
+        return "ditutup"
+    if first in ("kunci", "kunciin"):
+        return "dikunci"
+    if first in ("tarik", "tarikin"):
+        return "ditarik"
+    if first in ("lepas", "lepasin"):
+        return "dilepas"
+    if first in ("putar", "putarin"):
+        return "diputar"
+    if first in ("dorong", "dorongin"):
+        return "didorong"
+    if first in ("aktifkan", "aktifin"):
+        return "diaktifkan"
+    if first in ("nonaktifkan", "nonaktifin"):
+        return "dinonaktifkan"
+    if first in ("angkat", "naikkan", "naik", "naikin"):
+        return "dinaikkan"
+    if first in ("turunkan", "turun", "turunin"):
+        return "diturunkan"
+
+    return "dinyalakan" if target_status == "ON" else "dimatikan"
 
 
 def _room_has_standalone_d_relay(room: dict) -> bool:
@@ -692,6 +740,34 @@ def smart_match_real_relay_detailed(rooms: list, user_message: str) -> dict:
             "command": action,
         }
 
+    # Step 0: Priority match against user's custom saved voice commands (voice_command_on / voice_command_off)
+    # This guarantees ANY user-configured custom terms (including dialect / arbitrary verbs) work 100%.
+    custom_matches = []
+    for r in rooms:
+        for relay in r.get("relays", []):
+            v_off = normalize_smart_text(relay.get("voice_command_off", ""))
+            v_on = normalize_smart_text(relay.get("voice_command_on", ""))
+            if v_off and (v_off == norm_msg or _has_phrase(norm_msg, v_off)):
+                custom_matches.append({
+                    "room": r,
+                    "relay": relay,
+                    "command": "OFF",
+                    "score": 380 + len(v_off),
+                })
+            elif v_on and (v_on == norm_msg or _has_phrase(norm_msg, v_on)):
+                custom_matches.append({
+                    "room": r,
+                    "relay": relay,
+                    "command": "ON",
+                    "score": 380 + len(v_on),
+                })
+
+    if len(custom_matches) == 1:
+        return custom_matches[0]
+    elif len(custom_matches) > 1:
+        custom_matches.sort(key=lambda m: m["score"], reverse=True)
+        return custom_matches[0]
+
     known_tokens: set[str] = set()
     for room in rooms:
         known_tokens.update(normalize_smart_text(room.get("nama_tempat", "")).split())
@@ -912,13 +988,23 @@ def generate_real_relay_api_config(nama_tempat: str) -> Dict[str, Any]:
     }
 
 
-def generate_relay_voice_commands(nama_tempat: str, nama_relay: str, relay_number: int) -> tuple[str, str]:
+def generate_relay_voice_commands(
+    nama_tempat: str,
+    nama_relay: str,
+    relay_number: int,
+    action_style: str = "nyala_mati",
+    custom_verb_on: str = "",
+    custom_verb_off: str = "",
+) -> tuple[str, str]:
     """
     Generate natural, unique Indonesian voice commands for turning ON and OFF a relay device.
-    Combines device/load name and room name to guarantee uniqueness across different rooms and devices.
-    Example:
-      nama_tempat='Kamar Utama', nama_relay='Lampu', relay_number=1
-      -> ('nyalakan lampu kamar utama', 'matikan lampu kamar utama')
+    Supports customizable action styles:
+      - 'nyala_mati' : nyalakan / matikan (default)
+      - 'buka_tutup' : buka / tutup
+      - 'tarik_lepas': tarik / lepas
+      - 'kunci'      : buka kunci / kunci
+      - 'aktif_nonaktif': aktifkan / nonaktifkan
+      - 'custom'     : custom_verb_on / custom_verb_off
     """
     room_clean = clean_text(nama_tempat or "ruangan", max_len=80, min_len=1, field="Nama tempat").lower().strip()
     relay_clean = clean_text(nama_relay or f"relay {relay_number}", max_len=80, min_len=1, field="Nama relay").lower().strip()
@@ -936,7 +1022,36 @@ def generate_relay_voice_commands(nama_tempat: str, nama_relay: str, relay_numbe
         target = relay_norm or f"relay {relay_number}"
 
     target = re.sub(r"\s+", " ", target).strip()
-    return f"nyalakan {target}", f"matikan {target}"
+
+    style = (action_style or "nyala_mati").lower().strip()
+    if style == "buka_tutup":
+        verb_on, verb_off = "buka", "tutup"
+    elif style == "tarik_lepas":
+        verb_on, verb_off = "tarik", "lepas"
+    elif style == "kunci":
+        verb_on, verb_off = "buka kunci", "kunci"
+    elif style == "aktif_nonaktif":
+        verb_on, verb_off = "aktifkan", "nonaktifkan"
+    elif style == "custom" and (custom_verb_on or custom_verb_off):
+        verb_on = custom_verb_on.strip() or "nyalakan"
+        verb_off = custom_verb_off.strip() or "matikan"
+    else:
+        verb_on, verb_off = "nyalakan", "matikan"
+
+    target_clean = target
+    if verb_off and target_clean.startswith(f"{verb_off} "):
+        cmd_off = target_clean
+    else:
+        cmd_off = f"{verb_off} {target_clean}".strip()
+
+    if verb_on == "buka kunci" and target_clean.startswith("kunci "):
+        cmd_on = f"buka {target_clean}".strip()
+    elif verb_on and target_clean.startswith(f"{verb_on} "):
+        cmd_on = target_clean
+    else:
+        cmd_on = f"{verb_on} {target_clean}".strip()
+
+    return cmd_on, cmd_off
 
 
 @router.post("/relay-nyata/toggle-simulasi")
@@ -1010,8 +1125,18 @@ async def add_relay_room(
             nama_relay = str(form.get(f"relay_{index}_nama", "")).strip() or f"Relay {index}"
             voice_on = str(form.get(f"relay_{index}_on", "")).strip()
             voice_off = str(form.get(f"relay_{index}_off", "")).strip()
+            action_style = str(form.get(f"relay_{index}_action_style", "nyala_mati")).strip()
+            custom_on = str(form.get(f"relay_{index}_custom_on", "")).strip()
+            custom_off = str(form.get(f"relay_{index}_custom_off", "")).strip()
             if not voice_on or not voice_off:
-                auto_on, auto_off = generate_relay_voice_commands(nama_tempat, nama_relay, index)
+                auto_on, auto_off = generate_relay_voice_commands(
+                    nama_tempat,
+                    nama_relay,
+                    index,
+                    action_style=action_style,
+                    custom_verb_on=custom_on,
+                    custom_verb_off=custom_off,
+                )
                 voice_on = voice_on or auto_on
                 voice_off = voice_off or auto_off
             relays.append({
@@ -1080,8 +1205,18 @@ async def update_relay_room(
             nama_relay = str(form.get(f"relay_{index}_nama", "")).strip() or f"Relay {index}"
             voice_on = str(form.get(f"relay_{index}_on", "")).strip()
             voice_off = str(form.get(f"relay_{index}_off", "")).strip()
+            action_style = str(form.get(f"relay_{index}_action_style", "nyala_mati")).strip()
+            custom_on = str(form.get(f"relay_{index}_custom_on", "")).strip()
+            custom_off = str(form.get(f"relay_{index}_custom_off", "")).strip()
             if not voice_on or not voice_off:
-                auto_on, auto_off = generate_relay_voice_commands(nama_tempat, nama_relay, index)
+                auto_on, auto_off = generate_relay_voice_commands(
+                    nama_tempat,
+                    nama_relay,
+                    index,
+                    action_style=action_style,
+                    custom_verb_on=custom_on,
+                    custom_verb_off=custom_off,
+                )
                 voice_on = voice_on or auto_on
                 voice_off = voice_off or auto_off
             relays.append({

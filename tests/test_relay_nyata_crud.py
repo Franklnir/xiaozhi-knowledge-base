@@ -33,6 +33,100 @@ def test_generate_relay_voice_commands():
     assert cmd_on == "nyalakan relay 2 dapur"
     assert cmd_off == "matikan relay 2 dapur"
 
+    # 4. Customizable action styles
+    # 4a. Buka / Tutup
+    on_buka, off_tutup = generate_relay_voice_commands("Depan", "Pintu", 1, action_style="buka_tutup")
+    assert on_buka == "buka pintu depan"
+    assert off_tutup == "tutup pintu depan"
+
+    # 4b. Tarik / Lepas (solenoid / servo)
+    on_tarik, off_lepas = generate_relay_voice_commands("Depan", "Slot Pintu", 1, action_style="tarik_lepas")
+    assert on_tarik == "tarik slot pintu depan"
+    assert off_lepas == "lepas slot pintu depan"
+
+    # 4c. Kunci / Buka Kunci
+    on_kunci, off_kunci = generate_relay_voice_commands("Kamar", "Kunci Pintu", 1, action_style="kunci")
+    assert on_kunci == "buka kunci pintu kamar"
+    assert off_kunci == "kunci pintu kamar"
+
+    # 4d. Custom Verb
+    on_cust, off_cust = generate_relay_voice_commands("Garasi", "Tirai", 1, action_style="custom", custom_verb_on="naikkan", custom_verb_off="turunkan")
+    assert on_cust == "naikkan tirai garasi"
+    assert off_cust == "turunkan tirai garasi"
+
+
+def test_custom_relay_action_terms_and_smart_match():
+    from xiaozhi.routers.relay_nyata import smart_match_real_relay_commands, _format_action_verb
+
+    rooms = [
+        {
+            "id": 1,
+            "nama_tempat": "Pintu Utama",
+            "relays": [
+                {
+                    "relay_number": 1,
+                    "nama_relay": "Slot Solenoid",
+                    "voice_command_on": "tarik slot pintu",
+                    "voice_command_off": "lepas slot pintu",
+                    "status": "OFF",
+                },
+                {
+                    "relay_number": 2,
+                    "nama_relay": "Servo Pagar",
+                    "voice_command_on": "buka pagar",
+                    "voice_command_off": "kunci pagar",
+                    "status": "OFF",
+                },
+                {
+                    "relay_number": 3,
+                    "nama_relay": "Motor Tirai",
+                    "voice_command_on": "naikkan tirai",
+                    "voice_command_off": "turunkan tirai",
+                    "status": "OFF",
+                },
+            ],
+        }
+    ]
+
+    # Test Solenoid: tarik & lepas
+    res_on = smart_match_real_relay_commands(rooms, "tarik slot pintu")
+    assert len(res_on) == 1
+    assert res_on[0]["relay"]["relay_number"] == 1
+    assert res_on[0]["command"] == "ON"
+    assert _format_action_verb(res_on[0]["relay"], "ON") == "ditarik"
+
+    res_off = smart_match_real_relay_commands(rooms, "lepas slot pintu")
+    assert len(res_off) == 1
+    assert res_off[0]["relay"]["relay_number"] == 1
+    assert res_off[0]["command"] == "OFF"
+    assert _format_action_verb(res_off[0]["relay"], "OFF") == "dilepas"
+
+    # Test Servo / Gate: buka & kunci
+    res_gate_on = smart_match_real_relay_commands(rooms, "buka pagar")
+    assert len(res_gate_on) == 1
+    assert res_gate_on[0]["relay"]["relay_number"] == 2
+    assert res_gate_on[0]["command"] == "ON"
+    assert _format_action_verb(res_gate_on[0]["relay"], "ON") == "dibuka"
+
+    res_gate_off = smart_match_real_relay_commands(rooms, "kunci pagar")
+    assert len(res_gate_off) == 1
+    assert res_gate_off[0]["relay"]["relay_number"] == 2
+    assert res_gate_off[0]["command"] == "OFF"
+    assert _format_action_verb(res_gate_off[0]["relay"], "OFF") == "dikunci"
+
+    # Test Motor Tirai: naikkan & turunkan
+    res_curtain_on = smart_match_real_relay_commands(rooms, "naikkan tirai")
+    assert len(res_curtain_on) == 1
+    assert res_curtain_on[0]["relay"]["relay_number"] == 3
+    assert res_curtain_on[0]["command"] == "ON"
+    assert _format_action_verb(res_curtain_on[0]["relay"], "ON") == "dinaikkan"
+
+    res_curtain_off = smart_match_real_relay_commands(rooms, "turunkan tirai")
+    assert len(res_curtain_off) == 1
+    assert res_curtain_off[0]["relay"]["relay_number"] == 3
+    assert res_curtain_off[0]["command"] == "OFF"
+    assert _format_action_verb(res_curtain_off[0]["relay"], "OFF") == "diturunkan"
+
 def test_sqlite_relay_crud_cycle(tmp_path):
     db_file = str(tmp_path / "test_relay.db")
     store = SQLiteStore(db_path=db_file)

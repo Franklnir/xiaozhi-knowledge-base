@@ -1063,12 +1063,14 @@ SMART_HOME_ON_ACTIONS = {
     "1", "true", "aktif", "aktifkan",
     "fungsikan", "operasikan", "jalankan", "bunyikan", "dinginkan", "buka", "start",
     "fungsikanlah", "fungsikan dong", "hidupkanlah", "nyalakanlah", "bunyikanlah",
+    "tarik", "dorong", "putar", "geser", "angkat", "naikkan", "naik",
 }
 SMART_HOME_OFF_ACTIONS = {
     "off", "turn off", "mati", "matikan", "padam", "padamkan",
     "0", "false", "nonaktif", "nonaktifkan",
     "hentikan", "senyapkan", "diamkan", "stop", "close", "tutup",
     "matikanlah", "padamkanlah", "hentikanlah", "senyapkanlah",
+    "lepas", "kunci", "turunkan", "turun",
 }
 
 # Build channel alias lookup
