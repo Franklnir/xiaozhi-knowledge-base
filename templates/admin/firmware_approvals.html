@@ -853,13 +853,34 @@
             <form method="POST" action="/admin/firmware/claim-codes/generate" style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 
-                <div style="flex:1; min-width:220px;">
+                <div style="flex:1; min-width:200px;">
+                    <label class="app-label" style="display:block; font-weight:800; font-size:12px; margin-bottom:4px;">
+                        Tipe Lisensi:
+                    </label>
+                    <select name="license_type" id="claimLicenseTypeSelect" class="app-input" style="width:100%; font-size:12.5px; padding:7px 10px;" onchange="toggleClaimLicenseType(this.value)">
+                        <option value="firmware" selected>Firmware Hardware (Permanen)</option>
+                        <option value="trial_youtube">Trial YouTube Music (1 - 25x Putar)</option>
+                    </select>
+                </div>
+
+                <div id="targetPresetField" style="flex:1.5; min-width:220px;">
                     <label class="app-label" style="display:block; font-weight:800; font-size:12px; margin-bottom:4px;">
                         Target Preset Firmware:
                     </label>
                     <select name="preset_id" class="app-input" style="width:100%; font-size:12.5px; padding:7px 10px;">
                         {% for p in presets %}
                         <option value="{{ p.id }}">{{ p.title }} (ID: {{ p.id }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div id="trialQuotaField" style="flex:1.5; min-width:220px; display:none;">
+                    <label class="app-label" style="display:block; font-weight:800; font-size:12px; margin-bottom:4px; color:#0284c7;">
+                        🎵 Kuota Pemutaran YouTube (1 - 25x):
+                    </label>
+                    <select name="trial_plays_max" class="app-input" style="width:100%; font-size:12.5px; padding:7px 10px; border-color:#0284c7;">
+                        {% for n in range(1, 26) %}
+                        <option value="{{ n }}" {% if n == 25 %}selected{% endif %}>{{ n }} kali pemutaran{% if n == 25 %} (Maksimal 25x){% elif n == 1 %} (1x Uji Coba){% endif %}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -930,7 +951,14 @@
 
                             <!-- Target Preset -->
                             <td>
+                                {% if c.license_type == 'trial_youtube' or c.preset_id == 'trial_youtube' %}
+                                <span class="app-chip app-chip-warning" style="font-size:11px; font-weight:800; display:inline-flex; align-items:center; gap:4px;">
+                                    <span>🎵 Trial YouTube</span>
+                                    <span style="background:rgba(0,0,0,0.1); border-radius:4px; padding:1px 4px;">{{ c.trial_plays_max or 25 }}x</span>
+                                </span>
+                                {% else %}
                                 <strong style="font-size:12.5px; color:var(--app-text);">{{ c.preset_id }}</strong>
+                                {% endif %}
                             </td>
 
                             <!-- Catatan -->
@@ -1164,6 +1192,19 @@
 </div>
 
 <script>
+    // Toggle Claim License Type (Firmware vs Trial YouTube)
+    function toggleClaimLicenseType(val) {
+        const presetField = document.getElementById('targetPresetField');
+        const trialField = document.getElementById('trialQuotaField');
+        if (val === 'trial_youtube') {
+            if (presetField) presetField.style.display = 'none';
+            if (trialField) trialField.style.display = 'block';
+        } else {
+            if (presetField) presetField.style.display = 'block';
+            if (trialField) trialField.style.display = 'none';
+        }
+    }
+
     // Tab Switching
     function switchFirmwareTab(tabName) {
         const tabs = ['presets', 'claim-codes', 'users'];

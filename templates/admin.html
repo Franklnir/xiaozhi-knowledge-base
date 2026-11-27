@@ -497,7 +497,7 @@
                         <th class="col-api">API</th>
                         <th class="col-relay">Relay</th>
                         <th class="col-feature">Fitur</th>
-                        <th class="col-actions" style="width:140px">Aksi</th>
+                        <th class="col-actions" style="width:200px">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -651,11 +651,29 @@
                                     style="width:14px;height:14px;cursor:pointer">
                                 <span>YouTube</span>
                             </label>
+                            {% if item.features.is_trial %}
+                                <div style="margin-top:4px;">
+                                    {% if item.features.trial_plays_used >= item.features.trial_plays_max %}
+                                    <span class="app-chip app-chip-danger" style="font-size:10px;padding:2px 6px;font-weight:800;border-radius:4px;display:inline-block;" title="Batas pemutaran trial telah habis">
+                                        Trial Habis ({{ item.features.trial_plays_used }}/{{ item.features.trial_plays_max }})
+                                    </span>
+                                    {% else %}
+                                    <span class="app-chip app-chip-warning" style="font-size:10px;padding:2px 6px;font-weight:800;border-radius:4px;display:inline-block;" title="Sisa kuota trial aktif">
+                                        Trial: {{ item.features.trial_plays_used }}/{{ item.features.trial_plays_max }}
+                                    </span>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
                         </td>
                         <td class="col-actions">
                             <div style="display:flex;gap:4px;flex-wrap:wrap">
                                 <button type="button" class="app-button app-button-small" onclick="openEditOverlay({{ item.id }}, '{{ item.username }}')">Edit</button>
                                 <button type="button" class="app-button app-button-small" onclick="openToolsOverlay({{ item.id }}, '{{ item.username }}')">Tools</button>
+                                {% if item.features.is_trial %}
+                                <button type="button" class="app-button app-button-small btn-unlock-trial" id="btn-unlock-trial-{{ item.id }}" onclick="unlockTrial({{ item.id }}, '{{ item.username }}')" style="font-weight:800;background:#0284c7;color:#fff;border-color:#0284c7;" title="Buka trial YouTube menjadi aktif permanen">Buka Trial</button>
+                                {% else %}
+                                <button type="button" class="app-button app-button-small" disabled style="opacity:0.35;cursor:not-allowed;" title="Hanya dapat diklik untuk user dengan status trial">Buka Trial</button>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
@@ -1106,6 +1124,47 @@
             alert("Perhatian: " + e.message); 
             const cb = document.querySelector(`#user-row-${userId} input[type="checkbox"]`);
             if (cb) cb.checked = !enabled;
+        }
+    }
+
+    async function unlockTrial(userId, username) {
+        if (!confirm(`Buka trial YouTube untuk user "${username}" (ID: ${userId}) menjadi aktif permanen?`)) {
+            return;
+        }
+        const fd = new FormData();
+        fd.append("csrf_token", CSRF_TOKEN);
+        try {
+            const r = await fetch(`/admin/users/${userId}/unlock-trial`, {
+                method: "POST",
+                body: fd,
+                credentials: "same-origin"
+            });
+            const d = await r.json();
+            if (!r.ok || !d.success) {
+                alert(d && d.message ? d.message : "Gagal membuka trial user.");
+                return;
+            }
+            alert(`Berhasil! [${d.request_id || 'OK'}] ${d.message}`);
+            // Update checkbox state and button state in DOM
+            const row = document.getElementById(`user-row-${userId}`);
+            if (row) {
+                const cb = row.querySelector('.col-feature input[type="checkbox"]');
+                if (cb) cb.checked = true;
+                const badge = row.querySelector('.col-feature .app-chip');
+                if (badge) badge.remove();
+                const btn = row.querySelector('.col-actions .btn-unlock-trial');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.style.opacity = '0.35';
+                    btn.style.cursor = 'not-allowed';
+                    btn.style.background = '';
+                    btn.style.borderColor = '';
+                    btn.style.color = '';
+                    btn.title = 'User sudah bukan trial (aktif permanen)';
+                }
+            }
+        } catch (err) {
+            alert("Terjadi kesalahan: " + err.message);
         }
     }
 

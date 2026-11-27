@@ -325,6 +325,10 @@ class SQLiteStore:
                 user_id INTEGER PRIMARY KEY,
                 virtual_smarthome_enabled INTEGER NOT NULL DEFAULT 1,
                 youtube_music_enabled INTEGER NOT NULL DEFAULT 1,
+                is_trial INTEGER NOT NULL DEFAULT 0,
+                trial_plays_max INTEGER NOT NULL DEFAULT 0,
+                trial_plays_used INTEGER NOT NULL DEFAULT 0,
+                trial_unlocked_at TEXT,
                 updated_at TEXT,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
@@ -505,6 +509,17 @@ class SQLiteStore:
             pl_cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_playlists)").fetchall()]
             if pl_cols and "is_active" not in pl_cols:
                 conn.execute("ALTER TABLE user_playlists ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;")
+
+            feat_cols = [r["name"] for r in conn.execute("PRAGMA table_info(feature_settings)").fetchall()]
+            if feat_cols:
+                if "is_trial" not in feat_cols:
+                    conn.execute("ALTER TABLE feature_settings ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0;")
+                if "trial_plays_max" not in feat_cols:
+                    conn.execute("ALTER TABLE feature_settings ADD COLUMN trial_plays_max INTEGER NOT NULL DEFAULT 0;")
+                if "trial_plays_used" not in feat_cols:
+                    conn.execute("ALTER TABLE feature_settings ADD COLUMN trial_plays_used INTEGER NOT NULL DEFAULT 0;")
+                if "trial_unlocked_at" not in feat_cols:
+                    conn.execute("ALTER TABLE feature_settings ADD COLUMN trial_unlocked_at TEXT;")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_access_plus_settings (
@@ -3215,10 +3230,21 @@ class SQLiteStore:
         conn = self._get_conn()
         row = conn.execute("SELECT * FROM feature_settings WHERE user_id = ?", (owner_id,)).fetchone()
         if not row:
-            return {"virtual_smarthome_enabled": True, "youtube_music_enabled": True}
+            return {
+                "virtual_smarthome_enabled": True,
+                "youtube_music_enabled": True,
+                "is_trial": False,
+                "trial_plays_max": 0,
+                "trial_plays_used": 0,
+                "trial_unlocked_at": None,
+            }
         return {
             "virtual_smarthome_enabled": bool(row["virtual_smarthome_enabled"]),
             "youtube_music_enabled": bool(row["youtube_music_enabled"]),
+            "is_trial": bool(row["is_trial"]) if "is_trial" in row.keys() else False,
+            "trial_plays_max": int(row["trial_plays_max"]) if "trial_plays_max" in row.keys() else 0,
+            "trial_plays_used": int(row["trial_plays_used"]) if "trial_plays_used" in row.keys() else 0,
+            "trial_unlocked_at": row["trial_unlocked_at"] if "trial_unlocked_at" in row.keys() else None,
         }
 
     def set_feature_setting(self, owner_id: int, key: str, value: bool) -> None:
@@ -3229,16 +3255,109 @@ class SQLiteStore:
         """.format(key=key), (owner_id, int(value), utc_now()))
         conn.commit()
 
-    def get_user_features(self, owner_id: int) -> Dict[str, bool]:
+    def get_user_features(self, owner_id: int) -> Dict[str, Any]:
         settings = self.get_feature_settings(owner_id)
         return {
             "youtube_music": settings.get("youtube_music_enabled", True),
             "virtual_smarthome": settings.get("virtual_smarthome_enabled", True),
+            "is_trial": settings.get("is_trial", False),
+            "trial_plays_max": settings.get("trial_plays_max", 0),
+            "trial_plays_used": settings.get("trial_plays_used", 0),
+            "trial_unlocked_at": settings.get("trial_unlocked_at"),
         }
 
     def set_user_feature(self, owner_id: int, feature: str, enabled: bool) -> None:
         key = f"{feature}_enabled"
         self.set_feature_setting(owner_id, key, enabled)
+
+    def set_trial_settings(self, owner_id: int, plays_max: int) -> None:
+        """Set user to trial mode with specified playback quota in SQLite."""
+        max_quota = max(1, min(25, int(plays_max)))
+        conn = self._get_conn()
+        conn.execute("""
+            INSERT INTO feature_settings (user_id, youtube_music_enabled, is_trial, trial_plays_max, trial_plays_used, updated_at)
+            VALUES (?, 1, 1, ?, 0, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                youtube_music_enabled = 1,
+                is_trial = 1,
+                trial_plays_max = excluded.trial_plays_max,
+                trial_plays_used = 0,
+                updated_at = excluded.updated_at
+        """, (owner_id, max_quota, utc_now()))
+        conn.commit()
+
+    def consume_trial_playback(self, owner_id: int) -> Dict[str, Any]:
+        """Record YouTube playback consumption for a trial user in SQLite."""
+        conn = self._get_conn()
+        row = conn.execute("SELECT * FROM feature_settings WHERE user_id = ?", (owner_id,)).fetchone()
+        if not row:
+            return {"allowed": True, "is_trial": False}
+
+        is_trial = bool(row["is_trial"]) if "is_trial" in row.keys() else False
+        yt_enabled = bool(row["youtube_music_enabled"])
+
+        if not is_trial:
+            if not yt_enabled:
+                return {
+                    "allowed": False,
+                    "is_trial": False,
+                    "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
+                }
+            return {"allowed": True, "is_trial": False}
+
+        used = int(row["trial_plays_used"]) if "trial_plays_used" in row.keys() else 0
+        max_plays = int(row["trial_plays_max"]) if "trial_plays_max" in row.keys() else 0
+
+        if used >= max_plays or not yt_enabled:
+            if yt_enabled:
+                conn.execute(
+                    "UPDATE feature_settings SET youtube_music_enabled = 0, updated_at = ? WHERE user_id = ?",
+                    (utc_now(), owner_id)
+                )
+                conn.commit()
+            return {
+                "allowed": False,
+                "is_trial": True,
+                "used": used,
+                "max": max_plays,
+                "reason": "trial_expired",
+                "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
+            }
+
+        new_used = used + 1
+        should_disable = (new_used >= max_plays)
+        new_yt = 0 if should_disable else 1
+
+        conn.execute("""
+            UPDATE feature_settings 
+            SET trial_plays_used = ?,
+                youtube_music_enabled = ?,
+                updated_at = ?
+            WHERE user_id = ?
+        """, (new_used, new_yt, utc_now(), owner_id))
+        conn.commit()
+
+        return {
+            "allowed": True,
+            "is_trial": True,
+            "used": new_used,
+            "max": max_plays,
+            "exhausted": should_disable,
+        }
+
+    def unlock_trial_user(self, owner_id: int, admin_id: Optional[int] = None) -> bool:
+        """Unlock a trial user permanently in SQLite."""
+        conn = self._get_conn()
+        conn.execute("""
+            UPDATE feature_settings
+            SET is_trial = 0,
+                youtube_music_enabled = 1,
+                trial_unlocked_at = ?,
+                updated_at = ?
+            WHERE user_id = ?
+        """, (utc_now(), utc_now(), owner_id))
+        conn.commit()
+        return True
 
     # ── User Limits ────────────────────────────────────────────────────────
 

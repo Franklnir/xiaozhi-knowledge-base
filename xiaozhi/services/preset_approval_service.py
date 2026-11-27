@@ -585,12 +585,22 @@ def generate_claim_code(
     preset_id: str,
     note: str = "",
     admin_user: Optional[Dict[str, Any]] = None,
+    license_type: str = "firmware",
+    trial_plays_max: int = 25,
 ) -> Dict[str, Any]:
     """
     Generate kode lisensi unik yang hanya bisa digunakan 1 kali oleh user mana pun.
-    Format: XZ-PRESET-XXXX-YYYY
+    Format Firmware: XZ-PRESET-XXXX-YYYY
+    Format Trial YouTube: XZ-TRIAL-XXXX-YYYY (kuota 1-25x pemutaran)
     """
     clean_preset_id = str(preset_id).strip().lower()
+    is_trial = license_type == "trial_youtube" or clean_preset_id == "trial_youtube"
+    if is_trial:
+        clean_preset_id = "trial_youtube"
+        quota = max(1, min(25, int(trial_plays_max or 25)))
+    else:
+        quota = 0
+
     data = _load_data()
     claim_codes = data.setdefault("claim_codes", [])
 
@@ -600,12 +610,15 @@ def generate_claim_code(
     # Generate token acak yang mudah dibaca namun kuat
     part1 = secrets.token_hex(2).upper()
     part2 = secrets.token_hex(2).upper()
-    code_str = f"XZ-{clean_preset_id[:6].upper()}-{part1}-{part2}"
+    prefix = "TRIAL" if is_trial else clean_preset_id[:6].upper()
+    code_str = f"XZ-{prefix}-{part1}-{part2}"
 
     code_record = {
         "id": str(uuid.uuid4())[:8],
         "code": code_str,
         "preset_id": clean_preset_id,
+        "license_type": "trial_youtube" if is_trial else "firmware",
+        "trial_plays_max": quota,
         "note": note.strip(),
         "is_used": False,
         "created_by": admin_name,
@@ -617,7 +630,7 @@ def generate_claim_code(
 
     claim_codes.insert(0, code_record)
     _save_data(data)
-    logger.info(f"Kode lisensi sekali pakai '{code_str}' dibuat untuk preset '{clean_preset_id}'.")
+    logger.info(f"Kode lisensi sekali pakai '{code_str}' (tipe={code_record['license_type']}, kuota={quota}) dibuat oleh '{admin_name}'.")
     return code_record
 
 
@@ -683,6 +696,28 @@ def redeem_claim_code(raw_code: str, user: Dict[str, Any], request_id: Optional[
     matched["claimed_user_id"] = uid
     matched["claimed_at"] = now_iso
     matched["claim_request_id"] = trace_id
+
+    # Cek apakah ini kode lisensi Trial YouTube Music
+    is_trial = matched.get("license_type") == "trial_youtube" or str(matched.get("preset_id", "")).lower() == "trial_youtube"
+    if is_trial:
+        _save_data(data)
+        quota = int(matched.get("trial_plays_max", 25) or 25)
+        try:
+            from xiaozhi.dependencies import get_store
+            store = get_store()
+            store.set_trial_settings(uid, quota)
+        except Exception as e:
+            logger.error(f"[{trace_id}] Gagal mengaktifkan trial setting di database untuk user '{username}' ({uid}): {e}")
+
+        logger.info(f"[{trace_id}] User '{username}' ({uid}) berhasil mengklaim kode trial YouTube '{clean_code}' kuota {quota}x putar.")
+        return {
+            "success": True,
+            "request_id": trace_id,
+            "license_type": "trial_youtube",
+            "trial_plays_max": quota,
+            "message": f"🎉 Selamat! Kode trial YouTube Music ({quota}x pemutaran) berhasil diklaim dan fitur YouTube Anda telah aktif! 🎵",
+            "preset_id": "trial_youtube",
+        }
 
     preset_id = matched.get("preset_id", "esp32s3_cam")
 

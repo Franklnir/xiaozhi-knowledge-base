@@ -200,6 +200,44 @@ async def admin_toggle_feature(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/admin/users/{target_user_id}/unlock-trial")
+async def admin_unlock_trial(
+    request: Request,
+    target_user_id: int,
+    csrf_token: str = Form(...),
+):
+    admin = require_admin(request)
+    validate_csrf(request, csrf_token, admin)
+    req_id = f"req_unlock_{secrets.token_hex(6)}"
+    store = get_store()
+
+    features = store.get_feature_settings(target_user_id) if hasattr(store, "get_feature_settings") else {}
+    if not features.get("is_trial"):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "request_id": req_id,
+                "message": "Pengguna bukan user trial atau sudah aktif permanen."
+            }
+        )
+
+    store.unlock_trial_user(target_user_id, admin_id=admin.get("id"))
+    logger.info(f"[{req_id}] Admin '{admin.get('username')}' membuka trial untuk user ID {target_user_id} menjadi aktif reguler permanen.")
+
+    try:
+        await broadcast_admin_users_update()
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "request_id": req_id,
+        "user_id": target_user_id,
+        "message": f"Trial YouTube untuk user ID {target_user_id} berhasil dibuka. Fitur YouTube kini aktif permanen!"
+    }
+
+
 @router.get("/admin/api/users-data")
 async def admin_api_users_data(request: Request):
     """REST endpoint for admin user data snapshot (used for initial load and fallback)."""

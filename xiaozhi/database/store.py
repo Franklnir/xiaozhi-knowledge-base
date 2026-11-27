@@ -518,13 +518,15 @@ class HFJsonStore:
             "label": "Tanpa batas" if unlimited else f"{used}/{limit}",
         }
 
-    def get_user_features(self, owner_id: int) -> Dict[str, bool]:
+    def get_user_features(self, owner_id: int) -> Dict[str, Any]:
         """Get feature flags for user. Admin always gets all enabled."""
         with self._lock:
             data = self._load()
             is_admin = self._owner_is_admin_unlocked(data, owner_id)
         if is_admin:
-            return {k: True for k in USER_FEATURE_FLAGS}
+            res = {k: True for k in USER_FEATURE_FLAGS}
+            res.update({"is_trial": False, "trial_plays_max": 0, "trial_plays_used": 0, "trial_unlocked_at": None})
+            return res
         row = next(
             (item for item in data.get("user_limits", []) if int(item.get("user_id", 0)) == int(owner_id)),
             None,
@@ -534,7 +536,66 @@ class HFJsonStore:
             for key in USER_FEATURE_FLAGS:
                 if f"feature_{key}" in row:
                     features[key] = bool(row[f"feature_{key}"])
+            features["is_trial"] = bool(row.get("is_trial", False))
+            features["trial_plays_max"] = int(row.get("trial_plays_max", 0))
+            features["trial_plays_used"] = int(row.get("trial_plays_used", 0))
+            features["trial_unlocked_at"] = row.get("trial_unlocked_at")
+        else:
+            features["is_trial"] = False
+            features["trial_plays_max"] = 0
+            features["trial_plays_used"] = 0
+            features["trial_unlocked_at"] = None
         return features
+
+    def set_trial_settings(self, owner_id: int, plays_max: int) -> None:
+        max_quota = max(1, min(25, int(plays_max)))
+        with self._lock:
+            data = self._load()
+            row = next((item for item in data.get("user_limits", []) if int(item.get("user_id", 0)) == int(owner_id)), None)
+            if row:
+                row["feature_youtube_music"] = True
+                row["is_trial"] = True
+                row["trial_plays_max"] = max_quota
+                row["trial_plays_used"] = 0
+            self._commit(data, "Set user trial settings")
+
+    def consume_trial_playback(self, owner_id: int) -> Dict[str, Any]:
+        with self._lock:
+            data = self._load()
+            row = next((item for item in data.get("user_limits", []) if int(item.get("user_id", 0)) == int(owner_id)), None)
+            if not row:
+                return {"allowed": True, "is_trial": False}
+            is_trial = bool(row.get("is_trial", False))
+            yt_enabled = bool(row.get("feature_youtube_music", True))
+            if not is_trial:
+                if not yt_enabled:
+                    return {"allowed": False, "is_trial": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
+                return {"allowed": True, "is_trial": False}
+            used = int(row.get("trial_plays_used", 0))
+            max_plays = int(row.get("trial_plays_max", 0))
+            if used >= max_plays or not yt_enabled:
+                if yt_enabled:
+                    row["feature_youtube_music"] = False
+                    self._commit(data, "Auto-disable exhausted trial")
+                return {"allowed": False, "is_trial": True, "used": used, "max": max_plays, "reason": "trial_expired", "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
+            new_used = used + 1
+            should_disable = (new_used >= max_plays)
+            row["trial_plays_used"] = new_used
+            if should_disable:
+                row["feature_youtube_music"] = False
+            self._commit(data, "Consume trial playback")
+            return {"allowed": True, "is_trial": True, "used": new_used, "max": max_plays, "exhausted": should_disable}
+
+    def unlock_trial_user(self, owner_id: int, admin_id: Optional[int] = None) -> bool:
+        with self._lock:
+            data = self._load()
+            row = next((item for item in data.get("user_limits", []) if int(item.get("user_id", 0)) == int(owner_id)), None)
+            if row:
+                row["is_trial"] = False
+                row["feature_youtube_music"] = True
+                row["trial_unlocked_at"] = utc_now()
+                self._commit(data, "Unlock trial user")
+        return True
 
     def set_user_feature(self, owner_id: int, feature: str, enabled: bool) -> None:
         if feature not in USER_FEATURE_FLAGS:

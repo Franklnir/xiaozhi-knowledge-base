@@ -2192,6 +2192,12 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                         response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
                         record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
                         return response
+                    if hasattr(store, "consume_trial_playback"):
+                        trial_res = store.consume_trial_playback(owner_id)
+                        if not trial_res.get("allowed", True):
+                            response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
+                            record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
+                            return response
 
                     store.increment_playlist_play_count(owner_id, track_id=matched_track.get("id"))
                     user_mac = store.get_user_mac_address(owner_id) if hasattr(store, "get_user_mac_address") else ""
@@ -2293,6 +2299,12 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
                     record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
                     return response
+                if hasattr(store, "consume_trial_playback"):
+                    trial_res = store.consume_trial_playback(owner_id)
+                    if not trial_res.get("allowed", True):
+                        response = {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.", "results": []}
+                        record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
+                        return response
                 user_mac = store.get_user_mac_address(owner_id) if hasattr(store, "get_user_mac_address") else ""
                 mac_param = f"&mac={user_mac}" if user_mac else ""
                 for item in results:
@@ -2416,6 +2428,10 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             return {"success": False, "message": "Sesi MCP aktif diperlukan."}
         if not store.get_user_features(owner).get("youtube_music", True):
             return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
+        if hasattr(store, "consume_trial_playback"):
+            trial_res = store.consume_trial_playback(owner)
+            if not trial_res.get("allowed", True):
+                return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
         from xiaozhi.services.youtube_playback_service import take_playback_choice
         from xiaozhi.mcp.context import mcp_active_mac_ctx
         from urllib.parse import urlencode
@@ -2917,6 +2933,10 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             features = store.get_user_features(owner_id)
             if not features.get("youtube_music", True):
                 return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
+            if hasattr(store, "consume_trial_playback"):
+                trial_res = store.consume_trial_playback(owner_id)
+                if not trial_res.get("allowed", True):
+                    return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
 
             all_tracks = store.get_user_playlist(owner_id) if hasattr(store, "get_user_playlist") else []
             if not all_tracks:

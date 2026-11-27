@@ -1532,6 +1532,20 @@ async def audio_play_direct(
                     "owner_id": resolved_owner_id,
                 }
             )
+        if hasattr(store, "consume_trial_playback"):
+            trial_res = store.consume_trial_playback(resolved_owner_id)
+            if not trial_res.get("allowed", True):
+                logger.warning(f"[PLAY DIRECT] Rejected for owner {resolved_owner_id}: trial quota exhausted or disabled.")
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "success": False,
+                        "error": "feature_disabled",
+                        "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.",
+                        "detail": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube.",
+                        "owner_id": resolved_owner_id,
+                    }
+                )
 
     clean_mac = ""
     if device_mac:

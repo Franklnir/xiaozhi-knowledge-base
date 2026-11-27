@@ -559,8 +559,16 @@ class PostgresStore:
                             user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                             virtual_smarthome_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                             youtube_music_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                            is_trial BOOLEAN NOT NULL DEFAULT FALSE,
+                            trial_plays_max INT NOT NULL DEFAULT 0,
+                            trial_plays_used INT NOT NULL DEFAULT 0,
+                            trial_unlocked_at TIMESTAMPTZ,
                             updated_at TIMESTAMPTZ
                         );
+                        ALTER TABLE feature_settings ADD COLUMN IF NOT EXISTS is_trial BOOLEAN NOT NULL DEFAULT FALSE;
+                        ALTER TABLE feature_settings ADD COLUMN IF NOT EXISTS trial_plays_max INT NOT NULL DEFAULT 0;
+                        ALTER TABLE feature_settings ADD COLUMN IF NOT EXISTS trial_plays_used INT NOT NULL DEFAULT 0;
+                        ALTER TABLE feature_settings ADD COLUMN IF NOT EXISTS trial_unlocked_at TIMESTAMPTZ;
 
                         CREATE TABLE IF NOT EXISTS user_limits (
                             user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -3750,10 +3758,21 @@ class PostgresStore:
                 cur.execute("SELECT * FROM feature_settings WHERE user_id = %s", (int(owner_id),))
                 row = cur.fetchone()
                 if not row:
-                    return {"virtual_smarthome_enabled": True, "youtube_music_enabled": True}
+                    return {
+                        "virtual_smarthome_enabled": True,
+                        "youtube_music_enabled": True,
+                        "is_trial": False,
+                        "trial_plays_max": 0,
+                        "trial_plays_used": 0,
+                        "trial_unlocked_at": None,
+                    }
                 return {
                     "virtual_smarthome_enabled": bool(row["virtual_smarthome_enabled"]),
                     "youtube_music_enabled": bool(row["youtube_music_enabled"]),
+                    "is_trial": bool(row.get("is_trial", False)),
+                    "trial_plays_max": int(row.get("trial_plays_max", 0) or 0),
+                    "trial_plays_used": int(row.get("trial_plays_used", 0) or 0),
+                    "trial_unlocked_at": str(row.get("trial_unlocked_at") or "") if row.get("trial_unlocked_at") else None,
                 }
 
     def set_feature_setting(self, owner_id: int, key: str, value: bool, *, admin: bool = False) -> None:
@@ -3771,16 +3790,119 @@ class PostgresStore:
                 cur.execute(query, (int(owner_id), bool(value), utc_now()))
             conn.commit()
 
-    def get_user_features(self, owner_id: int) -> Dict[str, bool]:
+    def get_user_features(self, owner_id: int) -> Dict[str, Any]:
         settings = self.get_feature_settings(owner_id)
         return {
             "youtube_music": settings.get("youtube_music_enabled", True),
             "virtual_smarthome": settings.get("virtual_smarthome_enabled", True),
+            "is_trial": settings.get("is_trial", False),
+            "trial_plays_max": settings.get("trial_plays_max", 0),
+            "trial_plays_used": settings.get("trial_plays_used", 0),
+            "trial_unlocked_at": settings.get("trial_unlocked_at"),
         }
 
     def set_user_feature(self, owner_id: int, feature: str, enabled: bool) -> None:
         key = f"{feature}_enabled"
         self.set_feature_setting(owner_id, key, enabled, admin=True)
+
+    def set_trial_settings(self, owner_id: int, plays_max: int) -> None:
+        """Set user to trial mode with specified playback quota."""
+        max_quota = max(1, min(25, int(plays_max)))
+        with self._get_resource_conn(owner_id, role="admin") as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO feature_settings (user_id, youtube_music_enabled, is_trial, trial_plays_max, trial_plays_used, updated_at)
+                    VALUES (%s, TRUE, TRUE, %s, 0, %s)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        youtube_music_enabled = TRUE,
+                        is_trial = TRUE,
+                        trial_plays_max = EXCLUDED.trial_plays_max,
+                        trial_plays_used = 0,
+                        updated_at = EXCLUDED.updated_at
+                """, (int(owner_id), max_quota, utc_now()))
+            conn.commit()
+
+    def consume_trial_playback(self, owner_id: int) -> Dict[str, Any]:
+        """
+        Record a YouTube playback consumption for a trial user.
+        If user is non-trial, verifies youtube_music_enabled.
+        If user is trial:
+            - If trial_plays_used >= trial_plays_max: auto-disables youtube_music_enabled = False and returns allowed=False.
+            - Otherwise increments trial_plays_used. If it reaches trial_plays_max, auto-disables youtube_music_enabled = False.
+        """
+        with self._get_resource_conn(owner_id, role="admin") as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM feature_settings WHERE user_id = %s FOR UPDATE", (int(owner_id),))
+                row = cur.fetchone()
+                if not row:
+                    return {"allowed": True, "is_trial": False}
+
+                is_trial = bool(row.get("is_trial", False))
+                yt_enabled = bool(row.get("youtube_music_enabled", True))
+
+                if not is_trial:
+                    if not yt_enabled:
+                        return {
+                            "allowed": False,
+                            "is_trial": False,
+                            "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
+                        }
+                    return {"allowed": True, "is_trial": False}
+
+                used = int(row.get("trial_plays_used", 0) or 0)
+                max_plays = int(row.get("trial_plays_max", 0) or 0)
+
+                if used >= max_plays or not yt_enabled:
+                    if yt_enabled:
+                        cur.execute(
+                            "UPDATE feature_settings SET youtube_music_enabled = FALSE, updated_at = %s WHERE user_id = %s",
+                            (utc_now(), int(owner_id))
+                        )
+                        conn.commit()
+                    return {
+                        "allowed": False,
+                        "is_trial": True,
+                        "used": used,
+                        "max": max_plays,
+                        "reason": "trial_expired",
+                        "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."
+                    }
+
+                new_used = used + 1
+                should_disable = (new_used >= max_plays)
+                new_yt = False if should_disable else True
+
+                cur.execute("""
+                    UPDATE feature_settings 
+                    SET trial_plays_used = %s,
+                        youtube_music_enabled = %s,
+                        updated_at = %s
+                    WHERE user_id = %s
+                """, (new_used, new_yt, utc_now(), int(owner_id)))
+                conn.commit()
+
+                return {
+                    "allowed": True,
+                    "is_trial": True,
+                    "used": new_used,
+                    "max": max_plays,
+                    "exhausted": should_disable,
+                }
+
+    def unlock_trial_user(self, owner_id: int, admin_id: Optional[int] = None) -> bool:
+        """Unlock a trial user permanently: is_trial=False, youtube_music_enabled=True, trial_unlocked_at=now."""
+        with self._get_resource_conn(owner_id, role="admin") as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    UPDATE feature_settings
+                    SET is_trial = FALSE,
+                        youtube_music_enabled = TRUE,
+                        trial_unlocked_at = %s,
+                        updated_at = %s
+                    WHERE user_id = %s
+                """, (utc_now(), utc_now(), int(owner_id)))
+            conn.commit()
+        return True
 
     def user_quota(self, owner_id: int) -> Dict[str, Any]:
         is_admin = self._is_admin(owner_id)

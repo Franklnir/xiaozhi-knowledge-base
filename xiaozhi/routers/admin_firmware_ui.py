@@ -194,17 +194,27 @@ async def admin_delete_preset_version_action(
 async def admin_generate_claim_code_action(
     request: Request,
     preset_id: str = Form("esp32s3_cam"),
+    license_type: str = Form("firmware"),
+    trial_plays_max: int = Form(25),
     note: str = Form(""),
 ):
     user = require_admin(request)
+    req_id = f"req_gen_{secrets.token_hex(6)}"
     try:
-        code_rec = generate_claim_code(preset_id=preset_id, note=note, admin_user=user)
-        return redirect_with_message(
-            "/admin/firmware/approvals",
-            f"Kode lisensi sekali pakai '{code_rec['code']}' berhasil dibuat! Berikan kode ini ke pembeli.",
+        code_rec = generate_claim_code(
+            preset_id=preset_id,
+            note=note,
+            admin_user=user,
+            license_type=license_type,
+            trial_plays_max=trial_plays_max,
         )
+        if code_rec.get("license_type") == "trial_youtube":
+            msg = f"[{req_id}] Kode trial YouTube ({code_rec.get('trial_plays_max')}x putar) '{code_rec['code']}' berhasil dibuat! Berikan kode ini ke pengguna."
+        else:
+            msg = f"[{req_id}] Kode lisensi firmware '{code_rec['code']}' berhasil dibuat! Berikan kode ini ke pembeli."
+        return redirect_with_message("/admin/firmware/approvals", msg)
     except Exception as exc:
-        return redirect_with_message("/admin/firmware/approvals", f"Gagal membuat kode: {str(exc)}")
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal membuat kode: {str(exc)}")
 
 
 @router.post("/claim-codes/{code_id}/delete")

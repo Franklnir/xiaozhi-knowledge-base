@@ -170,6 +170,10 @@ CREATE TABLE IF NOT EXISTS feature_settings (
     user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     virtual_smarthome_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     youtube_music_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    is_trial BOOLEAN NOT NULL DEFAULT FALSE,
+    trial_plays_max INT NOT NULL DEFAULT 0,
+    trial_plays_used INT NOT NULL DEFAULT 0,
+    trial_unlocked_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ
 );
 
