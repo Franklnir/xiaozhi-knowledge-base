@@ -115,6 +115,60 @@ def test_youtube_trial_full_workflow(tmp_path, monkeypatch):
     assert play_unlocked["is_trial"] is False
 
 
+def test_admin_router_endpoints_secrets_integration(tmp_path, monkeypatch):
+    """
+    Verify that admin routers (claim code generation & unlock trial) do not crash
+    with NameError: name 'secrets' is not defined.
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from xiaozhi.routers.admin_firmware_ui import router as admin_firmware_router
+    from xiaozhi.routers.admin import router as admin_router
+    import xiaozhi.dependencies as deps
+
+    db_file = tmp_path / "test_admin_router.db"
+    store = SQLiteStore(str(db_file))
+    admin_user = store.create_user("admin_test", "AdminPass123!")
+    admin_user["role"] = "admin"
+    trial_user = store.create_user("trial_target", "TargetPass123!")
+    store.set_trial_settings(trial_user["id"], 5)
+
+    monkeypatch.setattr(deps, "get_store", lambda: store)
+    monkeypatch.setattr("xiaozhi.routers.admin_firmware_ui.require_admin", lambda req: admin_user)
+    monkeypatch.setattr("xiaozhi.routers.admin.require_admin", lambda req: admin_user)
+    monkeypatch.setattr("xiaozhi.routers.admin.validate_csrf", lambda req, token, user: True)
+    monkeypatch.setattr("xiaozhi.routers.admin.get_store", lambda: store)
+
+    app = FastAPI()
+    app.include_router(admin_firmware_router)
+    app.include_router(admin_router)
+
+    client = TestClient(app, follow_redirects=False)
+
+    # 1. Test claim code generation endpoint
+    gen_resp = client.post(
+        "/admin/firmware/claim-codes/generate",
+        data={
+            "preset_id": "esp32s3_cam",
+            "license_type": "trial_youtube",
+            "trial_plays_max": "15",
+            "note": "Test Note",
+        },
+    )
+    assert gen_resp.status_code == 303
+    assert "/admin/firmware/approvals" in gen_resp.headers["location"]
+
+    # 2. Test unlock trial user endpoint
+    unlock_resp = client.post(
+        f"/admin/users/{trial_user['id']}/unlock-trial",
+        data={"csrf_token": "dummy_csrf"},
+    )
+    assert unlock_resp.status_code == 200
+    data = unlock_resp.json()
+    assert data["success"] is True
+    assert data["request_id"].startswith("req_unlock_")
+
+
 class TestPostgresTrialRLS(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

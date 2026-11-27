@@ -11,6 +11,7 @@ from xiaozhi.services.preset_approval_service import (
     delete_claim_code,
 )
 import logging
+import secrets
 from fastapi import APIRouter, Request, Form, Query, HTTPException, status, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 
