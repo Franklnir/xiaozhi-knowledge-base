@@ -23,6 +23,7 @@ Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `reque
 - `xiaozhi/services/relay_control.py`: kontrol dan status relay; router HTTP hanya menangani permintaan dan respons.
 - `xiaozhi/services/sse_chat.py`: respons chat SSE; `sse_service.py` memuat hub event dan alur materi.
 - `xiaozhi/services/scraper_academic.py` dan `scraper_gateway.py`: sumber paper dan klien gateway riset. `scraper_service.py` tetap menyediakan nama fungsi yang dipakai pemanggil lama.
+- `xiaozhi/services/scraper_html.py`: pembersihan halaman, metadata artikel, tabel, dan materi kuis.
 - `xiaozhi/routers/admin_chat_memory.py` dan `relay_project_zip.py`: endpoint arsip percakapan admin dan unduhan proyek Arduino.
 
 Jalankan tes proyek dengan `python -m pytest -q tests`. Tes transaksi marketplace bisa dikecualikan sementara dengan `--ignore=tests/test_marketplace.py`.
