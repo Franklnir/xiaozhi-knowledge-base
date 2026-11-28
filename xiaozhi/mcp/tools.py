@@ -14,6 +14,7 @@ logger = logging.getLogger("xiaozhi.mcp.tools")
 
 from xiaozhi.mcp.tool_helpers import (
     _RESEARCH_HISTORY_PHRASES,
+    _auto_save_to_knowledge_base as _auto_save_to_knowledge_base,
     _deep_web_search,
 )
 
