@@ -25,7 +25,7 @@ Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `reque
 - `xiaozhi/services/scraper_academic.py` dan `scraper_gateway.py`: sumber paper dan klien gateway riset. `scraper_service.py` tetap menyediakan nama fungsi yang dipakai pemanggil lama.
 - `xiaozhi/services/scraper_html.py`: pembersihan halaman, metadata artikel, tabel, dan materi kuis.
 - `xiaozhi/services/scraper_papers.py`: penggabungan hasil paper dari gateway dan sumber lokal dengan urutan fallback yang tetap.
-- `xiaozhi/routers/admin_chat_memory.py` dan `relay_project_zip.py`: endpoint arsip percakapan admin dan unduhan proyek Arduino.
+- `xiaozhi/routers/admin_chat_memory.py`, `admin_mcp.py`, dan `relay_project_zip.py`: endpoint arsip percakapan admin, status/pengaturan MCP admin, dan unduhan proyek Arduino. Endpoint pemutaran YouTube tetap di `admin.py`.
 - `xiaozhi/services/preset_storage.py`: katalog, migrasi, dan penyimpanan atomik data preset. Pemeriksaan akses dan integritas firmware tetap di `preset_approval_service.py`.
 - `xiaozhi/core/chat_text.py`: ukuran payload, normalisasi teks, dan emote riwayat chat. `core/utils.py` tetap mengekspor nama fungsi lama.
 
