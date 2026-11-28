@@ -3,6 +3,7 @@ package requestid
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"log"
 	"net/http"
 )
 
@@ -38,6 +39,7 @@ func Middleware(next http.Handler) http.Handler {
 			r.Header.Set("X-Request-ID", id)
 		}
 		w.Header().Set("X-Request-ID", id)
+		log.Printf("[%s] HTTP %s %s", id, r.Method, r.URL.Path)
 		next.ServeHTTP(w, r)
 	})
 }

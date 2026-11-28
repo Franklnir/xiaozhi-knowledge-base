@@ -17,10 +17,11 @@ func TestResearchHandler_RequestIDTracking(t *testing.T) {
 	svc := research.NewService()
 	h := NewResearchHandler(cfg, svc)
 
-	// Test 1: Caller sends explicit request_id
+	// The transport ID must win when a caller supplies conflicting IDs.
 	body := []byte(`{"request_id":"res-custom-999","query":"artificial intelligence","max_results":2}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/internal/research/fetch", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Request-ID", "gateway-transport-123")
 	w := httptest.NewRecorder()
 
 	h.HandleFetchResearch(w, req)
@@ -31,8 +32,8 @@ func TestResearchHandler_RequestIDTracking(t *testing.T) {
 	}
 
 	headerReqID := resp.Header.Get("X-Request-ID")
-	if headerReqID != "res-custom-999" {
-		t.Errorf("expected X-Request-ID header 'res-custom-999', got '%s'", headerReqID)
+	if headerReqID != "gateway-transport-123" {
+		t.Errorf("expected transport request ID, got '%s'", headerReqID)
 	}
 
 	var jsonRes research.ResearchResponse
@@ -40,8 +41,8 @@ func TestResearchHandler_RequestIDTracking(t *testing.T) {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 
-	if jsonRes.RequestID != "res-custom-999" {
-		t.Errorf("expected response request_id 'res-custom-999', got '%s'", jsonRes.RequestID)
+	if jsonRes.RequestID != headerReqID {
+		t.Errorf("expected response request_id '%s', got '%s'", headerReqID, jsonRes.RequestID)
 	}
 }
 

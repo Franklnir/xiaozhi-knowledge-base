@@ -58,10 +58,10 @@ func (h *ResearchHandler) HandleFetchResearch(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Capture or propagate Request ID
-	reqID := req.RequestID
+	// Prefer the transport ID so gateway logs and research results share one trace.
+	reqID := r.Header.Get("X-Request-ID")
 	if !requestid.Valid(reqID) {
-		reqID = r.Header.Get("X-Request-ID")
+		reqID = req.RequestID
 	}
 	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("res")
@@ -94,9 +94,9 @@ func (h *ResearchHandler) HandleFetchDocument(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	reqID := req.RequestID
+	reqID := r.Header.Get("X-Request-ID")
 	if !requestid.Valid(reqID) {
-		reqID = r.Header.Get("X-Request-ID")
+		reqID = req.RequestID
 	}
 	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("doc")
@@ -129,9 +129,9 @@ func (h *ResearchHandler) HandleLiveInfo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	reqID := req.RequestID
+	reqID := r.Header.Get("X-Request-ID")
 	if !requestid.Valid(reqID) {
-		reqID = r.Header.Get("X-Request-ID")
+		reqID = req.RequestID
 	}
 	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("live")
