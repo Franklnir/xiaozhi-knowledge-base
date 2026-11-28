@@ -13,6 +13,7 @@ def test_client(tmp_path, monkeypatch):
     store = SQLiteStore(db_file)
     monkeypatch.setattr("xiaozhi.dependencies.get_store", lambda: store)
     monkeypatch.setattr("xiaozhi.routers.admin.get_store", lambda: store)
+    monkeypatch.setattr("xiaozhi.routers.admin_chat_memory.get_store", lambda: store)
     monkeypatch.setattr("xiaozhi.routers.chat.get_store", lambda: store)
     
     # Create real users in DB to satisfy foreign keys
@@ -26,6 +27,7 @@ def test_client(tmp_path, monkeypatch):
     
     monkeypatch.setattr("xiaozhi.dependencies.require_admin", lambda req: admin)
     monkeypatch.setattr("xiaozhi.routers.admin.require_admin", lambda req: admin)
+    monkeypatch.setattr("xiaozhi.routers.admin_chat_memory.require_admin", lambda req: admin)
     monkeypatch.setattr("xiaozhi.dependencies.require_user", lambda req: admin)
     monkeypatch.setattr("xiaozhi.routers.chat.require_user", lambda req: normal)
     
@@ -68,7 +70,7 @@ def test_admin_chat_memory_compact_validation(test_client):
 
 def test_admin_chat_memory_clear_slot(test_client, monkeypatch):
     client, store, admin, normal = test_client
-    monkeypatch.setattr("xiaozhi.routers.admin.validate_csrf", lambda *args, **kwargs: True)
+    monkeypatch.setattr("xiaozhi.routers.admin_chat_memory.validate_csrf", lambda *args, **kwargs: True)
 
     # Add records for normal user
     store.add_chat_history(normal["id"], tool_name="t1", slot_number=1, user_message="Slot 1")
