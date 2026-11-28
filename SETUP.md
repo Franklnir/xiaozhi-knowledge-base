@@ -22,7 +22,7 @@ EduSmart Xiaozhi is a knowledge base platform with voice assistant integration, 
 
 **Tech Stack:**
 - Backend: Python 3.11, FastAPI, Uvicorn
-- Database: SQLite (production-ready)
+- Database: PostgreSQL di VPS; SQLite untuk pengembangan lokal
 - Deployment: Docker, Docker Compose
 - CI/CD: GitHub Actions
 - Platforms: VPS, HuggingFace Spaces

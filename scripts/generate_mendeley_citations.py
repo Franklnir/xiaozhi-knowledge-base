@@ -391,8 +391,9 @@ def generate_bib(papers, output_path):
 
 if __name__ == "__main__":
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    ris_file = os.path.join(base_dir, "xiaozhi_25_jurnal_mendeley.ris")
-    bib_file = os.path.join(base_dir, "xiaozhi_25_jurnal_mendeley.bib")
+    reference_dir = os.path.normpath(os.path.join(base_dir, "..", "docs", "references"))
+    ris_file = os.path.join(reference_dir, "xiaozhi_25_jurnal_mendeley.ris")
+    bib_file = os.path.join(reference_dir, "xiaozhi_25_jurnal_mendeley.bib")
     generate_ris(PAPERS, ris_file)
     generate_bib(PAPERS, bib_file)
     print(f"Generated RIS: {ris_file}")
