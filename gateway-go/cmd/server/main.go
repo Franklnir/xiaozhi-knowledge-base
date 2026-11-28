@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log"
 	"net/http"
 	"os"
@@ -20,6 +18,7 @@ import (
 	"gateway-go/internal/handler"
 	"gateway-go/internal/hub"
 	"gateway-go/internal/relaymqtt"
+	"gateway-go/internal/requestid"
 	"gateway-go/internal/research"
 	"gateway-go/internal/store"
 )
@@ -73,19 +72,7 @@ func main() {
 	r := chi.NewRouter()
 
 	// Essential Middlewares (Zero-bloat)
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.Header.Get("X-Request-ID")
-			if id == "" {
-				var randomID [16]byte
-				_, _ = rand.Read(randomID[:])
-				id = "req-" + hex.EncodeToString(randomID[:])
-				r.Header.Set("X-Request-ID", id)
-			}
-			w.Header().Set("X-Request-ID", id)
-			next.ServeHTTP(w, r)
-		})
-	})
+	r.Use(requestid.Middleware)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)

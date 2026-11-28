@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -24,7 +23,8 @@ from xiaozhi.config import (
     logger,
 )
 from xiaozhi.core.api_docs import setup_api_docs
-from xiaozhi.core.monitor import record_request, get_system_health, add_alert
+from xiaozhi.core.monitor import record_request, add_alert
+from xiaozhi.core.request_id import WebSocketRequestIDMiddleware, new_request_id
 from xiaozhi.core.task_queue import init_task_queue
 from xiaozhi.database.factory import create_store
 from xiaozhi.dependencies import init_dependencies
@@ -192,14 +192,14 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Device-Token", "X-EDUSMART-API-KEY", "Accept", "Origin"],
     expose_headers=["X-Request-ID"],
 )
+app.add_middleware(WebSocketRequestIDMiddleware)
 
 
 @app.middleware("http")
 async def monitor_requests(request: Request, call_next):
     """Monitor request timing and errors with guaranteed unique Request ID."""
-    import uuid
     start = time.perf_counter()
-    req_id = f"req-{uuid.uuid4().hex}"
+    req_id = new_request_id()
     request.state.request_id = req_id
     login_request = request.url.path in {"/login", "/api/auth/web-login"}
     dashboard_request = (
@@ -217,6 +217,8 @@ async def monitor_requests(request: Request, call_next):
     method = request.method
     status = response.status_code
     record_request(endpoint, method, status, duration_ms)
+    log_request = logger.debug if endpoint.startswith("/static/") else logger.info
+    log_request("[%s] HTTP %s %s status=%d duration_ms=%.1f", req_id, method, endpoint, status, duration_ms)
 
     if login_request or dashboard_request:
         timings = request.state.request_timings
@@ -260,7 +262,7 @@ async def monitor_requests(request: Request, call_next):
 async def unhandled_request_error(request: Request, exc: Exception):
     from fastapi.responses import PlainTextResponse
 
-    req_id = request.state.request_id
+    req_id = getattr(request.state, "request_id", None) or new_request_id()
     logger.error("[%s] Request failed (%s)", req_id, type(exc).__name__)
     return PlainTextResponse("Internal Server Error", status_code=500, headers={
         "X-Request-ID": req_id, "Cache-Control": "no-store",

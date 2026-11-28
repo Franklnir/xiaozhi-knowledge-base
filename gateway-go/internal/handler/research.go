@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gateway-go/internal/config"
+	"gateway-go/internal/requestid"
 	"gateway-go/internal/research"
 )
 
@@ -59,10 +60,10 @@ func (h *ResearchHandler) HandleFetchResearch(w http.ResponseWriter, r *http.Req
 
 	// Capture or propagate Request ID
 	reqID := req.RequestID
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = r.Header.Get("X-Request-ID")
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("res")
 	}
 	req.RequestID = reqID
@@ -94,10 +95,10 @@ func (h *ResearchHandler) HandleFetchDocument(w http.ResponseWriter, r *http.Req
 	}
 
 	reqID := req.RequestID
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = r.Header.Get("X-Request-ID")
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("doc")
 	}
 	req.RequestID = reqID
@@ -129,10 +130,10 @@ func (h *ResearchHandler) HandleLiveInfo(w http.ResponseWriter, r *http.Request)
 	}
 
 	reqID := req.RequestID
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = r.Header.Get("X-Request-ID")
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("live")
 	}
 	req.RequestID = reqID

@@ -2,11 +2,12 @@
 
 ## ID request
 
-- HTTP Python: `xiaozhi/main.py` membuat `req-<uuid>` untuk setiap request, menyimpannya di `request.state.request_id`, dan mengirim `X-Request-ID` pada respons, termasuk error 500.
-- HTTP gateway Go: middleware di `gateway-go/cmd/server/main.go` mengirim `X-Request-ID`. Header ini juga diekspos ke browser melalui CORS.
+- HTTP Python: `xiaozhi/main.py` membuat `req-<uuid>` untuk setiap request, menyimpannya di `request.state.request_id`, mencatat ID, metode, path, status, dan durasi tanpa query string, lalu mengirim `X-Request-ID` pada respons, termasuk error 500. Request aset statis tetap mendapat header ID, tetapi lognya pada level debug.
+- WebSocket Python: `xiaozhi/core/request_id.py` memberi ID per koneksi, mencatat pembukaan/penutupan/error, dan menyertakannya pada header handshake serta `websocket.state.request_id`.
+- HTTP gateway Go: middleware di `gateway-go/internal/requestid` mengirim `X-Request-ID` dan mengganti ID masukan yang terlalu panjang atau tidak aman. Header ini juga diekspos ke browser melalui CORS.
 - MCP: `xiaozhi/mcp/server.py` membuat ID baru untuk setiap pemanggilan tool dan mencatat nama tool serta durasinya di log tanpa argumen pengguna. `xiaozhi/services/mcp_service.py` menyimpan ID tersebut di riwayat tool yang dicatat. ID koneksi WebSocket tetap terpisah dari ID tiap pemanggilan.
 
-Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `request_id` pada riwayat tool MCP. ID pemanggilan MCP dibuat di wrapper registrasi, sehingga tool baru otomatis mendapatkannya.
+Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `request_id` pada riwayat tool MCP. Untuk WebSocket, cari ID dari header handshake atau log koneksi. ID pemanggilan MCP dibuat di wrapper registrasi, sehingga tool baru otomatis mendapatkannya.
 
 ## Lokasi kode
 

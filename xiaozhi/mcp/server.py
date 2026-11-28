@@ -2,9 +2,9 @@ import asyncio
 import functools
 import logging
 import time
-import uuid
 from typing import Any, Dict, Optional
 
+from xiaozhi.core.request_id import new_request_id
 from xiaozhi.mcp.context import mcp_request_id_ctx
 
 logger = logging.getLogger("xiaozhi.mcp.server")
@@ -78,7 +78,7 @@ class _SearchToolRegistrar:
         def decorate(fn):
             @functools.wraps(fn)
             def invoke(*call_args, **call_kwargs):
-                request_id = f"req-{uuid.uuid4().hex}"
+                request_id = new_request_id()
                 token = mcp_request_id_ctx.set(request_id)
                 started = time.perf_counter()
                 try:
