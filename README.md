@@ -14,7 +14,9 @@ short_description: untuk xiaozhi
 🌐 **Website Resmi:** [https://xiaozhiscig.biz.id](https://xiaozhiscig.biz.id)  
 📖 **Dokumentasi Lengkap:** [https://xiaozhiscig.biz.id/dokumentasi](https://xiaozhiscig.biz.id/dokumentasi)  
 📱 **Unduh Aplikasi Mobile (Xichi / ESPBridge):** [https://xiaozhiscig.biz.id/download/app](https://xiaozhiscig.biz.id/download/app)  
-🔌 **Panduan Hardware & Pinout:** [Tabel Pinout C3 & S3](REFERENSI_PINOUT.md) | [Panduan ESP32-C3](PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md) | [Panduan ESP32-S3](PANDUAN_HARDWARE_ESP32_S3_N16R8.md)  
+🔌 **Panduan Hardware & Pinout:** [Tabel Pinout C3 & S3](docs/hardware/REFERENSI_PINOUT.md) | [Panduan ESP32-C3](docs/hardware/PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md) | [Panduan ESP32-S3](docs/hardware/PANDUAN_HARDWARE_ESP32_S3_N16R8.md)
+
+Dokumentasi arsitektur, operasi, dan audit tersedia di [indeks dokumentasi](docs/README.md).
 
 Platform resmi **Xiaozhi Indonesia** (`xiaozhiscig.biz.id`): ekosistem asisten suara cerdas berbasis IoT ESP32, integrasi 44 MCP tools, Smart Home, dan manajemen knowledge base materi edukasi.
 
@@ -45,7 +47,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 ```bash
 pip install -r requirements.txt
-uvicorn app:app --reload --port 7860
+uvicorn xiaozhi.main:app --reload --port 7860
 ```
 
 Tanpa `HF_TOKEN`, app memakai cache lokal `.hf_db_cache/app_data.json` hanya untuk development.

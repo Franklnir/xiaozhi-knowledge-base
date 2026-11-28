@@ -1044,7 +1044,7 @@ async def search_account(...):
 HUGGING XIAOZHI/
 ├── README.md                    # Project overview + setup
 ├── SETUP.md                     # Detailed setup guide
-├── DOMAINS.md                   # Domain configuration
+├── docs/operations/DOMAINS.md   # Domain configuration
 ├── Dockerfile                   # HF Spaces deployment
 ├── requirements.txt             # Python dependencies
 ├── app.py                       # Entry point (HF Spaces)
@@ -1224,7 +1224,7 @@ Semua ini berjalan di atas protokol jaringan yang bisa diukur dan dianalisis —
 
 ## 20. Panduan Hardware: ESP32-S3 N16R8 (CAM & Standar Non-CAM)
 
-Tersedia dokumentasi khusus untuk hardware ESP32-S3 N16R8 pada file terpisah: [`PANDUAN_HARDWARE_ESP32_S3_N16R8.md`](./PANDUAN_HARDWARE_ESP32_S3_N16R8.md) serta pada Web Portal Dokumentasi (`/documentation` tab **ESP32-S3 Hardware & Tombol**).
+Tersedia dokumentasi khusus untuk hardware ESP32-S3 N16R8 pada file terpisah: [`PANDUAN_HARDWARE_ESP32_S3_N16R8.md`](../hardware/PANDUAN_HARDWARE_ESP32_S3_N16R8.md) serta pada Web Portal Dokumentasi (`/documentation` tab **ESP32-S3 Hardware & Tombol**).
 
 ### Rangkuman Cepat:
 - **Kompatibilitas:** ESP32-S3 N16R8 CAM & ESP32-S3 N16R8 DevKitC-1 biasa.
@@ -1241,7 +1241,7 @@ Tersedia dokumentasi khusus untuk hardware ESP32-S3 N16R8 pada file terpisah: [`
 
 ## 21. Panduan Hardware: ESP32-C3 Super Mini / Pro
 
-Tersedia dokumentasi khusus untuk hardware ESP32-C3 Super Mini pada file terpisah: [`PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md`](./PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md) serta pada Web Portal Dokumentasi (`/documentation` tab **ESP32-C3 Super Mini**).
+Tersedia dokumentasi khusus untuk hardware ESP32-C3 Super Mini pada file terpisah: [`PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md`](../hardware/PANDUAN_HARDWARE_ESP32_C3_SUPER_MINI.md) serta pada Web Portal Dokumentasi (`/documentation` tab **ESP32-C3 Super Mini**).
 
 ### Rangkuman Cepat:
 - **Arsitektur:** RISC-V 32-bit Single-Core @ 160MHz, 4MB Flash, ~400KB internal SRAM (Shared I2S Clock).
