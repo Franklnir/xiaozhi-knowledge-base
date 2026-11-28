@@ -25,6 +25,7 @@ Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `reque
 - `xiaozhi/services/scraper_academic.py` dan `scraper_gateway.py`: sumber paper dan klien gateway riset. `scraper_service.py` tetap menyediakan nama fungsi yang dipakai pemanggil lama.
 - `xiaozhi/services/scraper_html.py`: pembersihan halaman, metadata artikel, tabel, dan materi kuis.
 - `xiaozhi/routers/admin_chat_memory.py` dan `relay_project_zip.py`: endpoint arsip percakapan admin dan unduhan proyek Arduino.
+- `xiaozhi/services/preset_storage.py`: katalog, migrasi, dan penyimpanan atomik data preset. Pemeriksaan akses dan integritas firmware tetap di `preset_approval_service.py`.
 
 Jalankan tes proyek dengan `python -m pytest -q tests`. Tes transaksi marketplace bisa dikecualikan sementara dengan `--ignore=tests/test_marketplace.py`.
 
