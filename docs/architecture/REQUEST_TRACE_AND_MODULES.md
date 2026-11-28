@@ -26,6 +26,7 @@ Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `reque
 - `xiaozhi/services/scraper_html.py`: pembersihan halaman, metadata artikel, tabel, dan materi kuis.
 - `xiaozhi/routers/admin_chat_memory.py` dan `relay_project_zip.py`: endpoint arsip percakapan admin dan unduhan proyek Arduino.
 - `xiaozhi/services/preset_storage.py`: katalog, migrasi, dan penyimpanan atomik data preset. Pemeriksaan akses dan integritas firmware tetap di `preset_approval_service.py`.
+- `xiaozhi/core/chat_text.py`: ukuran payload, normalisasi teks, dan emote riwayat chat. `core/utils.py` tetap mengekspor nama fungsi lama.
 
 Jalankan tes proyek dengan `python -m pytest -q tests`. Tes transaksi marketplace bisa dikecualikan sementara dengan `--ignore=tests/test_marketplace.py`.
 
