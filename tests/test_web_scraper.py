@@ -510,8 +510,8 @@ void setup() {
         mock_arxiv_resp.__enter__.return_value = mock_arxiv_resp
 
         with patch("urllib.request.urlopen", return_value=mock_arxiv_resp), \
-             patch("xiaozhi.services.scraper_service.search_semantic_scholar_papers", return_value=[]), \
-             patch("xiaozhi.services.scraper_service.search_crossref_papers", return_value=[]):
+             patch("xiaozhi.services.scraper_papers.search_semantic_scholar_papers", return_value=[]), \
+             patch("xiaozhi.services.scraper_papers.search_crossref_papers", return_value=[]):
             res = search_academic_papers_unified("edge speech recognition", max_results=3)
             self.assertTrue(res["success"])
             self.assertEqual(res["total_found"], 1)

@@ -151,7 +151,7 @@ class TestGatewayScraperIntegration(unittest.TestCase):
     def test_search_academic_papers_unified_fallback_when_gateway_offline(self):
         # When Go Gateway is offline, urllib.request raises exception
         with patch("urllib.request.urlopen", side_effect=OSError("Connection refused")), \
-             patch("xiaozhi.services.scraper_service.search_crossref_papers", return_value=[
+             patch("xiaozhi.services.scraper_papers.search_crossref_papers", return_value=[
                  {
                      "title": "Local Fallback Paper",
                      "authors": ["Local Author"],
@@ -164,7 +164,7 @@ class TestGatewayScraperIntegration(unittest.TestCase):
                      "abstract": "Fallback paper abstract.",
                  }
              ]), \
-             patch("xiaozhi.services.scraper_service.search_arxiv_papers", return_value=[]):
+             patch("xiaozhi.services.scraper_papers.search_arxiv_papers", return_value=[]):
 
             res = search_academic_papers_unified("fallback test", max_results=1, request_id="res-fallback-test")
 
