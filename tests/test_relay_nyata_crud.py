@@ -724,3 +724,133 @@ def test_real_relay_voice_identification_multi_room_and_numbered_names(tmp_path)
 
     m_target_10 = smart_match_real_relay_for_target(all_rooms, target="Ruang 10", action="nyalakan", channel=1)
     assert m_target_10 and m_target_10["room"]["id"] == r10_id and m_target_10["relay"]["relay_number"] == 1
+
+
+def test_two_houses_voice_room_disambiguation_and_exclusion(tmp_path):
+    """
+    Regression test for real-world user scenario:
+    - User has two separate houses: 'Rumah' (House A) and 'di singosari' (House B, with leading prep).
+    - Speech like 'nyalakan semua relay di rumah Singosari' must hit 'di singosari', NOT 'Rumah'.
+    - Exclusions like 'hanya di singosari saja tanpa yang di rumah' must accurately exclude 'Rumah'.
+    - Individual device controls with 'di rumah Singosari' must target Singosari devices.
+    """
+    from xiaozhi.routers.relay_nyata import (
+        generate_real_relay_api_config,
+        generate_relay_voice_commands,
+        smart_match_real_relay,
+        smart_match_real_relay_detailed,
+        smart_match_real_relay_commands,
+        smart_match_real_relay_for_target,
+    )
+    from xiaozhi import dependencies
+
+    db_file = str(tmp_path / "test_two_houses.db")
+    os.environ["DB_BACKEND"] = "sqlite"
+    os.environ["SQLITE_DB_PATH"] = db_file
+    store = SQLiteStore(db_path=db_file)
+    dependencies._store = store
+    user = store.create_user("two_houses_owner", "pwd12345678")
+    owner_id = user["id"]
+    store.set_feature_setting(owner_id, "virtual_smarthome_enabled", False)
+
+    def _build_relays(room_name: str, names: list[str]) -> list[dict]:
+        items = []
+        for idx, name in enumerate(names, start=1):
+            v_on, v_off = generate_relay_voice_commands(room_name, name, idx)
+            items.append({
+                "relay_number": idx,
+                "nama_relay": name,
+                "voice_command_on": v_on,
+                "voice_command_off": v_off,
+                "status": "OFF",
+            })
+        return items
+
+    # 1. House A: "Rumah" (8 channels)
+    cfg_r = generate_real_relay_api_config("Rumah")
+    rumah_id = store.add_relay_room(
+        owner_id, "Rumah", cfg_r["api_slug"], cfg_r["api_token"], cfg_r["api_client_id"],
+        _build_relays("Rumah", ["Taman", "Garasi 1", "Garasi 2", "Ontel", "Sanggar 1", "Sanggar 2", "Balkon 1", "Balkon 2"])
+    )
+
+    # 2. Board: "Papan" (8 channels)
+    cfg_p = generate_real_relay_api_config("Papan")
+    papan_id = store.add_relay_room(
+        owner_id, "Papan", cfg_p["api_slug"], cfg_p["api_token"], cfg_p["api_client_id"],
+        _build_relays("Papan", [f"Lampu {i}" for i in range(1, 9)])
+    )
+
+    # 3. House B: "di singosari" (4 channels)
+    cfg_s = generate_real_relay_api_config("di singosari")
+    singosari_id = store.add_relay_room(
+        owner_id, "di singosari", cfg_s["api_slug"], cfg_s["api_token"], cfg_s["api_client_id"],
+        _build_relays("di singosari", ["lampu depan 1", "Lampu depan 2", "Teras", "Teras 2"])
+    )
+
+    rooms = store.list_relay_rooms(owner_id)
+
+    # Test 1: "nyalakan semua relay di rumah Singosari" -> MUST match Singosari, NOT Rumah!
+    m1 = smart_match_real_relay_detailed(rooms, "nyalakan semua relay di rumah Singosari")
+    assert m1 is not None
+    assert m1.get("is_all") is True
+    assert m1["room"]["id"] == singosari_id
+    assert m1["command"] == "ON"
+
+    # Test 2: "nyalakan semua relay di Singosari" -> MUST match Singosari
+    m2 = smart_match_real_relay_detailed(rooms, "nyalakan semua relay di Singosari")
+    assert m2 is not None
+    assert m2.get("is_all") is True
+    assert m2["room"]["id"] == singosari_id
+    assert m2["command"] == "ON"
+
+    # Test 3: "nyalakan semua relay di rumah" -> MUST match Rumah
+    m3 = smart_match_real_relay_detailed(rooms, "nyalakan semua relay di rumah")
+    assert m3 is not None
+    assert m3.get("is_all") is True
+    assert m3["room"]["id"] == rumah_id
+    assert m3["command"] == "ON"
+
+    # Test 4: Exclusion "matikan semua relay hanya di singosari saja tanpa yang di rumah"
+    m4 = smart_match_real_relay_detailed(rooms, "matikan semua relay hanya di singosari saja tanpa yang di rumah")
+    assert m4 is not None
+    assert m4.get("is_all") is True
+    assert m4["room"]["id"] == singosari_id
+    assert m4["command"] == "OFF"
+
+    # Test 5: Exclusion "nyalakan semua relay hanya di rumah saja tanpa yang di singosari"
+    m5 = smart_match_real_relay_detailed(rooms, "nyalakan semua relay hanya di rumah saja tanpa yang di singosari")
+    assert m5 is not None
+    assert m5.get("is_all") is True
+    assert m5["room"]["id"] == rumah_id
+    assert m5["command"] == "ON"
+
+    # Test 6: Single relay device "nyalakan lampu depan 1 di rumah Singosari"
+    m6 = smart_match_real_relay(rooms, "nyalakan lampu depan 1 di rumah Singosari")
+    assert m6 is not None
+    assert m6["room"]["id"] == singosari_id
+    assert m6["relay"]["relay_number"] == 1
+    assert m6["command"] == "ON"
+
+    # Test 7: Single relay device "matikan teras di rumah singosari"
+    m7 = smart_match_real_relay(rooms, "matikan teras di rumah singosari")
+    assert m7 is not None
+    assert m7["room"]["id"] == singosari_id
+    assert m7["relay"]["relay_number"] == 3
+    assert m7["command"] == "OFF"
+
+    # Test 8: Compound commands across both houses
+    multi = smart_match_real_relay_commands(rooms, "nyalakan teras di rumah singosari dan matikan taman di rumah")
+    assert len(multi) == 2
+    assert multi[0]["room"]["id"] == singosari_id
+    assert multi[0]["relay"]["relay_number"] == 3
+    assert multi[0]["command"] == "ON"
+    assert multi[1]["room"]["id"] == rumah_id
+    assert multi[1]["relay"]["relay_number"] == 1
+    assert multi[1]["command"] == "OFF"
+
+    # Test 9: match_real_relay_for_target
+    m_target = smart_match_real_relay_for_target(rooms, target="rumah singosari", action="nyalakan", channel=1)
+    assert m_target is not None
+    assert m_target["room"]["id"] == singosari_id
+    assert m_target["relay"]["relay_number"] == 1
+

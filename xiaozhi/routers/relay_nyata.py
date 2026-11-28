@@ -511,66 +511,150 @@ def _strip_optional_nya(tokens: list[str], known_tokens: set[str]) -> list[str]:
     return result
 
 
-def _extract_room_mentions(rooms: list, norm_msg: str) -> tuple[list, list, list[str]]:
+class _RoomMentionResult(tuple):
+    def __new__(cls, explicit_rooms, unprefixed_rooms, explicit_phrases, excluded_rooms=None):
+        obj = super().__new__(cls, (explicit_rooms, unprefixed_rooms, explicit_phrases))
+        obj.excluded_rooms = excluded_rooms or []
+        return obj
+
+
+def _get_room_matching_aliases(room: dict) -> list[str]:
+    raw_name = normalize_smart_text(room.get("nama_tempat", ""))
+    slug = normalize_smart_text(room.get("api_slug", ""))
+    aliases = set()
+    if raw_name:
+        aliases.add(raw_name)
+        stem = re.sub(r"^(?:di|pada|ke|dalam|d)\s+", "", raw_name).strip()
+        if stem and len(stem) >= 2:
+            aliases.add(stem)
+        c_stem = re.sub(r"^(?:ruangan?|kamar|rumah|gedung|kantor|pos|lokasi|tempat|area)\s+", "", stem).strip()
+        if c_stem and len(c_stem) >= 2:
+            aliases.add(c_stem)
+    if slug:
+        aliases.add(slug)
+    return sorted(aliases, key=len, reverse=True)
+
+
+def _extract_room_mentions(rooms: list, norm_msg: str) -> _RoomMentionResult:
     """
     Identify rooms mentioned in norm_msg, separating explicit prepositional
-    references ('di rumah', 'd ruang 1', 'pada papan') from unprefixed mentions.
-    Matches longest room names first without overlapping spans.
+    references ('di rumah singosari', 'd ruang 1', 'pada papan') from unprefixed mentions,
+    while safely supporting exclusions ('tanpa yang di rumah b', 'kecuali di singosari')
+    and focused intents ('hanya di rumah a saja').
+    Matches longest room/phrase spans first without overlapping.
     """
     explicit_rooms = []
     unprefixed_rooms = []
+    excluded_rooms = []
     explicit_phrases: list[str] = []
     occupied_spans: list[tuple[int, int]] = []
 
     def _overlaps(start: int, end: int) -> bool:
         return any(not (end <= s or start >= e) for s, e in occupied_spans)
 
-    sorted_rooms = sorted(
-        rooms,
-        key=lambda r: (len(normalize_smart_text(r.get("nama_tempat", ""))), r.get("id", 0)),
-        reverse=True,
-    )
+    matches = []
+    for room in rooms:
+        preps = ["di", "pada", "ke", "dalam"]
+        if not _room_has_standalone_d_relay(room):
+            preps.append("d")
+        prep_group = "|".join(preps)
+        container_group = r"(?:ruangan?|kamar|rumah|gedung|kantor|pos|lokasi|tempat|area)\s+"
 
-    for room in sorted_rooms:
-        r_name = normalize_smart_text(room.get("nama_tempat", ""))
-        r_slug = normalize_smart_text(room.get("api_slug", ""))
-        matched_explicit = False
-        matched_unprefixed = False
+        aliases = _get_room_matching_aliases(room)
+        for alias in aliases:
+            # 1. Excluded pattern (tanpa, kecuali, selain, bukan, jangan)
+            excl_re = re.compile(
+                rf"(?<!\w)(?:tanpa|kecuali|selain|bukan|jangan)\s+(?:yang\s+)?(?:ada\s+)?(?:(?:{prep_group})\s+)?(?:{container_group})?{re.escape(alias)}(?!\w)"
+            )
+            for m in excl_re.finditer(norm_msg):
+                matches.append({
+                    "room": room,
+                    "alias": alias,
+                    "start": m.start(),
+                    "end": m.end(),
+                    "priority": 4,
+                    "type": "excluded",
+                    "text": m.group(0),
+                })
 
-        if r_name:
-            # Allow 'd <room>' as shorthand for 'di <room>' unless the room has a relay literally named 'D'.
-            preps = ["di", "pada", "ke", "dalam"]
-            if not _room_has_standalone_d_relay(room):
-                preps.append("d")
-            prep_group = "|".join(preps)
+            # 2. Focused pattern (hanya, cuma)
+            focus_re = re.compile(
+                rf"(?<!\w)(?:hanya|cuma)\s+(?:yang\s+)?(?:ada\s+)?(?:(?:{prep_group})\s+)?(?:{container_group})?{re.escape(alias)}(?!\w)"
+            )
+            for m in focus_re.finditer(norm_msg):
+                matches.append({
+                    "room": room,
+                    "alias": alias,
+                    "start": m.start(),
+                    "end": m.end(),
+                    "priority": 3,
+                    "type": "focused",
+                    "text": m.group(0),
+                })
+
+            # 3. Explicit prepositional pattern
             prep_re = re.compile(
-                rf"(?<!\w)(?:{prep_group})\s+(?:ruangan?\s+)?{re.escape(r_name)}(?!\w)"
+                rf"(?<!\w)(?:{prep_group})\s+(?:{container_group})?{re.escape(alias)}(?!\w)"
             )
             for m in prep_re.finditer(norm_msg):
-                if not _overlaps(m.start(), m.end()):
-                    occupied_spans.append((m.start(), m.end()))
-                    explicit_phrases.append(m.group(0))
-                    matched_explicit = True
-                    break
+                matches.append({
+                    "room": room,
+                    "alias": alias,
+                    "start": m.start(),
+                    "end": m.end(),
+                    "priority": 2,
+                    "type": "explicit",
+                    "text": m.group(0),
+                })
 
-            if not matched_explicit:
-                bare_re = re.compile(rf"(?<!\w){re.escape(r_name)}(?!\w)")
-                for m in bare_re.finditer(norm_msg):
-                    if not _overlaps(m.start(), m.end()):
-                        occupied_spans.append((m.start(), m.end()))
-                        matched_unprefixed = True
-                        break
+            # 4. Bare pattern
+            bare_re = re.compile(rf"(?<!\w){re.escape(alias)}(?!\w)")
+            for m in bare_re.finditer(norm_msg):
+                matches.append({
+                    "room": room,
+                    "alias": alias,
+                    "start": m.start(),
+                    "end": m.end(),
+                    "priority": 1,
+                    "type": "bare",
+                    "text": m.group(0),
+                })
 
-        if not matched_explicit and not matched_unprefixed and r_slug:
-            if _has_phrase(norm_msg, r_slug):
-                matched_unprefixed = True
+    # Sort matches: higher priority first, then longer matched span first
+    matches.sort(key=lambda x: (x["priority"], x["end"] - x["start"]), reverse=True)
 
-        if matched_explicit:
-            explicit_rooms.append(room)
-        elif matched_unprefixed:
-            unprefixed_rooms.append(room)
+    resolved = []
+    for m in matches:
+        if not _overlaps(m["start"], m["end"]):
+            occupied_spans.append((m["start"], m["end"]))
+            resolved.append(m)
 
-    return explicit_rooms, unprefixed_rooms, explicit_phrases
+    excluded_ids = set()
+    for m in resolved:
+        if m["type"] == "excluded":
+            r_id = m["room"].get("id", id(m["room"]))
+            if r_id not in excluded_ids:
+                excluded_ids.add(r_id)
+                excluded_rooms.append(m["room"])
+
+    explicit_ids = set()
+    for m in resolved:
+        if m["type"] in ("focused", "explicit"):
+            r_id = m["room"].get("id", id(m["room"]))
+            if r_id not in excluded_ids and r_id not in explicit_ids:
+                explicit_ids.add(r_id)
+                explicit_rooms.append(m["room"])
+                explicit_phrases.append(m["text"])
+
+    unprefixed_ids = set()
+    for m in resolved:
+        if m["type"] == "bare":
+            r_id = m["room"].get("id", id(m["room"]))
+            if r_id not in excluded_ids and r_id not in explicit_ids and r_id not in unprefixed_ids:
+                unprefixed_ids.add(r_id)
+                unprefixed_rooms.append(m["room"])
+
+    return _RoomMentionResult(explicit_rooms, unprefixed_rooms, explicit_phrases, excluded_rooms)
 
 
 def _replace_phrases_with_sentinel(text: str, phrases: list[str], sentinel: str = " __room__ ") -> str:
@@ -729,10 +813,15 @@ def smart_match_real_relay_detailed(rooms: list, user_message: str) -> dict:
     action = detect_relay_action(norm_msg)
     is_all = any(w in norm_msg.split() for w in ("semua", "seluruh", "all"))
 
-    explicit_rooms, unprefixed_rooms, explicit_phrases = _extract_room_mentions(rooms, norm_msg)
+    mention_result = _extract_room_mentions(rooms, norm_msg)
+    explicit_rooms, unprefixed_rooms, explicit_phrases = mention_result
+    excluded_rooms = getattr(mention_result, "excluded_rooms", [])
+    excluded_ids = {r.get("id", id(r)) for r in excluded_rooms}
 
     if is_all:
         target_room = explicit_rooms[0] if explicit_rooms else (unprefixed_rooms[0] if unprefixed_rooms else None)
+        if target_room and target_room.get("id", id(target_room)) in excluded_ids:
+            target_room = None
         return {
             "is_all": True,
             "room": target_room,
@@ -744,6 +833,8 @@ def smart_match_real_relay_detailed(rooms: list, user_message: str) -> dict:
     # This guarantees ANY user-configured custom terms (including dialect / arbitrary verbs) work 100%.
     custom_matches = []
     for r in rooms:
+        if r.get("id", id(r)) in excluded_ids:
+            continue
         for relay in r.get("relays", []):
             v_off = normalize_smart_text(relay.get("voice_command_off", ""))
             v_on = normalize_smart_text(relay.get("voice_command_on", ""))
@@ -765,6 +856,12 @@ def smart_match_real_relay_detailed(rooms: list, user_message: str) -> dict:
     if len(custom_matches) == 1:
         return custom_matches[0]
     elif len(custom_matches) > 1:
+        if explicit_rooms:
+            exp_id_set = {r.get("id", id(r)) for r in explicit_rooms}
+            in_exp = [m for m in custom_matches if m["room"].get("id", id(m["room"])) in exp_id_set]
+            if in_exp:
+                in_exp.sort(key=lambda m: m["score"], reverse=True)
+                return in_exp[0]
         custom_matches.sort(key=lambda m: m["score"], reverse=True)
         return custom_matches[0]
 
@@ -775,14 +872,17 @@ def smart_match_real_relay_detailed(rooms: list, user_message: str) -> dict:
             known_tokens.update(normalize_smart_text(relay.get("nama_relay", "")).split())
 
     has_explicit_rooms = bool(explicit_rooms)
-    explicit_ids = {id(r) for r in explicit_rooms}
-    unprefixed_ids = {id(r) for r in unprefixed_rooms}
+    explicit_ids = {r.get("id", id(r)) for r in explicit_rooms}
+    unprefixed_ids = {r.get("id", id(r)) for r in unprefixed_rooms}
 
     scored_candidates = []
     seen_keys = set()
     for room in rooms:
-        is_exp = id(room) in explicit_ids
-        is_unp = id(room) in unprefixed_ids
+        r_id = room.get("id", id(room))
+        if r_id in excluded_ids:
+            continue
+        is_exp = r_id in explicit_ids
+        is_unp = r_id in unprefixed_ids
         if has_explicit_rooms and not is_exp:
             continue
         for relay in room.get("relays", []):
@@ -913,16 +1013,16 @@ def smart_match_real_relay_for_target(rooms: list, *, target: str = "", action: 
         if ch_num is not None:
             target_room = None
             if norm_target:
-                sorted_rooms = sorted(
-                    rooms,
-                    key=lambda r: len(normalize_smart_text(r.get("nama_tempat", ""))),
-                    reverse=True,
-                )
-                for r in sorted_rooms:
-                    r_name = normalize_smart_text(r.get("nama_tempat", ""))
-                    if r_name and (_has_phrase(norm_target, r_name) or _has_phrase(r_name, norm_target)):
-                        target_room = r
-                        break
+                best_room = None
+                best_match_len = 0
+                for r in rooms:
+                    aliases = _get_room_matching_aliases(r)
+                    for alias in aliases:
+                        if alias and (_has_phrase(norm_target, alias) or _has_phrase(alias, norm_target)):
+                            if len(alias) > best_match_len:
+                                best_match_len = len(alias)
+                                best_room = r
+                target_room = best_room
 
             search_rooms = [target_room] if target_room else rooms
             for r in search_rooms:
