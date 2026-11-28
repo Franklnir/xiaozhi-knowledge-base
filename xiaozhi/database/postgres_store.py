@@ -36,9 +36,12 @@ from xiaozhi.database.postgres_tokens import PostgresTokenMixin
 
 from xiaozhi.database.postgres_entitlements import PostgresEntitlementsMixin
 
+from xiaozhi.database.postgres_reminders import PostgresRemindersMixin
+from xiaozhi.database.postgres_mcp_settings import PostgresMCPSettingsMixin
+
 logger = logging.getLogger("xiaozhi.postgres")
 
-class PostgresStore(PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
+class PostgresStore(PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
     """Production-grade PostgreSQL store for Xiaozhi Indonesia."""
 
     def __init__(
@@ -1041,157 +1044,19 @@ class PostgresStore(PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConve
 
     # ── Reminders ──────────────────────────────────────────────────────────
 
-    def add_reminder(self, owner_id: int, reminder_id: str, message: str, scheduled_at: str) -> Dict[str, Any]:
-        now = utc_now()
-        with self._get_resource_conn(owner_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO reminders (id, owner_id, message, scheduled_at, status, created_at)
-                    VALUES (%s, %s, %s, %s, 'pending', %s)
-                    """,
-                    (reminder_id, int(owner_id), message.strip(), scheduled_at, now),
-                )
-            conn.commit()
-        return {
-            "id": reminder_id,
-            "owner_id": owner_id,
-            "message": message,
-            "scheduled_at": scheduled_at,
-            "status": "pending",
-            "created_at": now,
-        }
 
-    def list_reminders(self, owner_id: int) -> List[Dict[str, Any]]:
-        with self._get_resource_conn(owner_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT * FROM reminders WHERE owner_id = %s ORDER BY scheduled_at ASC", (int(owner_id),))
-                rows = [dict(r) for r in cur.fetchall()]
-                for r in rows:
-                    if "created_at" in r:
-                        r["created_at"] = _format_ts(r["created_at"]) or ""
-                return rows
 
-    def delete_reminder(self, owner_id: int, reminder_id: str, *, pending_only: bool = False) -> bool:
-        with self._get_resource_conn(owner_id) as conn:
-            with conn.cursor() as cur:
-                sql = "DELETE FROM reminders WHERE id = %s AND owner_id = %s"
-                if pending_only:
-                    sql += " AND status = 'pending'"
-                cur.execute(sql, (reminder_id, int(owner_id)))
-                affected = cur.rowcount > 0
-            conn.commit()
-        return affected
 
-    def get_due_reminders(self) -> List[Dict[str, Any]]:
-        now = utc_now()
-        with self._get_resource_conn(db_role="app_reminder_worker") as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE reminders SET status = 'processing' "
-                    "WHERE status = 'pending' AND scheduled_at <= %s RETURNING *",
-                    (now,),
-                )
-                reminders = [dict(r) for r in cur.fetchall()]
-                for r in reminders:
-                    if "created_at" in r:
-                        r["created_at"] = _format_ts(r["created_at"]) or ""
-            conn.commit()
-        return sorted(reminders, key=lambda row: row["scheduled_at"])
 
-    def mark_reminder_sent(self, reminder_id: str) -> None:
-        with self._get_resource_conn(db_role="app_reminder_worker") as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT public.complete_due_reminder(%s, %s::timestamptz)", (reminder_id, utc_now()))
-            conn.commit()
 
     # ── MCP User Settings & Toggles ────────────────────────────────────────
 
-    def get_mcp_settings(self, user_id: int) -> Dict[str, Any]:
-        with self._get_resource_conn(user_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT * FROM mcp_user_settings WHERE user_id = %s", (int(user_id),))
-                row = cur.fetchone()
-                if not row:
-                    return {"user_id": user_id, "mcp_blocked": False, "blocked_at": None, "blocked_reason": None}
-                return {
-                    "user_id": row["user_id"],
-                    "mcp_blocked": bool(row["mcp_blocked"]),
-                    "blocked_at": row["blocked_at"],
-                    "blocked_reason": row["blocked_reason"],
-                }
 
-    def set_mcp_blocked(self, user_id: int, blocked: bool, reason: str = "") -> None:
-        now = utc_now()
-        with self._get_resource_conn(role="admin") as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO mcp_user_settings (user_id, mcp_blocked, blocked_at, blocked_reason, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT(user_id) DO UPDATE SET
-                        mcp_blocked = EXCLUDED.mcp_blocked,
-                        blocked_at = EXCLUDED.blocked_at,
-                        blocked_reason = EXCLUDED.blocked_reason,
-                        updated_at = EXCLUDED.updated_at
-                    """,
-                    (int(user_id), bool(blocked), now if blocked else None, reason if blocked else "", now, now),
-                )
-            conn.commit()
 
-    def is_mcp_blocked(self, user_id: int) -> bool:
-        with self._get_resource_conn(user_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT mcp_blocked FROM mcp_user_settings WHERE user_id = %s", (int(user_id),))
-                row = cur.fetchone()
-                return bool(row["mcp_blocked"]) if row else False
 
-    def get_mcp_tool_toggles(self, user_id: int) -> Dict[str, bool]:
-        with self._get_resource_conn(user_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT tool_name, enabled FROM mcp_tool_toggles WHERE user_id = %s", (int(user_id),))
-                return {row["tool_name"]: bool(row["enabled"]) for row in cur.fetchall()}
 
-    def set_mcp_tool_toggle(self, user_id: int, tool_name: str, enabled: bool) -> None:
-        now = utc_now()
-        with self._get_resource_conn(role="admin") as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO mcp_tool_toggles (user_id, tool_name, enabled, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s)
-                    ON CONFLICT(user_id, tool_name) DO UPDATE SET
-                        enabled = EXCLUDED.enabled,
-                        updated_at = EXCLUDED.updated_at
-                    """,
-                    (int(user_id), tool_name, bool(enabled), now, now),
-                )
-            conn.commit()
 
-    def is_mcp_tool_enabled(self, user_id: int, tool_name: str) -> bool:
-        with self._get_resource_conn(user_id) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT enabled FROM mcp_tool_toggles WHERE user_id = %s AND tool_name = %s",
-                    (int(user_id), tool_name),
-                )
-                row = cur.fetchone()
-                return bool(row["enabled"]) if row else True
 
-    def get_all_mcp_settings_for_admin(self) -> List[Dict[str, Any]]:
-        """Get MCP settings for all users (admin view)."""
-        with self._get_resource_conn(role="admin") as conn:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT u.id as user_id, u.username,
-                           COALESCE(s.mcp_blocked, FALSE) as mcp_blocked,
-                           s.blocked_at, s.blocked_reason
-                    FROM users u
-                    LEFT JOIN mcp_user_settings s ON u.id = s.user_id
-                    WHERE u.role != 'admin'
-                    ORDER BY u.username
-                """)
-                return cur.fetchall()
 
     # ── Community Chat ─────────────────────────────────────────────────────
 
