@@ -7,7 +7,7 @@ import urllib.request
 import uuid
 from typing import Any, Dict, Optional
 
-from xiaozhi.services.scraper_service import RESEARCH_READ_CHARS
+from xiaozhi.services.scraper_constants import RESEARCH_READ_CHARS
 
 logger = logging.getLogger("xiaozhi.scraper")
 

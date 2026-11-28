@@ -21,10 +21,10 @@ from contextvars import copy_context
 from typing import Any, Dict, List, Optional, Tuple
 
 from xiaozhi.services.research_audit import audited_call, current_audit, opened_research_urls, public_url
+from xiaozhi.services.scraper_constants import RESEARCH_READ_CHARS as RESEARCH_READ_CHARS
 
 logger = logging.getLogger("xiaozhi.scraper")
 _RESEARCH_TIMEOUT_SECONDS = 18
-RESEARCH_READ_CHARS = 18000
 _RESEARCH_READ_STAGE = {"web": "web_article", "academic": "academic_pdf", "youtube": "youtube_captions"}
 _research_workers = ThreadPoolExecutor(max_workers=6, thread_name_prefix="xiaozhi-research")
 

@@ -7,7 +7,6 @@ from fastapi import Request
 
 from xiaozhi.core.utils import utc_now
 from xiaozhi.services.semantic_memory_service import calculate_semantic_similarity
-from xiaozhi.services.sse_service import format_sse, log_admin_event, logger
 
 
 async def stream_ai_chat(query: str, user_id: int, store: Any, request: Request) -> AsyncGenerator[str, None]:
@@ -17,6 +16,8 @@ async def stream_ai_chat(query: str, user_id: int, store: Any, request: Request)
     knowledge base materials, MCP connection, quota, and smart home relay devices.
     NEVER leaks or accesses other users' data.
     """
+    from xiaozhi.services.sse_service import format_sse, log_admin_event, logger
+
     import os
     import httpx
 
