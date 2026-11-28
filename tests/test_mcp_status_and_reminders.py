@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 
 from xiaozhi.database.sqlite_store import SQLiteStore
-from xiaozhi.database import sqlite_store
+from xiaozhi.database import sqlite_reminders
 from xiaozhi.mcp.context import mcp_active_owner_ctx
 from xiaozhi.mcp.tools import register_tools
 from xiaozhi.services import mcp_service, reminder_service
@@ -72,7 +72,7 @@ def test_reminders_use_wib_and_cancel_only_owned_pending_records(tools_and_accou
             return cls(2026, 11, 13, 18, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr(reminder_service, "datetime", FixedDateTime)
-    monkeypatch.setattr(sqlite_store, "utc_now", lambda: "2026-11-13T18:00:00+00:00")
+    monkeypatch.setattr(sqlite_reminders, "utc_now", lambda: "2026-11-13T18:00:00+00:00")
     store.add_reminder(owner, "today", "Belajar", "2026-11-13T19:00:00+00:00")
     store.add_reminder(owner, "tomorrow", "Rapat", "2026-11-14T19:00:00+00:00")
     store.add_reminder(other, "private", "Data akun lain", "2026-11-13T19:00:00+00:00")

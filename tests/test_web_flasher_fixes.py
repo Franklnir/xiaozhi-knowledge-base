@@ -124,7 +124,7 @@ def isolated_env(tmp_path: Path, monkeypatch):
     access_file = tmp_path / "preset_flasher_access.json"
     _seed_sample_presets(access_file)
 
-    monkeypatch.setattr(preset_approval_service, "_get_data_file", lambda: access_file)
+    monkeypatch.setattr("xiaozhi.services.preset_storage._get_data_file", lambda: access_file)
     monkeypatch.setattr(preset_approval_service, "ensure_default_presets_in_bucket", lambda: None)
     monkeypatch.setattr(announcement_service, "DATA_DIR", tmp_path)
     monkeypatch.setattr(announcement_service, "ANNOUNCEMENT_FILE", tmp_path / "announcement.json")

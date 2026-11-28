@@ -38,6 +38,17 @@ pg_server.log
 # Scratch scripts
 scratch/
 
+# Local experiments and generated reports
+.step-convert-env/
+skripsi/
+*.step
+*.stl
+convert_step_to_stl.py
+convert_step_with_cadquery.py
+ego-makerworld-*.mjs
+open-esp32-case.scr
+laporan_materi_edusmart.md
+
 
 # SSH Keys and Private Credentials
 *.pem

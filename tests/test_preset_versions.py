@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from xiaozhi.routers.chat import router as chat_router
 from xiaozhi.routers.admin_firmware_ui import router as admin_firmware_router
 from xiaozhi.services import preset_approval_service as preset_service
+from xiaozhi.services import preset_storage
 from xiaozhi.services.preset_approval_service import (
     get_preset_version_binary,
     get_decrypted_preset_binary,
@@ -47,7 +48,7 @@ class TestPresetVersions(unittest.TestCase):
         fixture_preset["versions"][0]["sha256"] = hashlib.sha256(raw_firmware).hexdigest()
         for patched in (
             patch.dict(preset_service.DEFAULT_PRESETS, {"esp32s3_cam": fixture_preset}),
-            patch.object(preset_service, "_get_data_file", return_value=fixture_path),
+            patch.object(preset_storage, "_get_data_file", return_value=fixture_path),
             patch.object(preset_service, "_get_candidate_secrets", return_value=[fixture_secret]),
             patch.object(preset_service.storage_service, "get_encrypted_preset_bytes", return_value=encrypted_firmware),
         ):

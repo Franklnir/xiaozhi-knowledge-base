@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gateway-go/internal/config"
+	"gateway-go/internal/requestid"
 	"gateway-go/internal/research"
 )
 
@@ -57,12 +58,12 @@ func (h *ResearchHandler) HandleFetchResearch(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Capture or propagate Request ID
-	reqID := req.RequestID
-	if reqID == "" {
-		reqID = r.Header.Get("X-Request-ID")
+	// Prefer the transport ID so gateway logs and research results share one trace.
+	reqID := r.Header.Get("X-Request-ID")
+	if !requestid.Valid(reqID) {
+		reqID = req.RequestID
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("res")
 	}
 	req.RequestID = reqID
@@ -93,11 +94,11 @@ func (h *ResearchHandler) HandleFetchDocument(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	reqID := req.RequestID
-	if reqID == "" {
-		reqID = r.Header.Get("X-Request-ID")
+	reqID := r.Header.Get("X-Request-ID")
+	if !requestid.Valid(reqID) {
+		reqID = req.RequestID
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("doc")
 	}
 	req.RequestID = reqID
@@ -128,11 +129,11 @@ func (h *ResearchHandler) HandleLiveInfo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	reqID := req.RequestID
-	if reqID == "" {
-		reqID = r.Header.Get("X-Request-ID")
+	reqID := r.Header.Get("X-Request-ID")
+	if !requestid.Valid(reqID) {
+		reqID = req.RequestID
 	}
-	if reqID == "" {
+	if !requestid.Valid(reqID) {
 		reqID = research.GenerateRequestID("live")
 	}
 	req.RequestID = reqID
