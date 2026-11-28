@@ -2,6 +2,7 @@ from threading import Barrier, Event
 from unittest.mock import Mock
 
 from xiaozhi.services import scraper_service as scraper
+from xiaozhi.services import scraper_papers as papers
 from xiaozhi.services import youtube_research_service as youtube
 from xiaozhi.services.research_audit import opened_research_urls
 
@@ -186,9 +187,9 @@ def test_crossref_priority_in_academic_papers_search(monkeypatch):
         call_order.append("arxiv")
         return [{"title": "arXiv Paper on AI", "url": "https://arxiv.org/abs/2401.1", "source": "arXiv"}]
 
-    monkeypatch.setattr(scraper, "search_crossref_papers", mock_crossref)
-    monkeypatch.setattr(scraper, "search_arxiv_papers", mock_arxiv)
-    monkeypatch.setattr(scraper, "search_semantic_scholar_papers", lambda *a, **k: [])
+    monkeypatch.setattr(papers, "search_crossref_papers", mock_crossref)
+    monkeypatch.setattr(papers, "search_arxiv_papers", mock_arxiv)
+    monkeypatch.setattr(papers, "search_semantic_scholar_papers", lambda *a, **k: [])
 
     res = scraper.search_academic_papers_unified("AI Microcontroller", max_results=3)
     assert res["success"]
