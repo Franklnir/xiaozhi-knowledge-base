@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from xiaozhi.config import ALL_MCP_TOOLS_CATALOG, CHAT_HISTORY_DEFAULT_LIMIT
+from xiaozhi.config import ALL_MCP_TOOLS_CATALOG, CHAT_HISTORY_DEFAULT_LIMIT, DEFAULT_UI_THEME
 from xiaozhi.dependencies import get_current_user, get_store, require_mcp_connected_if_not_admin
 from xiaozhi.services.mcp_service import is_mcp_connected, mcp_status_payload, signal_mcp_reload
 

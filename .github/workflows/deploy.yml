@@ -3,6 +3,7 @@ name: Deploy to VPS
 on:
   push:
     branches: [main, verifikasi1, verifikasi-gochi1]
+  pull_request:
 
 permissions:
   contents: read
@@ -15,7 +16,73 @@ env:
   APP_DIR: /opt/xiaozhi
 
 jobs:
+  quality-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: xiaozhi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d xiaozhi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt pytest ruff
+      - name: Check changed architecture modules
+        run: |
+          ruff check --select F821 xiaozhi/database xiaozhi/mcp xiaozhi/services/relay_matching.py xiaozhi/services/relay_control.py xiaozhi/routers/api_v1_auth.py xiaozhi/routers/api_v1_chat.py xiaozhi/routers/mcp_endpoints.py
+          ruff check --select F401 xiaozhi/database/*_accounts.py xiaozhi/database/*_materials.py xiaozhi/database/*_devices.py xiaozhi/database/*_relay.py xiaozhi/mcp/core_tools.py xiaozhi/mcp/utility_tools.py xiaozhi/mcp/tool_helpers.py
+      - name: Run project tests outside deferred transactions
+        env:
+          TESTING: '1'
+        run: python -m pytest -q tests --ignore=tests/test_marketplace.py --disable-warnings --tb=short
+      - name: Prepare isolated PostgreSQL test role
+        env:
+          TEST_PG_ADMIN_DSN: postgresql://postgres:local_test_only@127.0.0.1:5432/xiaozhi
+        run: python scripts/prepare_test_postgres.py prepare
+      - name: Apply PostgreSQL migrations
+        env:
+          DATABASE_URL: postgresql://xiaozhi_app:xiaozhi_secret@127.0.0.1:5432/xiaozhi?sslmode=disable
+        run: python -m alembic upgrade head
+      - name: Remove role creation privilege
+        env:
+          TEST_PG_ADMIN_DSN: postgresql://postgres:local_test_only@127.0.0.1:5432/xiaozhi
+        run: python scripts/prepare_test_postgres.py lock
+      - name: Run PostgreSQL store and RLS tests
+        env:
+          DATABASE_URL: postgresql://xiaozhi_app:xiaozhi_secret@127.0.0.1:5432/xiaozhi?sslmode=disable
+          XIAOZHI_TEST_POSTGRES_DSN: postgresql://xiaozhi_app:xiaozhi_secret@127.0.0.1:5432/xiaozhi?sslmode=disable
+          TESTING: '1'
+        run: python -m pytest -q tests/test_postgres_store.py tests/test_postgres_resource_quotas.py tests/test_audit_and_users_rls.py tests/test_store_parity.py --disable-warnings --tb=short
+
+  quality-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gateway-go/go.mod
+          cache-dependency-path: gateway-go/go.sum
+      - name: Run gateway tests
+        working-directory: gateway-go
+        run: go test ./...
+
   build-and-push:
+    needs: [quality-python, quality-go]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,7 +107,9 @@ jobs:
           context: .
           file: ./Dockerfile.prod
           push: true
-          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
           cache-from: type=gha,scope=xiaozhi
           cache-to: type=gha,mode=max,scope=xiaozhi
 
@@ -50,7 +119,9 @@ jobs:
           context: ./gateway-go
           file: ./gateway-go/Dockerfile
           push: true
-          tags: ${{ env.REGISTRY }}/${{ env.GATEWAY_IMAGE_NAME }}:latest
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.GATEWAY_IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.GATEWAY_IMAGE_NAME }}:${{ github.sha }}
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,mode=max,scope=gateway
 
@@ -58,6 +129,9 @@ jobs:
     needs: build-and-push
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: xiaozhi-vps-deploy
+      cancel-in-progress: false
     steps:
       - name: Deploy to VPS via SSH
         uses: appleboy/ssh-action@v1
@@ -105,36 +179,16 @@ jobs:
               esac
             done
 
-            # Pull latest code and reset cleanly using GITHUB_TOKEN for private repo auth
-            git fetch https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git ${{ github.ref_name }}
-            git reset --hard FETCH_HEAD
-
-            # Authenticate Docker to pull private GHCR image
+            set -eu
+            PREVIOUS_COMMIT=$(git rev-parse HEAD)
+            # Authenticate before changing the checkout on the VPS.
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-            # Pull pre-built images (ZERO build on VPS!)
-            docker compose pull xiaozhi gateway
-
-            # Install database policies and quota triggers before serving requests with the new image.
-            docker compose up -d --wait postgres || exit 1
-            docker compose run --rm --no-deps xiaozhi alembic upgrade head || exit 1
-
-            # Ensure clean transition from standalone container to docker-compose service
-            docker rm -f xiaozhi-gateway 2>/dev/null || true
-
-            # Restart app services with pre-built images
-            docker compose up -d xiaozhi gateway
-
-            # Wait for health check
-            echo "Waiting for services to be healthy..."
-            sleep 10
-
-            # Verify services are running
-            if docker compose ps | grep -q "xiaozhi.*Up" && docker compose ps | grep -q "xiaozhi-gateway.*Up"; then
-              echo "✅ xiaozhi and gateway services are running"
-            else
-              echo "❌ Service check failed"
-              docker compose logs --tail 50
+            git fetch https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git ${{ github.ref_name }}
+            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
+            git cat-file -e FETCH_HEAD:scripts/deploy_vps.sh
+            git reset --hard FETCH_HEAD
+            if ! bash scripts/deploy_vps.sh "${{ github.sha }}" "$PREVIOUS_COMMIT" "${{ github.run_id }}-${{ github.run_attempt }}"; then
+              git reset --hard "$PREVIOUS_COMMIT"
               exit 1
             fi
 

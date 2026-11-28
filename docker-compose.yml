@@ -1,6 +1,6 @@
 services:
   xiaozhi:
-    image: ghcr.io/franklnir/xiaozhi:latest
+    image: ${XIAOZHI_IMAGE:-ghcr.io/franklnir/xiaozhi:latest}
     build:
       context: .
       dockerfile: Dockerfile.prod
@@ -66,7 +66,7 @@ services:
         max-file: "2"
 
   gateway:
-    image: ghcr.io/franklnir/xiaozhi-gateway:latest
+    image: ${GATEWAY_IMAGE:-ghcr.io/franklnir/xiaozhi-gateway:latest}
     build:
       context: ./gateway-go
       dockerfile: Dockerfile

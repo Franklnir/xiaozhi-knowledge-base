@@ -92,7 +92,7 @@ class TestPostgresStore(unittest.TestCase):
         self.assertIsNotNone(mat_id)
 
         # Direct SQL inspection: verify search_vector is populated by trigger!
-        with self.store._get_conn() as conn:
+        with self.store._get_resource_conn(uid) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT search_vector FROM materials WHERE id = %s", (mat_id,))
                 row = cur.fetchone()
@@ -213,6 +213,15 @@ class TestPostgresStore(unittest.TestCase):
         sent_rem = next((r for r in rems if r["id"] == rem_id), None)
         self.assertIsNotNone(sent_rem)
         self.assertEqual(sent_rem["status"], "sent")
+
+        # The security-definer function must not leave admin context on its caller.
+        with self.store._get_resource_conn(db_role="app_reminder_worker") as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT current_setting('app.is_admin', true) AS flag")
+                before = cur.fetchone()["flag"]
+                cur.execute("SELECT public.complete_due_reminder(%s, %s::timestamptz)", (rem_id, datetime.now(timezone.utc)))
+                cur.execute("SELECT current_setting('app.is_admin', true) AS flag")
+                self.assertEqual(cur.fetchone()["flag"], before)
 
     def test_07_scoped_synchronous_commit_chat_history(self):
         """Verify chat_history logging works with JSONB payloads."""

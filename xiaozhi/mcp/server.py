@@ -1,7 +1,11 @@
 import asyncio
 import functools
 import logging
+import time
+import uuid
 from typing import Any, Dict, Optional
+
+from xiaozhi.mcp.context import mcp_request_id_ctx
 
 logger = logging.getLogger("xiaozhi.mcp.server")
 
@@ -72,30 +76,45 @@ class _SearchToolRegistrar:
         register = self.server.tool(*args, **kwargs)
 
         def decorate(fn):
+            @functools.wraps(fn)
+            def invoke(*call_args, **call_kwargs):
+                request_id = f"req-{uuid.uuid4().hex}"
+                token = mcp_request_id_ctx.set(request_id)
+                started = time.perf_counter()
+                try:
+                    return fn(*call_args, **call_kwargs)
+                except Exception:
+                    logger.exception("[%s] MCP tool %s failed", request_id, fn.__name__)
+                    raise
+                finally:
+                    logger.info("[%s] MCP tool %s elapsed_ms=%.1f", request_id, fn.__name__,
+                                (time.perf_counter() - started) * 1000)
+                    mcp_request_id_ctx.reset(token)
+
             if fn.__name__ in _BLOCKING_SEARCH_TOOLS:
 
                 @functools.wraps(fn)
                 async def run_search(*call_args, **call_kwargs):
                     await self.limit.acquire()
                     # A disconnected client can exit while its search still occupies capacity.
-                    work = asyncio.create_task(asyncio.to_thread(fn, *call_args, **call_kwargs))
+                    work = asyncio.create_task(asyncio.to_thread(invoke, *call_args, **call_kwargs))
                     work.add_done_callback(self._search_finished)
                     return await asyncio.shield(work)
 
                 register(run_search)
                 return fn
-            return register(fn)
+            return register(invoke)
 
         return decorate
 
 
 def handle_virtual_tool_with_real_relay(owner_id: int, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-    from xiaozhi.routers.relay_nyata import (
+    from xiaozhi.services.relay_control import (
         control_all_real_relays,
         control_real_relay,
-        match_real_relay_for_target_detailed,
         real_relay_status_payload,
     )
+    from xiaozhi.services.relay_matching import match_real_relay_for_target_detailed
     from xiaozhi.services.mcp_service import record_mcp_tool_history_to_store as record_mcp_tool_history
     from xiaozhi.config import SMART_HOME_RELAYS
     from xiaozhi.services.smarthome_service import smart_home_room_name

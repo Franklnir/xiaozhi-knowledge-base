@@ -259,7 +259,7 @@ def test_normalize_relay_state_safety():
         normalize_relay_state("")
 
 
-def test_relay_device_endpoint_security_and_null_command_id(tmp_path):
+def test_relay_device_endpoint_security_and_null_command_id(tmp_path, monkeypatch):
     import os
     db_file = str(tmp_path / "test_api_relay.db")
     os.environ["DB_BACKEND"] = "sqlite"
@@ -267,9 +267,11 @@ def test_relay_device_endpoint_security_and_null_command_id(tmp_path):
 
     from fastapi.testclient import TestClient
     from xiaozhi.main import app
-    from xiaozhi.dependencies import get_store
+    from xiaozhi import dependencies
+    from xiaozhi.database.sqlite_store import SQLiteStore
 
-    store = get_store()
+    store = SQLiteStore(db_file)
+    monkeypatch.setattr(dependencies, "_store", store)
     user = store.create_user("device_sec_tester", "pwd12345")
     owner_id = user["id"]
 
@@ -318,7 +320,7 @@ def test_relay_device_endpoint_security_and_null_command_id(tmp_path):
     assert room["relays"][0]["status"] == "ON"
 
 
-def test_relay_virtual_smarthome_guard_and_16_channel_security(tmp_path):
+def test_relay_virtual_smarthome_guard_and_16_channel_security(tmp_path, monkeypatch):
     import os
     db_file = str(tmp_path / "test_relay_virtual_guard.db")
     os.environ["DB_BACKEND"] = "sqlite"
@@ -326,9 +328,12 @@ def test_relay_virtual_smarthome_guard_and_16_channel_security(tmp_path):
 
     from fastapi.testclient import TestClient
     from xiaozhi.main import app
-    from xiaozhi.dependencies import get_store, session_serializer, SESSION_COOKIE, generate_csrf
+    from xiaozhi import dependencies
+    from xiaozhi.database.sqlite_store import SQLiteStore
+    from xiaozhi.dependencies import session_serializer, SESSION_COOKIE, generate_csrf
 
-    store = get_store()
+    store = SQLiteStore(db_file)
+    monkeypatch.setattr(dependencies, "_store", store)
     user = store.create_user("guard_tester", "pwd123456")
     user_id = user["id"]
 

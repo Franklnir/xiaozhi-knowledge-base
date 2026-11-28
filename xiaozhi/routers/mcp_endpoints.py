@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 import uuid
 from typing import Optional
@@ -27,6 +28,7 @@ from xiaozhi.services.mcp_service import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("xiaozhi.mcp.endpoints")
 
 
 def _get_req_id(request: Request) -> str:

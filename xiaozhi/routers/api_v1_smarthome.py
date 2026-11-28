@@ -16,7 +16,7 @@ from xiaozhi.services.smarthome_service import (
     set_smart_home_relay,
     smart_home_payload,
 )
-from xiaozhi.routers.relay_nyata import (
+from xiaozhi.services.relay_control import (
     control_real_relay,
     control_all_real_relays,
     real_relay_page_payload,

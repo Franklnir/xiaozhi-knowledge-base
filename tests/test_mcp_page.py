@@ -2,7 +2,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from xiaozhi.main import app
-from xiaozhi.dependencies import get_store, session_serializer, SESSION_COOKIE
+from xiaozhi.dependencies import session_serializer, SESSION_COOKIE
 
 client = TestClient(app, follow_redirects=False)
 
@@ -11,8 +11,12 @@ def test_mcp_page_requires_auth():
     assert response.status_code in [302, 303, 307]
     assert "/login" in response.headers.get("location", "")
 
-def test_mcp_page_renders_successfully():
-    store = get_store()
+def test_mcp_page_renders_successfully(tmp_path, monkeypatch):
+    from xiaozhi import dependencies
+    from xiaozhi.database.sqlite_store import SQLiteStore
+
+    store = SQLiteStore(str(tmp_path / "mcp_page.db"))
+    monkeypatch.setattr(dependencies, "_store", store)
     user = store.get_user_by_username("admin") or store.get_user_by_username("mcp_test_user")
     if not user:
         user = store.create_user(f"mcp_{uuid.uuid4().hex[:6]}", "password123")

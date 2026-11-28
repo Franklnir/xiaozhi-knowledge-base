@@ -181,6 +181,14 @@ def test_mcp_slots_and_boards_stay_with_their_owner(accounts):
 
     assert store.get_board_binding_history(user_id=owner)[0]["status"] == "ACTIVE"
     assert store.detach_board_from_slot(owner, slot=1)["success"]
+    with store._get_resource_conn(owner) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT current_setting('app.is_admin', true) AS flag")
+            before = cur.fetchone()["flag"]
+            cur.execute("SELECT public.release_owned_boards(%s, CURRENT_TIMESTAMP) AS count", (mac,))
+            assert cur.fetchone()["count"] == 0
+            cur.execute("SELECT current_setting('app.is_admin', true) AS flag")
+            assert cur.fetchone()["flag"] == before
     assert store.bind_board_to_slot(other, slot=1, device_mac=mac)["success"]
     assert store.get_board_binding_history(user_id=owner)[0]["status"] == "DETACHED"
     assert store.get_board_binding_history(user_id=other)[0]["status"] == "ACTIVE"
@@ -199,9 +207,10 @@ def test_admin_settings_are_readable_only_by_owner_and_writable_by_admin(account
     store.set_mcp_tool_toggle(owner, "search_news", False)
     store.set_user_feature(owner, "youtube_music", False)
     store.set_feature_setting(owner, "virtual_smarthome_enabled", False)
-    assert store.get_feature_settings(owner) == {
-        "virtual_smarthome_enabled": False, "youtube_music_enabled": False,
-    }
+    settings = store.get_feature_settings(owner)
+    assert settings["virtual_smarthome_enabled"] is False
+    assert settings["youtube_music_enabled"] is False
+    assert settings["is_trial"] is False
     assert store.get_feature_settings(other)["youtube_music_enabled"]
     assert get_mcp_connection_restriction(store, owner, 2)
     assert not get_mcp_connection_restriction(store, owner, 1)

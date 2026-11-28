@@ -6,7 +6,7 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from xiaozhi.config import GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+from xiaozhi.config import DEFAULT_UI_THEME, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 from xiaozhi.core.security import (
     create_token_pair,
     validate_access_token,
@@ -323,6 +323,7 @@ async def api_google_auth(body: GoogleAuthRequest, request: Request):
 
     store = get_store()
     action = body.action.strip().lower()
+    user_record = store.get_user_by_google_id(google_id)
 
     # ── Action: LINK ──
     if action == "link":
