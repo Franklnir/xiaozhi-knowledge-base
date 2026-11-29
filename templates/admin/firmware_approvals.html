@@ -522,6 +522,24 @@
         </div>
     </section>
 
+    <section class="fw-card" aria-labelledby="flasherTutorialHeading" style="margin-bottom:24px;">
+        <h2 id="flasherTutorialHeading" style="font-size:16px; font-weight:850; margin:0 0 8px;">Video Tutorial Web Flasher</h2>
+        <p style="font-size:12.5px; color:var(--app-muted); margin:0 0 14px;">
+            Video ini muncul saat pengguna membuka Web Flasher. Tempel tautan YouTube baru untuk mengganti video tanpa deploy. Kosongkan kolom untuk menonaktifkannya.
+        </p>
+        <form method="POST" action="/admin/firmware/tutorial-video" style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div style="flex:1; min-width:260px;">
+                <label for="flasherTutorialUrl" class="app-label" style="display:block; font-weight:800; font-size:12px; margin-bottom:4px;">Tautan video YouTube</label>
+                <input id="flasherTutorialUrl" name="video_url" type="url" class="app-input" value="{{ tutorial_video_url }}" placeholder="https://youtu.be/30IZmERCWH8" maxlength="2048" style="width:100%; font-size:12.5px; padding:8px 10px;">
+            </div>
+            <button type="submit" class="app-button app-button-primary" style="font-weight:850; font-size:12.5px; padding:9px 16px;">Simpan Video</button>
+        </form>
+        {% if tutorial_video_url %}
+        <a href="{{ tutorial_video_url }}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin-top:10px; font-size:12px;">Lihat video yang aktif</a>
+        {% endif %}
+    </section>
+
     <!-- Tab View Navigation Bar -->
     <div style="display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; align-items:center; border-bottom:1px solid var(--app-border); padding-bottom:12px;">
         <button type="button" class="admin-tab-btn active" id="tabBtnPresets" onclick="switchFirmwareTab('presets')">

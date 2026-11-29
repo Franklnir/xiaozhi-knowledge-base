@@ -37,6 +37,7 @@ from xiaozhi.dependencies import (
 from xiaozhi.services.mcp_service import is_mcp_connected, mcp_status_payload, mcp_slots_payload
 from xiaozhi.services.sse_service import stream_ai_chat
 from xiaozhi.services.community_chat_service import chat_hub
+from xiaozhi.services.flasher_tutorial import get_tutorial_video_id
 from xiaozhi.core.utils import utc_now
 
 logger = logging.getLogger("xiaozhi.community_chat")
@@ -675,6 +676,7 @@ async def web_flasher_page(
 
     preset_status = get_user_status(user, default_preset_id)
     user_flash_history = get_user_flash_history(user)
+    tutorial_video_id = get_tutorial_video_id(get_store())
     return render(
         request,
         "web_flasher.html",
@@ -688,6 +690,7 @@ async def web_flasher_page(
             "user_flash_history": user_flash_history,
             "selected_preset_id": default_preset_id,
             "selected_version": requested_version,
+            "tutorial_video_id": tutorial_video_id,
             "mcp_required": False,
         },
     )

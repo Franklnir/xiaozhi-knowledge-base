@@ -38,10 +38,11 @@ from xiaozhi.database.postgres_reminders import PostgresRemindersMixin
 from xiaozhi.database.postgres_mcp_settings import PostgresMCPSettingsMixin
 
 from xiaozhi.database.postgres_community import PostgresCommunityMixin
+from xiaozhi.database.postgres_site_settings import PostgresSiteSettingsMixin
 
 logger = logging.getLogger("xiaozhi.postgres")
 
-class PostgresStore(PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
+class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
     """Production-grade PostgreSQL store for Xiaozhi Indonesia."""
 
     def __init__(
@@ -138,6 +139,7 @@ class PostgresStore(PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPS
                            row_security_active('public.research_sources') AND
                            row_security_active('public.research_counters') AND
                            row_security_active('public.audit_logs') AND
+                           row_security_active('public.site_settings') AND
                            row_security_active('public.users') AS rls_active,
                            (SELECT COUNT(*) FROM pg_trigger
                             WHERE tgenabled IN ('O', 'A') AND
