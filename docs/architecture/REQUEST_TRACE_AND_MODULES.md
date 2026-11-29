@@ -28,6 +28,7 @@ Saat menelusuri masalah, cari nilai `X-Request-ID` dari respons HTTP atau `reque
 - `xiaozhi/routers/admin_chat_memory.py`, `admin_mcp.py`, dan `relay_project_zip.py`: endpoint arsip percakapan admin, status/pengaturan MCP admin, dan unduhan proyek Arduino. Endpoint pemutaran YouTube tetap di `admin.py`.
 - `xiaozhi/services/preset_storage.py`: katalog, migrasi, dan penyimpanan atomik data preset. Pemeriksaan akses dan integritas firmware tetap di `preset_approval_service.py`.
 - `xiaozhi/core/chat_text.py`: ukuran payload, normalisasi teks, dan emote riwayat chat. `core/utils.py` tetap mengekspor nama fungsi lama.
+- `xiaozhi/services/flasher_tutorial.py` memvalidasi tautan YouTube dan hanya meneruskan ID video ke halaman Web Flasher. Admin mengganti atau menonaktifkan tutorial dari `/admin/firmware/approvals`; PostgreSQL menyimpan nilainya di `site_settings` dengan baca publik dan tulis admin, sementara SQLite dan JSON memiliki penyimpanan setara. Migrasi `0021` memasang video awal; perubahan berikutnya tidak memerlukan deploy.
 
 Jalankan tes proyek dengan `python -m pytest -q tests`. Tes transaksi marketplace bisa dikecualikan sementara dengan `--ignore=tests/test_marketplace.py`.
 

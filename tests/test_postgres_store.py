@@ -52,6 +52,24 @@ class TestPostgresStore(unittest.TestCase):
         self.username = f"test_{self.test_id}"
         self.password = "Secret123!"
 
+    def test_site_tutorial_setting_respects_admin_rls(self):
+        admin = {"username": "test_admin", "role": "admin"}
+        original = self.store.get_flasher_tutorial_video_id()
+        try:
+            self.store.set_flasher_tutorial_video_id("ABCDEFGHIJK", admin)
+            self.assertEqual(self.store.get_flasher_tutorial_video_id(), "ABCDEFGHIJK")
+            with self.assertRaises(PermissionError):
+                self.store.set_flasher_tutorial_video_id("", {"username": "test_user", "role": "user"})
+            with self.store._get_resource_conn() as conn:
+                changed = conn.execute(
+                    "UPDATE public.site_settings SET value = %s WHERE key = %s RETURNING value",
+                    ("", "web_flasher_tutorial_video_id"),
+                ).fetchone()
+                self.assertIsNone(changed)
+            self.assertEqual(self.store.get_flasher_tutorial_video_id(), "ABCDEFGHIJK")
+        finally:
+            self.store.set_flasher_tutorial_video_id(original, admin)
+
     def test_01_user_crud_and_uniqueness(self):
         """Verify user creation, auth data, default categories seeding, and unique constraints."""
         user = self.store.create_user(self.username, self.password)

@@ -197,6 +197,30 @@ def test_web_flasher_smart_default_unauth_and_version_box(isolated_env, monkeypa
     assert 'Versi: v001' in html_ver
 
 
+def test_web_flasher_tutorial_overlay_uses_saved_video_id(isolated_env, monkeypatch):
+    class _TutorialStore:
+        video_id = "30IZmERCWH8"
+
+        def get_flasher_tutorial_video_id(self):
+            return self.video_id
+
+    store = _TutorialStore()
+    monkeypatch.setattr(chat_router_mod, "get_store", lambda: store)
+    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: None)
+    client = TestClient(_build_test_app())
+
+    enabled = client.get("/web-flasher")
+    assert enabled.status_code == 200
+    assert 'id="flasherTutorialModal"' in enabled.text
+    assert "https://www.youtube-nocookie.com/embed/" in enabled.text
+    assert 'const videoId = "30IZmERCWH8"' in enabled.text
+
+    store.video_id = ""
+    disabled = client.get("/web-flasher")
+    assert disabled.status_code == 200
+    assert 'id="flasherTutorialModal"' not in disabled.text
+
+
 def test_admin_approvals_page_clean_without_changelog_tab(isolated_env, monkeypatch):
     app = _build_test_app()
     admin = {"id": 1, "username": "admin_user", "role": "admin"}

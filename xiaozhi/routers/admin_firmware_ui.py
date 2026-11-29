@@ -17,6 +17,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from xiaozhi.dependencies import render, require_admin, redirect_with_message, get_store, validate_csrf
 from xiaozhi.core.security import verify_password
+from xiaozhi.services.flasher_tutorial import (
+    get_tutorial_video_id,
+    parse_tutorial_video_url,
+    tutorial_video_url,
+)
 from typing import Optional
 from xiaozhi.marketplace.deps import get_approval_service, get_wallet_service, get_marketplace_repo, get_product_service
 
@@ -59,6 +64,7 @@ async def admin_approvals_page(request: Request):
     preset_granted = list_preset_granted_users()
     presets = list_presets()
     claim_codes = list_claim_codes()
+    tutorial_video_id = get_tutorial_video_id(get_store())
     return render(request, "admin/firmware_approvals.html", {
         "user": user,
         "page": "admin_firmware_approvals",
@@ -66,7 +72,39 @@ async def admin_approvals_page(request: Request):
         "preset_granted": preset_granted,
         "presets": presets,
         "claim_codes": claim_codes,
+        "tutorial_video_url": tutorial_video_url(tutorial_video_id),
     })
+
+
+@router.post("/tutorial-video")
+async def admin_update_flasher_tutorial_video(
+    request: Request,
+    video_url: str = Form(""),
+    csrf_token: str = Form(...),
+):
+    admin = require_admin(request)
+    validate_csrf(request, csrf_token, admin)
+    try:
+        video_id = parse_tutorial_video_url(video_url)
+        get_store().set_flasher_tutorial_video_id(video_id, admin)
+    except ValueError as exc:
+        return redirect_with_message("/admin/firmware/approvals", f"Gagal menyimpan video tutorial: {exc}")
+    except Exception:
+        request_id = getattr(request.state, "request_id", "")
+        logger.exception("Failed to update Web Flasher tutorial request_id=%s", request_id)
+        return redirect_with_message(
+            "/admin/firmware/approvals",
+            f"Gagal menyimpan video tutorial. ID request: {request_id}",
+        )
+
+    logger.info(
+        "Web Flasher tutorial updated by %s request_id=%s enabled=%s",
+        admin.get("username", "admin"),
+        getattr(request.state, "request_id", ""),
+        bool(video_id),
+    )
+    message = "Video tutorial Web Flasher berhasil diperbarui." if video_id else "Video tutorial Web Flasher dinonaktifkan."
+    return redirect_with_message("/admin/firmware/approvals", message)
 
 
 @router.post("/preset-approvals/grant")

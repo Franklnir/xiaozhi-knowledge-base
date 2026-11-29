@@ -894,6 +894,9 @@
                 <span class="app-chip app-chip-success" style="font-size:11px; font-weight:800; display:inline-flex; align-items:center; gap:4px;">
                     <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> PC / Laptop Browser Ready
                 </span>
+                {% if tutorial_video_id %}
+                <button type="button" class="app-button app-button-secondary app-button-small" onclick="openFlasherTutorial()" style="font-size:11px; font-weight:800; padding:5px 10px;">Tonton Tutorial</button>
+                {% endif %}
                 <span id="wakeLockBadge" class="app-chip app-chip-info" style="font-size:11px; font-weight:800; display:none; align-items:center; gap:4px;">
                     <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Screen Keep-Awake Aktif
                 </span>
@@ -1598,6 +1601,51 @@
         </div>
     </div>
 </div>
+
+{% if tutorial_video_id %}
+<div id="flasherTutorialModal" class="mcp-blocking-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="flasherTutorialTitle">
+    <div class="mcp-blocking-box" style="width:min(94vw,900px); max-width:900px; max-height:92vh; padding:18px; overflow:auto;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
+            <h2 id="flasherTutorialTitle" style="font-size:17px; font-weight:850; margin:0;">Tutorial Web Flasher</h2>
+            <button type="button" id="flasherTutorialClose" class="app-button app-button-secondary app-button-small" onclick="closeFlasherTutorial()" aria-label="Tutup tutorial">Tutup</button>
+        </div>
+        <div style="width:100%; aspect-ratio:16/9; background:#111; border-radius:10px; overflow:hidden;">
+            <iframe id="flasherTutorialFrame" title="Video tutorial Web Flasher" style="display:block; width:100%; height:100%; border:0;" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+        <p style="font-size:12px; color:var(--app-muted); margin:10px 0 0;">Video berhenti saat tutorial ditutup.</p>
+    </div>
+</div>
+<script>
+    (() => {
+        const videoId = {{ tutorial_video_id|tojson }};
+        const modal = document.getElementById('flasherTutorialModal');
+        const frame = document.getElementById('flasherTutorialFrame');
+        const closeButton = document.getElementById('flasherTutorialClose');
+        window.openFlasherTutorial = () => {
+            if (!modal || !frame) return;
+            frame.src = 'https://www.youtube-nocookie.com/embed/' + videoId + '?rel=0';
+            modal.style.display = 'flex';
+            closeButton.focus();
+        };
+        window.closeFlasherTutorial = () => {
+            if (!modal || !frame) return;
+            frame.src = '';
+            modal.style.display = 'none';
+        };
+        modal.addEventListener('click', (event) => {
+            if (event.target === modal) window.closeFlasherTutorial();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && modal.style.display !== 'none') window.closeFlasherTutorial();
+        });
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', window.openFlasherTutorial, {once: true});
+        } else {
+            window.openFlasherTutorial();
+        }
+    })();
+</script>
+{% endif %}
 
 <!-- MODAL: PERINGATAN BUTUH PERIZINAN ADMIN (PRESET GATING)  -->
 <!-- ======================================================== -->

@@ -34,6 +34,8 @@ def normalize_database(data: Dict[str, Any]) -> Dict[str, Any]:
             data[bucket] = []
     if not isinstance(data.get("mqtt_gateway_status"), dict):
         data["mqtt_gateway_status"] = {}
+    if not isinstance(data.get("site_settings"), dict):
+        data["site_settings"] = {}
     for user in data["users"]:
         role = str(user.get("role") or "user").lower()
         user["role"] = "admin" if role == "admin" else "user"
