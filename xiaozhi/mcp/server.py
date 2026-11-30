@@ -27,7 +27,8 @@ REAL_RELAY_MCP_TOOLS = {
 _BLOCKING_SEARCH_TOOLS = {
     "research_youtube_information", "find_youtube_video_to_play",
     "search_web", "search_web_deep", "search_news", "search_places",
-    "search_social_media", "search_course_materials", "read_live_api_data",
+    "search_social_media", "search_github_repositories", "search_youtube_news",
+    "search_course_materials", "read_live_api_data",
     "get_weather_bmkg", "get_earthquake_info", "lookup_kbbi", "search_wikipedia",
     "convert_currency", "search_academic_papers", "autonomous_deep_research", "deep_research_workspace",
 }
