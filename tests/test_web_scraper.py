@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch, MagicMock
+import requests
 from xiaozhi.services.scraper_service import (
     validate_scrape_url,
     scrape_url,
@@ -36,6 +37,38 @@ class TestWebScraper(unittest.TestCase):
         res = validate_scrape_url("https://example.com/edukasi/ai-indonesia")
         self.assertTrue(res["valid"])
         self.assertEqual(res["hostname"], "example.com")
+
+    def test_http_403_uses_reader_fallback(self):
+        response = requests.Response()
+        response.status_code = 403
+        error = requests.exceptions.HTTPError(response=response)
+        reader_result = {"success": True, "content": "Artikel dari reader", "word_count": 40}
+
+        with patch("xiaozhi.services.scraper_service.validate_scrape_url", return_value={
+            "valid": True, "url": "https://example.com/article", "hostname": "example.com",
+        }), patch("xiaozhi.services.scraper_service._read_research_url", side_effect=error), patch(
+            "xiaozhi.services.scraper_service.scrape_via_jina_reader", return_value=reader_result,
+        ) as reader:
+            result = scrape_url("https://example.com/article")
+
+        self.assertEqual(result, reader_result)
+        reader.assert_called_once()
+
+    def test_http_404_reports_actual_status(self):
+        response = requests.Response()
+        response.status_code = 404
+        error = requests.exceptions.HTTPError(response=response)
+
+        with patch("xiaozhi.services.scraper_service.validate_scrape_url", return_value={
+            "valid": True, "url": "https://example.com/missing", "hostname": "example.com",
+        }), patch("xiaozhi.services.scraper_service._read_research_url", side_effect=error), patch(
+            "xiaozhi.services.scraper_service.scrape_via_jina_reader",
+        ) as reader:
+            result = scrape_url("https://example.com/missing")
+
+        self.assertFalse(result["success"])
+        self.assertEqual(result["error"], "Website mengembalikan status HTTP 404")
+        reader.assert_not_called()
 
     def test_scrape_html_cleaning_and_extraction(self):
         sample_html = """

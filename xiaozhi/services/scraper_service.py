@@ -813,7 +813,7 @@ def _scrape_url(url: str, max_length: int, *, use_jina: bool = True) -> Dict[str
     except requests.exceptions.ConnectionError:
         return {"success": False, "error": "Gagal terhubung ke website. Periksa apakah URL aktif dan domain valid."}
     except requests.exceptions.HTTPError as e:
-        status = e.response.status_code if e.response else "Unknown"
+        status = e.response.status_code if e.response is not None else "Unknown"
         # Try Jina Reader on 403 / 401 / Cloudflare challenge
         if use_jina and status in (401, 403, 503):
             jina_res = scrape_via_jina_reader(safe_url, max_length)
