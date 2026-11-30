@@ -343,7 +343,23 @@ ALL_MCP_TOOLS_CATALOG = [
         "category": "media",
         "category_label": "Media & Web",
         "icon": "💬",
-        "description": "Menelusuri opini publik, review pengguna, sentimen, dan tren diskusi di Reddit, X (Twitter), dan YouTube.",
+        "description": "Mencari tautan publik terindeks dari 14 platform media sosial; cuplikan tidak membuktikan isi penuh atau sentimen.",
+    },
+    {
+        "name": "search_github_repositories",
+        "title": "Cari Repo GitHub",
+        "category": "media",
+        "category_label": "Media & Web",
+        "icon": "💻",
+        "description": "Mencari proyek dan library publik lewat API resmi GitHub, dengan tautan dan metadata repo.",
+    },
+    {
+        "name": "search_youtube_news",
+        "title": "Berita YouTube Terbaru",
+        "category": "media",
+        "category_label": "Media & Web",
+        "icon": "📺",
+        "description": "Mencari video berita YouTube berdasarkan waktu terbit terverifikasi, tanpa memutar atau membaca isinya.",
     },
     {
         "name": "osint_recon",
@@ -359,7 +375,7 @@ ALL_MCP_TOOLS_CATALOG = [
         "category": "media",
         "category_label": "Media & Web",
         "icon": "📰",
-        "description": "Pencarian berita aktual dari berbagai portal berita Indonesia.",
+        "description": "Pencarian berita aktual dari berbagai portal Indonesia, termasuk pilihan khusus Kompas.com lewat indeks Google News.",
     },
 
     # 5. Produktivitas & Utilitas Harian

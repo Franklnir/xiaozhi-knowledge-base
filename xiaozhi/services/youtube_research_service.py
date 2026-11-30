@@ -32,8 +32,8 @@ def _upload_date(entry):
     return None
 
 
-def search_youtube_candidates(query, newest, start, end, count, *, provider=""):
-    api_key = os.getenv("YOUTUBE_DATA_API_KEY", "").strip()
+def search_youtube_candidates(query, newest, start, end, count, *, provider="", api_key=None):
+    api_key = (api_key if api_key is not None else os.getenv("YOUTUBE_DATA_API_KEY", "")).strip()
     if api_key and provider != "ytdlp":
         params = {"part": "snippet", "type": "video", "q": query, "maxResults": count,
                   "order": "date" if newest else "relevance"}
@@ -80,6 +80,60 @@ def search_youtube_candidates(query, newest, start, end, count, *, provider=""):
         result = audited_call("cari_youtube_ytdlp", "https://www.youtube.com/results", downloader.extract_info,
                               f"ytsearch{count}:{' '.join(terms)}", download=False)
         return list(islice((result or {}).get("entries") or (), count)), "youtube_search_sample"
+
+
+def search_youtube_news(query: str, max_results: int = 5, max_age_seconds: int = 86400) -> dict:
+    """Find recent video metadata without requiring captions or starting playback."""
+    from xiaozhi.services.youtube_playback_service import _enrich, _publication_time
+
+    query = " ".join((query or "").split())
+    if not query or len(query) > 200:
+        return {"success": False, "status": "invalid_query", "results": [],
+                "message": "Masukkan topik berita YouTube (maksimal 200 karakter)."}
+    try:
+        count = max(1, min(int(max_results or 5), 10))
+        age_limit = max(1, min(int(max_age_seconds or 86400), 604800))
+    except (TypeError, ValueError):
+        return {"success": False, "status": "invalid_limit", "results": [],
+                "message": "Batas hasil dan usia video harus angka."}
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=age_limit)
+    try:
+        news_api_key = os.getenv("YOUTUBE_NEWS_DATA_API_KEY", "").strip()
+        options = {"api_key": news_api_key} if news_api_key else {}
+        entries, method = search_youtube_candidates(query, True, cutoff.date(), None,
+                                                    min(count + 7, 15), **options)
+    except Exception:
+        return {"success": False, "status": "source_unavailable", "results": [],
+                "message": "Pencarian YouTube sementara tidak tersedia."}
+
+    unique = {}
+    for entry in entries:
+        if entry and _VIDEO_ID.fullmatch(str(entry.get("id") or "")):
+            unique.setdefault(entry["id"], entry)
+
+    def dated_source(entry):
+        published = _publication_time(entry)
+        if published is None:
+            entry = _enrich(entry)
+            published = _publication_time(entry)
+        if published is None or not cutoff <= published <= now:
+            return None
+        source = _video_source(entry, published.date(), published)
+        source["age_seconds_at_check"] = int((now - published).total_seconds())
+        source["content_level"] = "video_metadata_only"
+        return source
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        dated = list(pool.map(dated_source, unique.values()))
+    results = sorted((item for item in dated if item), key=lambda item: item["age_seconds_at_check"])[:count]
+    return {"success": bool(results), "status": "ok" if results else "no_verified_recent_video",
+            "query": query, "checked_at": now.isoformat(), "max_age_seconds": age_limit,
+            "search_method": method, "candidates_checked": len(unique), "results": results,
+            "coverage_note": "Hanya video publik yang sudah masuk indeks YouTube dan memiliki waktu terbit terverifikasi. "
+                             "Video yang baru diunggah bisa belum muncul; hasil satu detik lalu tidak dijamin.",
+            "message": f"Ditemukan {len(results)} video bertanggal dalam periode yang diminta."
+                       if results else "Belum ditemukan video dengan waktu terbit terverifikasi dalam periode itu."}
 
 
 def _source(entry, start, end, newest, *, today_wib=None):

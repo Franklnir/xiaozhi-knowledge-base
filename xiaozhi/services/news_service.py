@@ -122,13 +122,16 @@ def _read_article(item):
             "article_published_at": meta.get("content", "")[:45] if meta else None}
 
 
-def search_latest_news(query: str, limit: int = 5, period: str = "otomatis") -> dict:
+def search_latest_news(query: str, limit: int = 5, period: str = "otomatis", publisher: str = "all") -> dict:
     now = datetime.now(WIB)
     query = " ".join(query.split())
     if period == "otomatis":
         period = "hari_ini" if re.search(r"\b(hari ini|saat ini|sekarang)\b", query, re.I) else "24_jam"
     if period not in PERIODS:
         return {"success": False, "message": "Pilih hari_ini, 24_jam, 7_hari, atau semua.", "results": []}
+    publisher = (publisher or "all").strip().lower()
+    if publisher not in {"all", "kompas"}:
+        return {"success": False, "message": "Pilih publisher all atau kompas.", "results": []}
     limit = max(1, min(limit, 10))
 
     start = {
@@ -139,16 +142,20 @@ def search_latest_news(query: str, limit: int = 5, period: str = "otomatis") -> 
     terms = set(re.findall(r"\w+", query.lower())) - _GENERIC_WORDS
     topic = re.sub(r"\b(hari ini|saat ini|sekarang|terbaru|terkini|realtime)\b", "", query, flags=re.I).strip()
     google_query = topic if terms else "berita Indonesia"
+    if publisher == "kompas":
+        google_query = f"site:kompas.com {google_query}"
     if period != "semua":
         google_query += " when:7d" if period == "7_hari" else " when:1d"
     params = {"q": google_query, "hl": "id", "gl": "ID", "ceid": "ID:id"}
 
     with ThreadPoolExecutor(max_workers=5) as pool:
         google = pool.submit(_feed_items, GOOGLE_NEWS, params=params)
-        feeds = [pool.submit(_feed_items, url, publisher, domain)
-                 for publisher, (url, domain) in PUBLISHER_FEEDS.items()]
+        feeds = [pool.submit(_feed_items, url, source, domain)
+                 for source, (url, domain) in PUBLISHER_FEEDS.items()] if publisher == "all" else []
         direct = [item for feed in feeds for item in feed.result()]
         headlines = google.result()
+    if publisher == "kompas":
+        headlines = [item for item in headlines if (item.get("source") or "").casefold() == "kompas.com"]
 
     def within_period(item):
         published = item["published_at"]
@@ -198,7 +205,10 @@ def search_latest_news(query: str, limit: int = 5, period: str = "otomatis") -> 
         "success": bool(results),
         "checked_at": now.isoformat(),
         "period": period,
+        "publisher": publisher,
         "articles_read": read_count,
+        "coverage_note": ("Kompas ditemukan melalui indeks Google News; tautan indeks dan cuplikan feed "
+                          "belum membuktikan isi artikel lengkap." if publisher == "kompas" else None),
         "results": results,
         "message": (
             "Tidak ditemukan berita bertanggal dalam periode ini." if not results

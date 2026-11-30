@@ -199,7 +199,7 @@ def _scrape_page_content(url: str, query: str = "", max_chars: int = 2500) -> st
         return ""
 
 
-def _search_duckduckgo(query: str, max_results: int = 5) -> list:
+def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = False, timeout: int = 7):
     """
     DuckDuckGo Web Engine: Pencarian web umum tanpa batasan berita, gratis tanpa kuota API.
     Mendukung format HTML dan fallback Lite untuk reliabilitas tinggi.
@@ -218,7 +218,7 @@ def _search_duckduckgo(query: str, max_results: int = 5) -> list:
     )
     html = ""
     try:
-        with urllib.request.urlopen(req, timeout=7) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             html = resp.read().decode("utf-8", errors="replace")
     except Exception as e:
         logger.debug("DuckDuckGo HTML query gagal: %s, mencoba endpoint Lite", e)
@@ -231,14 +231,14 @@ def _search_duckduckgo(query: str, max_results: int = 5) -> list:
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 }
             )
-            with urllib.request.urlopen(req_lite, timeout=7) as resp_lite:
+            with urllib.request.urlopen(req_lite, timeout=timeout) as resp_lite:
                 html = resp_lite.read().decode("utf-8", errors="replace")
         except Exception as e2:
             logger.warning("DuckDuckGo search error: %s", e2)
-            return []
+            return ([], "source_unavailable") if with_status else []
 
     if not html:
-        return []
+        return ([], "empty_response") if with_status else []
 
     soup = BeautifulSoup(html, "html.parser")
     results = []
@@ -299,7 +299,7 @@ def _search_duckduckgo(query: str, max_results: int = 5) -> list:
             if len(results) >= max_results:
                 break
 
-    return results
+    return (results, "ok") if with_status else results
 
 
 def _deep_web_search(query: str, max_results: int = 5, read_content: bool = True) -> dict:
@@ -703,55 +703,6 @@ def _search_places_engine(query: str, location: str = "Cikarang", place_type: st
             "3. JANGAN membaca paragraf panjang yang membosankan di speaker perangkat.\n"
             "4. Sampaikan di akhir kalimat secara santun: 'Rincian lengkap tempat ini sudah otomatis saya simpan ke database memori kamu, jadi bisa kamu tanyakan lagi kapan saja.'"
         ),
-        "results": results[:max_results]
-    }
-
-
-def _search_social_media(query: str, platform: str = "all", max_results: int = 5) -> dict:
-    """Search social media discussions, opinions, and sentiments."""
-    platform_map = {
-        "reddit": [("Reddit", f"site:reddit.com {query}")],
-        "twitter": [("X / Twitter", f"site:x.com OR site:twitter.com {query}")],
-        "x": [("X / Twitter", f"site:x.com OR site:twitter.com {query}")],
-        "youtube": [("YouTube", f"site:youtube.com {query}")],
-        "tiktok": [("TikTok", f"site:tiktok.com {query}")],
-        "all": [
-            ("Reddit", f"site:reddit.com {query}"),
-            ("X / Twitter", f"site:x.com OR site:twitter.com {query}"),
-            ("YouTube", f"site:youtube.com {query}")
-        ]
-    }
-
-    target_queries = platform_map.get(platform.lower(), platform_map["all"])
-    results = []
-
-    for plat_name, target_q in target_queries:
-        try:
-            url = f"https://news.google.com/rss/search?q={urllib.parse.quote(target_q)}&hl=id&gl=ID&ceid=ID:id"
-            resp = requests.get(url, timeout=5, headers={"User-Agent": "Mozilla/5.0"})
-            if resp.status_code == 200:
-                items = re.findall(r'<item>(.*?)</item>', resp.text, re.DOTALL)
-                for item in items[:2]:
-                    t = re.search(r'<title>(.*?)</title>', item)
-                    l = re.search(r'<link>(.*?)</link>', item)
-                    d = re.search(r'<description>(.*?)</description>', item, re.DOTALL)
-                    if t:
-                        raw_desc = re.sub(r'<[^>]+>', '', d.group(1)) if d else ""
-                        clean_desc = re.sub(r'&[a-zA-Z]+;', ' ', raw_desc).strip()
-                        results.append({
-                            "platform": plat_name,
-                            "title": t.group(1),
-                            "url": l.group(1) if l else "",
-                            "discussion_snippet": clean_desc[:300]
-                        })
-        except Exception:
-            pass
-
-    return {
-        "success": bool(results),
-        "platform": platform,
-        "query": query,
-        "message": f"Ditemukan {len(results)} opini & diskusi dari media sosial terkait '{query}'.",
         "results": results[:max_results]
     }
 
