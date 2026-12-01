@@ -362,6 +362,14 @@ ALL_MCP_TOOLS_CATALOG = [
         "description": "Mencari video berita YouTube berdasarkan waktu terbit terverifikasi, tanpa memutar atau membaca isinya.",
     },
     {
+        "name": "read_search_result",
+        "title": "Baca Detail Hasil Pencarian",
+        "category": "media",
+        "category_label": "Media & Web",
+        "icon": "📄",
+        "description": "Membaca hasil bernomor dari pencarian terakhir milik perangkat ini: subtitle, README, atau artikel publik.",
+    },
+    {
         "name": "osint_recon",
         "title": "OSINT Recon Pasif",
         "category": "media",
