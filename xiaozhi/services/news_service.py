@@ -4,6 +4,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
@@ -120,6 +121,39 @@ def _read_article(item):
     meta = page.find("meta", property="article:published_time")
     return {"url": url, "article_excerpt": text[:2400],
             "article_published_at": meta.get("content", "")[:45] if meta else None}
+
+
+def resolve_kompas_article_url(title: str) -> str:
+    """Find an article's publisher URL through Kompas's own public search page."""
+    clean_title = re.sub(r"\s+-\s+Kompas\.com$", "", title or "", flags=re.I).strip()
+    wanted = re.findall(r"\w+", clean_title.casefold())
+    if len(wanted) < 4:
+        return ""
+    try:
+        body, redirect = _fetch("https://search.kompas.com/search", 1_000_000,
+                                {"q": clean_title[:200]})
+        if redirect or not body:
+            return ""
+        page = BeautifulSoup(body, "html.parser")
+    except (requests.RequestException, ValueError):
+        return ""
+    best_url, best_score = "", 0.0
+    for anchor in page.select("a[href]")[:250]:
+        url = anchor.get("href", "")
+        try:
+            target = urlsplit(url)
+            host = (target.hostname or "").lower()
+            if not (target.scheme == "https" and (host == "kompas.com" or host.endswith(".kompas.com"))
+                    and target.port in (None, 443) and target.username is None
+                    and re.match(r"^/read/\d{4}/", target.path)):
+                continue
+        except ValueError:
+            continue
+        found = re.findall(r"\w+", anchor.get_text(" ", strip=True).casefold())[:len(wanted)]
+        score = SequenceMatcher(None, wanted, found, autojunk=False).ratio()
+        if score > best_score:
+            best_url, best_score = url, score
+    return best_url if best_score >= 0.88 else ""
 
 
 def search_latest_news(query: str, limit: int = 5, period: str = "otomatis", publisher: str = "all") -> dict:
