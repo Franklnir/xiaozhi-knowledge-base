@@ -468,10 +468,9 @@ async def admin_api_youtube_active_streams(request: Request):
 
 
 @router.post("/admin/api/youtube/stop/{session_id}")
-async def admin_api_youtube_stop(request: Request, session_id: str, csrf_token: Optional[str] = Form(None)):
+async def admin_api_youtube_stop(request: Request, session_id: str, csrf_token: str = Form(...)):
     admin = require_admin(request)
-    if csrf_token:
-        validate_csrf(request, csrf_token, admin)
+    validate_csrf(request, csrf_token, admin)
     stopped = playback_tracker.stop_session(session_id)
     return {
         "success": stopped,
@@ -799,7 +798,18 @@ async def api_get_active_announcement():
     from xiaozhi.services.announcement_service import get_active_announcement
     ann = get_active_announcement()
     if ann:
-        return {"success": True, "active": True, "data": ann}
+        # Expose only the fields the client renders; never leak the internal admin
+        # username, record id, or audit timestamps to anonymous callers.
+        return {
+            "success": True,
+            "active": True,
+            "data": {
+                "title": ann.get("title", ""),
+                "content": ann.get("content", ""),
+                "category": ann.get("category", "info"),
+                "updated_at": ann.get("updated_at"),
+            },
+        }
     return {"success": True, "active": False, "data": None}
 
 

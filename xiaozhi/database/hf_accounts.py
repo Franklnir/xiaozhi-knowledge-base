@@ -4,13 +4,13 @@ import secrets
 from typing import Any, Dict, List, Optional
 
 from xiaozhi.config import DEFAULT_UI_THEME, UI_THEMES
-from xiaozhi.core.security import hash_password, normalize_username, normalize_username_prefix
+from xiaozhi.core.security import hash_password, normalize_registration_username, normalize_username, normalize_username_prefix
 from xiaozhi.core.utils import utc_now
 
 
 class HFAccountMixin:
     def create_user(self, username: str, password: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         password_hash = hash_password(password)
         with self._lock:
             data = self._load()
@@ -125,7 +125,7 @@ class HFAccountMixin:
             self._commit(data, "Link Firebase account")
 
     def create_google_user(self, username: str, google_id: str, google_email: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         random_pwd = secrets.token_urlsafe(32)
         password_hash = hash_password(random_pwd)
         with self._lock:

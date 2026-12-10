@@ -1675,7 +1675,11 @@
     async function stopPlayback(sessionId) {
         if (!confirm('Hentikan pemutaran musik untuk user ini?')) return;
         try {
-            const res = await fetch(`/admin/api/youtube/stop/${sessionId}`, { method: 'POST' });
+            const res = await fetch(`/admin/api/youtube/stop/${sessionId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({ csrf_token: csrfToken })
+            });
             let data;
             try {
                 data = await res.json();

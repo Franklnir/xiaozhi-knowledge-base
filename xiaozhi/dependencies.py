@@ -85,8 +85,10 @@ def validate_csrf(request: Request, token: str, user: Optional[Dict[str, Any]]) 
         raise HTTPException(status_code=403, detail="Token keamanan form tidak valid.") from exc
     expected_uid = int(user["id"]) if user else None
     token_uid = payload.get("uid")
-    # If token was issued to a specific user, ensure it matches current user
-    if token_uid is not None and expected_uid is not None and token_uid != expected_uid:
+    # The token's subject must match the caller exactly. A token minted for an
+    # anonymous visitor (uid=None) is only valid for anonymous submissions, and an
+    # authenticated session must present a token bound to its own user id.
+    if token_uid != expected_uid:
         raise HTTPException(status_code=403, detail="Token keamanan form tidak cocok dengan sesi.")
 
 

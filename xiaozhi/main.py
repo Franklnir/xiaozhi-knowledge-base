@@ -70,8 +70,13 @@ async def lifespan(app: FastAPI):
     # Startup
     # Admin initialization / startup verification
     if ADMIN_PASSWORD:
-        store.ensure_admin_user(ADMIN_USERNAME, ADMIN_PASSWORD)
-        logger.info("Admin account '%s' verified from environment variable.", ADMIN_USERNAME)
+        try:
+            store.ensure_admin_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+            logger.info("Admin account '%s' verified from environment variable.", ADMIN_USERNAME)
+        except ValueError as exc:
+            # Misconfiguration (e.g. the configured name is owned by a regular user).
+            # Log loudly and keep serving instead of crashing the whole process.
+            logger.error("Admin provisioning skipped: %s", exc)
     elif store.has_admin_user():
         logger.info("Admin account verified in database.")
     else:
@@ -491,9 +496,10 @@ async def sitemap_xml():
 @app.get("/health/db", tags=["Health"])
 def health_check_db(request: Request):
     """Check database connection latency and backend health.
-    
-    Public users only see status + latency.
-    Admin users see full details (backend, store_class, error).
+
+    Anonymous callers get a bare liveness signal only. Backend name, store class
+    and error text are exposed to admins only, so the endpoint cannot be used to
+    fingerprint the deployment.
     """
     from xiaozhi.dependencies import get_current_user
     user = get_current_user(request)
@@ -530,9 +536,10 @@ def health_check_db(request: Request):
 @app.get("/health/storage", tags=["Health"])
 async def health_check_storage(request: Request):
     """Check S3 Object Storage connectivity, bucket status, and latency.
-    
-    Public users only see status + latency.
-    Admin users see full details (endpoint, region, bucket names).
+
+    Anonymous callers receive a generic connectivity signal. Whether S3 is
+    configured at all, the endpoint, region and bucket names are admin-only, so
+    the endpoint cannot be used to fingerprint the storage backend.
     """
     from xiaozhi.dependencies import get_current_user
     from xiaozhi.marketplace.storage import storage_service
@@ -540,41 +547,45 @@ async def health_check_storage(request: Request):
 
     user = get_current_user(request)
     is_admin = user and user.get("role") == "admin"
-    
+
     start = time.perf_counter()
     if not storage_service.has_s3:
-        result = {"status": "warning", "has_s3": False}
         if is_admin:
-            result["mode"] = "local_fallback"
-            result["message"] = "S3 credentials not configured in environment; running on local fallback storage."
-        return result
-    
+            return {
+                "status": "warning",
+                "has_s3": False,
+                "mode": "local_fallback",
+                "message": "S3 credentials not configured in environment; running on local fallback storage.",
+            }
+        return {"status": "healthy"}
+
     try:
         s3 = storage_service._get_s3()
         if not s3:
             raise RuntimeError("Failed to initialize boto3 S3 client.")
-        
+
         # Test listing buckets
         resp = s3.list_buckets()
         detected_buckets = [b["Name"] for b in resp.get("Buckets", [])]
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
-        
+
         public_exists = S3_BUCKET_PUBLIC in detected_buckets
         private_exists = S3_BUCKET_PRIVATE in detected_buckets
-        
-        result = {
+
+        if not is_admin:
+            return {"status": "healthy" if (public_exists and private_exists) else "degraded"}
+
+        return {
             "status": "healthy" if (public_exists and private_exists) else "degraded",
             "has_s3": True,
             "latency_ms": latency_ms,
+            "mode": "s3_object_storage",
+            "endpoint": S3_ENDPOINT,
+            "region": S3_REGION,
+            "bucket_public": {"name": S3_BUCKET_PUBLIC, "exists": public_exists},
+            "bucket_private": {"name": S3_BUCKET_PRIVATE, "exists": private_exists},
+            "all_detected_buckets": detected_buckets,
         }
-        if is_admin:
-            result["mode"] = "s3_object_storage"
-            result["endpoint"] = S3_ENDPOINT
-            result["region"] = S3_REGION
-            result["bucket_public"] = {"name": S3_BUCKET_PUBLIC, "exists": public_exists}
-            result["bucket_private"] = {"name": S3_BUCKET_PRIVATE, "exists": private_exists}
-            result["all_detected_buckets"] = detected_buckets
-        return result
     except Exception as exc:
         logger.error("Storage health check failed: %s", exc)
         result = {"status": "unhealthy", "has_s3": True}

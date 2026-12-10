@@ -16,11 +16,47 @@ JWT_ALGORITHM = "HS256"
 JWT_ACCESS_TOKEN_EXPIRE = 3600  # 1 hour
 JWT_REFRESH_TOKEN_EXPIRE = 604800  # 7 days
 
+# Usernames reserved for the platform itself. They must never be obtainable through
+# public registration, and an existing account with one of these names is never
+# promoted to admin automatically (that would let anyone who registers the name
+# first inherit the administrator role).
+RESERVED_USERNAMES = frozenset({
+    "admin",
+    "administrator",
+    "root",
+    "system",
+    "sysadmin",
+    "superadmin",
+    "super_admin",
+    "support",
+    "operator",
+    "owner",
+    "xiaozhi",
+    "edusmart",
+})
+
+
+def is_reserved_username(username: str) -> bool:
+    return (username or "").strip().lower() in RESERVED_USERNAMES
+
 
 def normalize_username(username: str) -> str:
     username = (username or "").strip().lower()
     if not re.fullmatch(r"[a-z0-9_]{3,32}", username):
         raise ValueError("Username hanya boleh huruf kecil, angka, dan underscore (3-32 karakter).")
+    return username
+
+
+def normalize_registration_username(username: str) -> str:
+    """Normalize a username for public self-registration.
+
+    Unlike normalize_username(), this rejects platform-reserved names so an
+    anonymous visitor can never claim an identity such as "admin" and later be
+    granted the administrator role by provisioning logic.
+    """
+    username = normalize_username(username)
+    if is_reserved_username(username):
+        raise ValueError("Username ini dicadangkan untuk sistem. Silakan pilih nama lain.")
     return username
 
 

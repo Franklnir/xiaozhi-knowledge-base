@@ -5,13 +5,19 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from xiaozhi.config import DEFAULT_UI_THEME, UI_THEMES
-from xiaozhi.core.security import hash_password, normalize_username, normalize_username_prefix, verify_password
+from xiaozhi.core.security import (
+    hash_password,
+    normalize_registration_username,
+    normalize_username,
+    normalize_username_prefix,
+    verify_password,
+)
 from xiaozhi.core.utils import utc_now
 
 
 class SQLiteAccountMixin:
     def create_user(self, username: str, password: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         password_hash = hash_password(password)
         conn = self._get_conn()
         try:
@@ -105,7 +111,7 @@ class SQLiteAccountMixin:
         conn.commit()
 
     def create_google_user(self, username: str, google_id: str, google_email: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         random_pwd = secrets.token_urlsafe(32)
         password_hash = hash_password(random_pwd)
         conn = self._get_conn()
@@ -152,9 +158,17 @@ class SQLiteAccountMixin:
         conn = self._get_conn()
         existing = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         if existing:
-            if existing["role"] != "admin" or not verify_password(password, existing["password_hash"]):
+            # Never elevate an existing account. If the configured admin username is
+            # already owned by a non-admin, reusing it here would hand that person
+            # full admin rights.
+            if existing["role"] != "admin":
+                raise ValueError(
+                    f"Akun '{username}' sudah terdaftar sebagai user biasa. "
+                    "Gunakan ADMIN_USERNAME lain untuk provisioning admin."
+                )
+            if password and not verify_password(password, existing["password_hash"] or ""):
                 conn.execute(
-                    "UPDATE users SET role='admin', password_hash=?, session_version=session_version+1, updated_at=? WHERE id=?",
+                    "UPDATE users SET password_hash = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?",
                     (hash_password(password), utc_now(), existing["id"])
                 )
                 conn.commit()

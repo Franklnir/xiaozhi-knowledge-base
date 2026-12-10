@@ -58,15 +58,30 @@ async def midtrans_webhook(request: Request):
 
     if event.status == "PAID":
         repo = get_marketplace_repo()
-        success = repo.finalize_order_payment(
-            order_number=event.order_number,
-            provider="midtrans",
-            provider_event_id=event.event_id,
-            provider_reference=event.order_number,
-            payload=event.raw_payload,
-        )
-        if not success:
-            logger.warning("Failed to finalize Midtrans order %s", event.order_number)
+        order = repo.get_order_by_number(event.order_number)
+        if not order:
+            logger.warning("Midtrans webhook for unknown order %s", event.order_number)
+        elif int(order.get("buyer_total_amount") or 0) != int(event.amount):
+            # A correctly signed event whose nominal differs from the order is a
+            # tampering signal (or a stale duplicate) and must never unlock the order.
+            logger.warning(
+                "Midtrans amount mismatch for order %s: expected=%s received=%s",
+                event.order_number, order.get("buyer_total_amount"), event.amount,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Nominal pembayaran tidak sesuai dengan pesanan.",
+            )
+        else:
+            success = repo.finalize_order_payment(
+                order_number=event.order_number,
+                provider="midtrans",
+                provider_event_id=event.event_id,
+                provider_reference=event.order_number,
+                payload=event.raw_payload,
+            )
+            if not success:
+                logger.warning("Failed to finalize Midtrans order %s", event.order_number)
 
     return JSONResponse(status_code=200, content={"received": True, "provider": "midtrans"})
 

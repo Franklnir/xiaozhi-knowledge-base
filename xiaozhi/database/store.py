@@ -276,9 +276,13 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
             existing = next((user for user in data["users"] if user.get("username") == username), None)
             changed = False
             if existing:
+                # Never elevate an existing account: doing so would grant admin to
+                # whoever registered that username before provisioning ran.
                 if existing.get("role") != "admin":
-                    existing["role"] = "admin"
-                    changed = True
+                    raise ValueError(
+                        f"Akun '{username}' sudah terdaftar sebagai user biasa. "
+                        "Gunakan ADMIN_USERNAME lain untuk provisioning admin."
+                    )
                 if password and not verify_password(password, existing.get("password_hash", "")):
                     existing["password_hash"] = hash_password(password)
                     existing["session_version"] = max(1, int(existing.get("session_version", 1) or 1)) + 1

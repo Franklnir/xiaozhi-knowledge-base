@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from typing import Optional, List, Union
 from fastapi import APIRouter, Request, Form, UploadFile, File, HTTPException, status, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -329,11 +330,10 @@ async def request_withdrawal_action(
     destination_bank: str = Form(...),
     destination_account_name: str = Form(...),
     destination_account_number: str = Form(...),
-    csrf_token: Optional[str] = Form(None),
+    csrf_token: str = Form(...),
 ):
     user = require_user(request)
-    if csrf_token:
-        validate_csrf(request, csrf_token, user)
+    validate_csrf(request, csrf_token, user)
     service = get_wallet_service()
     try:
         inquiry = verify_account(destination_bank, destination_account_number, user)

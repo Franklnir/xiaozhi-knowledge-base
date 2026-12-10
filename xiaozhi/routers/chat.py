@@ -595,12 +595,11 @@ async def clear_chat_history(
 async def clear_chat_history_slot_api(
     request: Request,
     slot_number: int = Form(1),
-    csrf_token: Optional[str] = Form(None),
+    csrf_token: str = Form(...),
 ):
     user = require_user(request)
     store = get_store()
-    if csrf_token:
-        validate_csrf(request, csrf_token, user)
+    validate_csrf(request, csrf_token, user)
 
     if not (1 <= slot_number <= 3):
         return JSONResponse(
@@ -630,10 +629,7 @@ async def delete_single_chat_history(request: Request, chat_id: int, csrf_token:
     store = get_store()
     if not csrf_token:
         csrf_token = request.headers.get("X-CSRF-Token", "")
-    try:
-        validate_csrf(request, csrf_token, user)
-    except Exception:
-        pass
+    validate_csrf(request, csrf_token, user)
     success = store.delete_chat_history_item(user["id"], chat_id)
     accept = request.headers.get("accept", "")
     if "application/json" in accept or request.headers.get("X-Requested-With") == "XMLHttpRequest":

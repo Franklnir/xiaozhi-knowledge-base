@@ -545,6 +545,7 @@
             <button type="button" onclick="closeModal('approveWdModal')" style="background:transparent; border:none; font-size:20px; cursor:pointer; color:var(--app-muted);">&times;</button>
         </div>
         <form id="approveWdForm" method="POST" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div style="font-size:13px; margin-bottom:16px; color:var(--app-text); line-height:1.6;">
                 Pastikan Anda telah berhasil mentransfer sejumlah:
                 <div style="font-size:20px; font-weight:900; color:var(--app-accent); margin:8px 0;" id="approveWdAmount"></div>
@@ -579,6 +580,7 @@
             <button type="button" onclick="closeModal('rejectWdModal')" style="background:transparent; border:none; font-size:20px; cursor:pointer; color:var(--app-muted);">&times;</button>
         </div>
         <form id="rejectWdForm" method="POST" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div style="font-size:12.5px; margin-bottom:14px; color:var(--app-text); line-height:1.5;">
                 <div style="background:#fee2e2; color:#991b1b; padding:10px 12px; border-radius:6px; margin-bottom:12px;">
                     ⚠️ <strong>Integritas Finansial:</strong> Dana sebesar <strong id="rejectWdAmount"></strong> akan otomatis <strong>dikembalikan ke saldo dompet penjual</strong> (@<span id="rejectWdSeller"></span>) dengan pencatatan buku kas <code>WITHDRAWAL_REVERSAL</code>.

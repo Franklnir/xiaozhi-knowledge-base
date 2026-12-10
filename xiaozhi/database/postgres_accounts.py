@@ -6,14 +6,20 @@ from typing import Any, Dict, List, Optional
 import psycopg
 
 from xiaozhi.config import DEFAULT_UI_THEME, UI_THEMES
-from xiaozhi.core.security import hash_password, normalize_username, normalize_username_prefix
+from xiaozhi.core.security import (
+    hash_password,
+    normalize_registration_username,
+    normalize_username,
+    normalize_username_prefix,
+    verify_password,
+)
 from xiaozhi.core.utils import utc_now
 from xiaozhi.database.postgres_relay import _format_ts
 
 
 class PostgresAccountMixin:
     def create_user(self, username: str, password: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         password_hash = hash_password(password)
         with self._get_conn() as conn:
             with conn.cursor() as cur:
@@ -118,7 +124,7 @@ class PostgresAccountMixin:
             conn.commit()
 
     def create_google_user(self, username: str, google_id: str, google_email: str) -> Dict[str, Any]:
-        username = normalize_username(username)
+        username = normalize_registration_username(username)
         random_pwd = secrets.token_urlsafe(32)
         password_hash = hash_password(random_pwd)
         with self._get_conn() as conn:
@@ -162,12 +168,24 @@ class PostgresAccountMixin:
         username = normalize_username(username)
         admin = self.get_user_by_username(username)
         if admin:
+            # Never elevate an existing account. If the configured admin username is
+            # already owned by a non-admin (e.g. someone self-registered it before the
+            # deployment), reusing it here would hand that person full admin rights.
             if admin.get("role") != "admin":
+                raise ValueError(
+                    f"Akun '{username}' sudah terdaftar sebagai user biasa. "
+                    "Gunakan ADMIN_USERNAME lain untuk provisioning admin."
+                )
+            if password and not verify_password(password, admin.get("password_hash") or ""):
+                password_hash = hash_password(password)
                 with self._get_conn() as conn:
                     with conn.cursor() as cur:
-                        cur.execute("UPDATE users SET role = 'admin', updated_at = %s WHERE id = %s", (utc_now(), admin["id"]))
+                        cur.execute(
+                            "UPDATE users SET password_hash = %s, session_version = session_version + 1, "
+                            "updated_at = %s WHERE id = %s",
+                            (password_hash, utc_now(), admin["id"]),
+                        )
                     conn.commit()
-                admin["role"] = "admin"
             return admin
         password_hash = hash_password(password)
         with self._get_conn() as conn:

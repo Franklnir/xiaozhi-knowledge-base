@@ -155,6 +155,8 @@ class ProductService:
         )
         for p in products:
             p["image_url"] = storage_service.get_image_url(p.get("primary_image_key", ""))
+            # The public catalog must not expose the seller's numeric account id.
+            p.pop("seller_id", None)
         return products
 
     def get_product_detail(self, product_id_or_slug: str, current_user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
