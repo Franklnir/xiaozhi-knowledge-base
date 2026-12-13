@@ -1,26 +1,151 @@
 import logging
 
-from xiaozhi.mcp.context import mcp_active_owner_ctx
+from xiaozhi.core.utils import normalize_mac_address
+from xiaozhi.mcp.context import (
+    mcp_active_mac_ctx,
+    mcp_active_owner_ctx,
+    mcp_active_slot_ctx,
+)
 
 logger = logging.getLogger("xiaozhi.mcp.tools")
 
+_CONNECT_MCP_HINT = (
+    "Buka xiaozhiscig.biz.id, masuk ke menu MCP, lalu salin endpoint MCP dari "
+    "xiaozhi.me ke slot yang tersedia. Setelah MCP terhubung, ulangi perintahnya."
+)
 
 
 def register_utility_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def get_mcp_connection_status(slot: int = 0) -> dict:
-        """Cek koneksi MCP milik akun aktif. Slot 0 menampilkan semua slot, atau pilih 1–3.
+        """Cek koneksi MCP milik akun aktif. Slot 0 menampilkan semua slot, atau pilih 1-3.
 
         Gunakan untuk menjawab pertanyaan status koneksi, kapan slot terakhir terhubung,
         atau alasan koneksi gagal. Panggilan memerlukan sesi MCP yang masih aktif.
         """
         owner_id = mcp_active_owner_ctx.get()
         if not owner_id:
-            return {"success": False, "message": "Belum ada koneksi Xiaozhi aktif."}
+            return {
+                "success": False,
+                "connected": False,
+                "message": "Belum ada koneksi Xiaozhi aktif.",
+                "instructions": _CONNECT_MCP_HINT,
+            }
         if slot not in (0, 1, 2, 3):
-            return {"success": False, "message": "Pilih slot 1–3, atau 0 untuk semua slot."}
+            return {"success": False, "message": "Pilih slot 1-3, atau 0 untuk semua slot."}
         from xiaozhi.services.mcp_service import get_mcp_slot_diagnostics
-        return get_mcp_slot_diagnostics(owner_id, store, slot)
+        result = get_mcp_slot_diagnostics(owner_id, store, slot)
+        slots = result.get("slots", []) if isinstance(result, dict) else []
+        active_slot = int(slot or mcp_active_slot_ctx.get() or 1)
+        token_info = store.get_xiaozhi_token_info(owner_id, slot=active_slot) or {}
+        board_mac = (
+            mcp_active_mac_ctx.get()
+            or token_info.get("board_mac", "")
+            or ""
+        )
+        connected = any(s.get("status") == "connected" for s in slots)
+        result["connected"] = connected
+        result["board_mac"] = board_mac
+        result["active_slot"] = active_slot
+        if not connected:
+            result["message"] = "MCP belum terhubung ke server XiaoZhi."
+            result["instructions"] = _CONNECT_MCP_HINT
+        elif not board_mac:
+            result["message"] = "MCP terhubung, tetapi MAC board belum terkunci."
+            result["instructions"] = (
+                "Panggil tool bind_device_mac. Jika MAC belum diketahui, panggil "
+                "tool perangkat self.system.get_mac_address terlebih dahulu."
+            )
+        else:
+            result["message"] = f"MCP terhubung dan MAC {board_mac} sudah terkunci."
+            result["instructions"] = "Tidak ada tindakan tambahan."
+        return result
+
+    @mcp_server.tool()
+    def bind_device_mac(mac: str = "") -> dict:
+        """Kunci MAC address board ESP32 ke akun dan slot MCP yang sedang aktif.
+
+        Gunakan saat pengguna meminta agar board dikenali server, misalnya:
+        "kunci MAC saya", "daftarkan perangkat ini", atau saat playlist Cloud
+        menampilkan pesan bahwa perangkat belum terhubung ke akun.
+
+        Jika MAC belum diketahui, panggil tool perangkat
+        self.system.get_mac_address terlebih dahulu, lalu kirim hasilnya ke tool ini.
+
+        Args:
+            mac: MAC board format AA:BB:CC:DD:EE:FF. Boleh kosong jika konteks MCP
+                 sudah membawa MAC board.
+        """
+        owner_id = mcp_active_owner_ctx.get()
+        if not owner_id:
+            return {
+                "success": False,
+                "connected": False,
+                "message": "MCP belum terhubung ke server XiaoZhi.",
+                "instructions": _CONNECT_MCP_HINT,
+            }
+
+        slot = int(mcp_active_slot_ctx.get() or 1)
+        target_mac = normalize_mac_address(mac or mcp_active_mac_ctx.get() or "")
+        if not target_mac:
+            response = {
+                "success": False,
+                "connected": True,
+                "active_slot": slot,
+                "message": "MAC board belum diketahui.",
+                "instructions": (
+                    "Panggil tool perangkat self.system.get_mac_address, lalu panggil "
+                    "bind_device_mac dengan MAC tersebut."
+                ),
+            }
+            record_mcp_tool_history(owner_id, "bind_device_mac", "", {"mac": ""}, response)
+            return response
+
+        token_info = store.get_xiaozhi_token_info(owner_id, slot=slot)
+        if not token_info:
+            response = {
+                "success": False,
+                "connected": True,
+                "active_slot": slot,
+                "message": f"Slot MCP {slot} belum tersimpan.",
+                "instructions": _CONNECT_MCP_HINT,
+            }
+            record_mcp_tool_history(owner_id, "bind_device_mac", target_mac, {"mac": target_mac}, response)
+            return response
+
+        result = store.bind_board_to_slot(
+            owner_id,
+            slot=slot,
+            device_mac=target_mac,
+            request_id="voice_bind_mac",
+        )
+        if result.get("success"):
+            mcp_active_mac_ctx.set(target_mac)
+            response = {
+                "success": True,
+                "connected": True,
+                "active_slot": slot,
+                "board_mac": target_mac,
+                "is_locked": True,
+                "message": f"MAC {target_mac} berhasil dikunci ke slot MCP {slot}.",
+                "instructions": "Buka kembali Cloud Music di perangkat; playlist akan memuat.",
+            }
+        else:
+            response = {
+                "success": False,
+                "connected": True,
+                "active_slot": slot,
+                "board_mac": target_mac,
+                "message": result.get("detail") or "Gagal mengunci MAC board.",
+                "current_mac": result.get("current_mac", ""),
+                "is_locked": result.get("is_locked", False),
+                "instructions": (
+                    "Jika slot sudah terkunci ke board lain, lepaskan board lama dari "
+                    "halaman MCP terlebih dahulu, lalu ulangi."
+                ),
+            }
+        record_mcp_tool_history(owner_id, "bind_device_mac", target_mac, {"mac": target_mac}, response)
+        return response
 
     @mcp_server.tool()
     def set_reminder(text: str) -> dict:
