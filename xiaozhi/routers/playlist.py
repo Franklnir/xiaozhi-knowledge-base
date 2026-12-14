@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from xiaozhi.core.utils import (
     detect_media_url_source,
     extract_youtube_video_id,
+    normalize_audio_quality,
     parse_duration_to_seconds,
 )
 from xiaozhi.dependencies import get_current_user, get_store, render, require_user
@@ -34,6 +35,20 @@ from xiaozhi.services.radio_service import (
 logger = logging.getLogger("xiaozhi.playlist")
 router = APIRouter()
 NOICE_UNREGISTERED = "Tautan Noice terdeteksi. Stasiun belum terdaftar. Hubungi admin untuk menambahkan sumber stream."
+
+
+def _annotate_track_cache_status(track: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach normalized audio_quality and quality-aware disk cache status to track."""
+    vid = track.get("video_id", "")
+    is_radio = is_radio_id(vid)
+    quality = normalize_audio_quality(track.get("audio_quality"))
+    track["audio_quality"] = quality
+    c_info = get_track_cache_status(vid, preferred_quality=None if is_radio else quality)
+    track["cache_status"] = c_info.get("status", "uncached")
+    track["is_cached"] = c_info.get("is_cached", False)
+    track["cache_size"] = c_info.get("size_bytes", 0)
+    track["cache_percent"] = c_info.get("percent", 100 if c_info.get("is_cached") else 0)
+    return track
 
 
 def _fetch_youtube_title_oembed(video_url: str) -> Optional[str]:
@@ -84,11 +99,7 @@ async def playlist_page(request: Request):
 
     # Annotate tracks with audio cache status
     for t in tracks:
-        c_info = get_track_cache_status(t.get("video_id", ""))
-        t["cache_status"] = c_info.get("status", "uncached")
-        t["is_cached"] = c_info.get("is_cached", False)
-        t["cache_size"] = c_info.get("size_bytes", 0)
-        t["cache_percent"] = c_info.get("percent", 100 if c_info.get("is_cached") else 0)
+        _annotate_track_cache_status(t)
 
     plus_cfg = store.get_user_access_plus(user["id"]) if hasattr(store, "get_user_access_plus") else {}
     quota_enabled = plus_cfg.get("playlist_quota_enabled", False)
@@ -143,11 +154,7 @@ async def api_get_playlist(
 
     tracks = store.get_user_playlist(owner_id)
     for t in tracks:
-        c_info = get_track_cache_status(t.get("video_id", ""))
-        t["cache_status"] = c_info.get("status", "uncached")
-        t["is_cached"] = c_info.get("is_cached", False)
-        t["cache_size"] = c_info.get("size_bytes", 0)
-        t["cache_percent"] = c_info.get("percent", 100 if c_info.get("is_cached") else 0)
+        _annotate_track_cache_status(t)
 
     top_tracks = store.get_top_played_playlist(owner_id, limit=5) if hasattr(store, "get_top_played_playlist") else []
     plus_cfg = store.get_user_access_plus(owner_id) if hasattr(store, "get_user_access_plus") else {}
@@ -201,6 +208,10 @@ async def api_add_playlist_track(request: Request):
     raw_url = str(body.get("youtube_url") or "").strip()
     title = str(body.get("title") or "").strip()
     artist = str(body.get("artist") or "").strip()
+    try:
+        audio_quality = normalize_audio_quality(body.get("audio_quality"), strict=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if not raw_url:
         raise HTTPException(status_code=400, detail="Link YouTube, TikTok, atau stasiun radio wajib diisi.")
@@ -292,22 +303,21 @@ async def api_add_playlist_track(request: Request):
             video_id=video_id,
             artist=artist,
             duration=track_duration,
+            audio_quality=audio_quality,
         )
 
         # Trigger asynchronous background pre-caching
         try:
-            asyncio.create_task(enqueue_precache(video_id, full_url, duration_sec=cand_sec))
+            asyncio.create_task(enqueue_precache(video_id, full_url, bitrate=audio_quality, duration_sec=cand_sec))
         except Exception as q_exc:
             logger.warning("Failed triggering background precache: %s", q_exc)
 
-        c_info = get_track_cache_status(video_id)
-        track["cache_status"] = c_info.get("status", "downloading")
-        track["is_cached"] = c_info.get("is_cached", False)
-        track["cache_percent"] = c_info.get("percent", 0)
+        _annotate_track_cache_status(track)
+        quality_label = "Tinggi (48k)" if audio_quality == "48k" else "Sedang (24k)"
 
         return {
             "success": True,
-            "message": f"Lagu '{title}' ({platform.capitalize()}) berhasil ditambahkan ke Playlist (Nomor #{track.get('track_number')}). Audio otomatis di-cache ke disk server.",
+            "message": f"Lagu '{title}' ({platform.capitalize()}) berhasil ditambahkan ke Playlist (Nomor #{track.get('track_number')}). Audio di-cache dengan kualitas {quality_label}.",
             "track": track,
             "platform": platform,
         }
@@ -332,8 +342,18 @@ async def api_update_playlist_track(track_id: int, request: Request):
     raw_url = body.get("youtube_url")
     title = body.get("title")
     artist = body.get("artist")
+    requested_quality: Optional[str] = None
+    if "audio_quality" in body and body.get("audio_quality") is not None:
+        try:
+            requested_quality = normalize_audio_quality(body.get("audio_quality"), strict=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    prev_quality = normalize_audio_quality(existing.get("audio_quality"))
+    target_quality = requested_quality or prev_quality
+    quality_changed = requested_quality is not None and requested_quality != prev_quality
     video_id = None
     duration_str = None
+    cand_sec = None
 
     if raw_url is not None:
         raw_url = str(raw_url).strip()
@@ -403,7 +423,7 @@ async def api_update_playlist_track(track_id: int, request: Request):
             artist = dur_info["artist"]
 
         try:
-            asyncio.create_task(enqueue_precache(video_id, raw_url, duration_sec=cand_sec))
+            asyncio.create_task(enqueue_precache(video_id, raw_url, bitrate=target_quality, duration_sec=cand_sec))
         except Exception:
             pass
 
@@ -415,16 +435,31 @@ async def api_update_playlist_track(track_id: int, request: Request):
         video_id=video_id,
         artist=str(artist).strip() if artist is not None else None,
         duration=duration_str,
+        audio_quality=requested_quality,
     )
-    if updated and updated.get("video_id"):
-        c_info = get_track_cache_status(updated["video_id"])
-        updated["cache_status"] = c_info.get("status", "uncached")
-        updated["is_cached"] = c_info.get("is_cached", False)
-        updated["cache_percent"] = c_info.get("percent", 100 if c_info.get("is_cached") else 0)
+    if updated and updated.get("video_id") and not is_radio_id(updated["video_id"]):
+        if quality_changed and raw_url is None:
+            upd_dur = parse_duration_to_seconds(updated.get("duration"))
+            try:
+                asyncio.create_task(
+                    enqueue_precache(
+                        updated["video_id"],
+                        updated.get("youtube_url", ""),
+                        bitrate=target_quality,
+                        duration_sec=upd_dur,
+                    )
+                )
+            except Exception:
+                pass
+        _annotate_track_cache_status(updated)
 
     return {
         "success": True,
-        "message": "Data lagu playlist berhasil diperbarui.",
+        "message": (
+            f"Data lagu diperbarui dan mengunduh cache kualitas {'Tinggi (48k)' if target_quality == '48k' else 'Sedang (24k)'}."
+            if quality_changed and updated and not is_radio_id(updated.get("video_id"))
+            else "Data lagu playlist berhasil diperbarui."
+        ),
         "track": updated,
     }
 
@@ -488,7 +523,8 @@ async def api_play_playlist_track(track_id: int, request: Request):
     title = track.get("title", "")
     user_mac = store.get_user_mac_address(owner_id) if hasattr(store, "get_user_mac_address") else ""
     mac_param = f"&mac={user_mac}" if user_mac else ""
-    stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}"
+    track_quality = normalize_audio_quality(track.get("audio_quality"))
+    stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}&br={track_quality}"
     base = os.getenv("SERVER_BASE_URL", "").rstrip("/") or str(request.base_url).rstrip("/")
     device_base = base.replace("https://", "http://") if user_mac else base
     full_stream = f"{device_base}{stream_url}" if stream_url.startswith("/") else stream_url
@@ -524,9 +560,11 @@ async def api_playlist_cache_status(request: Request):
     for t in tracks:
         vid = t.get("video_id", "")
         if vid and not is_radio_id(vid):
+            quality = normalize_audio_quality(t.get("audio_quality"))
             statuses[str(t["id"])] = {
                 "video_id": vid,
-                **get_track_cache_status(vid),
+                "audio_quality": quality,
+                **get_track_cache_status(vid, preferred_quality=quality),
             }
     return {
         "success": True,
@@ -550,23 +588,24 @@ async def api_cache_single_track(track_id: int, request: Request):
     if not vid or not url:
         raise HTTPException(status_code=400, detail="Data lagu tidak valid.")
 
-    status_before = get_track_cache_status(vid)
+    quality = normalize_audio_quality(track.get("audio_quality"))
+    status_before = get_track_cache_status(vid, preferred_quality=quality)
     if status_before["is_cached"]:
         return {
             "success": True,
             "queued": False,
             "status": status_before,
-            "message": f"Lagu '{track.get('title')}' sudah 100% tersimpan di disk cache server.",
+            "message": f"Lagu '{track.get('title')}' ({quality}) sudah 100% tersimpan di disk cache server.",
         }
 
     dur_sec = parse_duration_to_seconds(track.get("duration"))
-    queued = await enqueue_precache(vid, url, duration_sec=dur_sec)
-    status_after = get_track_cache_status(vid)
+    queued = await enqueue_precache(vid, url, bitrate=quality, duration_sec=dur_sec)
+    status_after = get_track_cache_status(vid, preferred_quality=quality)
     return {
         "success": True,
         "queued": queued,
         "status": status_after,
-        "message": f"Pengunduhan cache untuk '{track.get('title')}' telah ditambahkan ke antrean latar belakang server.",
+        "message": f"Pengunduhan cache ({quality}) untuk '{track.get('title')}' telah ditambahkan ke antrean latar belakang server.",
     }
 
 
@@ -581,10 +620,11 @@ async def api_cache_all_tracks(request: Request):
         vid = t.get("video_id", "")
         url = t.get("youtube_url", "")
         if vid and url and not is_radio_id(vid):
-            st = get_track_cache_status(vid)
+            quality = normalize_audio_quality(t.get("audio_quality"))
+            st = get_track_cache_status(vid, preferred_quality=quality)
             if not st["is_cached"]:
                 dur_sec = parse_duration_to_seconds(t.get("duration"))
-                if await enqueue_precache(vid, url, duration_sec=dur_sec):
+                if await enqueue_precache(vid, url, bitrate=quality, duration_sec=dur_sec):
                     queued_count += 1
     return {
         "success": True,

@@ -202,6 +202,49 @@
         transform: translateY(-1px);
     }
 
+    /* Audio quality selector cards */
+    .quality-selector-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .quality-option-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface-muted);
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .quality-option-card:has(input:checked) {
+        border-color: #ef4444;
+        background: rgba(239, 68, 68, 0.08);
+    }
+    :root[data-theme="neo"] .quality-option-card {
+        border: 2px solid #111;
+        background: #fff;
+    }
+    :root[data-theme="neo"] .quality-option-card:has(input:checked) {
+        background: #fef2f2;
+        border-color: #ef4444;
+        box-shadow: 2.5px 2.5px 0 #111;
+    }
+    .quality-option-title {
+        font-size: 13px;
+        font-weight: 800;
+        color: var(--app-text);
+        line-height: 1.25;
+    }
+    .quality-option-desc {
+        font-size: 11px;
+        color: var(--app-muted);
+        margin-top: 2px;
+        line-height: 1.35;
+    }
+
     /* Modal dialog styling */
     .app-modal-overlay {
         display: none;
@@ -514,6 +557,11 @@
                                     <span style="font-family:monospace; font-size:11px; background:var(--app-surface-muted); padding:1px 5px; border-radius:4px; border:1px solid var(--app-border);">
                                         ID: {{ track.video_id }}
                                     </span>
+                                    <span>•</span>
+                                    {% set tq = track.audio_quality or '24k' %}
+                                    <span id="track-quality-badge-{{ track.id }}" data-quality="{{ tq }}" style="font-size:10.5px; font-weight:800; padding:1px 7px; border-radius:999px; border:1px solid {{ 'rgba(16, 185, 129, 0.4)' if tq == '48k' else 'var(--app-border)' }}; background:{{ 'rgba(16, 185, 129, 0.12)' if tq == '48k' else 'var(--app-surface-muted)' }}; color:{{ '#059669' if tq == '48k' else 'var(--app-muted)' }};">
+                                        {{ '🎧 Tinggi 48k' if tq == '48k' else '🎵 Sedang 24k' }}
+                                    </span>
                                     {% endif %}
                                 </div>
                             </td>
@@ -536,24 +584,24 @@
                                 {% set status = radio_statuses[track.id] %}
                                 <span id="radio-stream-status-{{ track.id }}" class="radio-stream-status" role="status" data-stream-state="{{ status.state }}">{{ status.label }}</span>
                                 {% elif track.cache_status == 'ready' or track.is_cached %}
-                                <span class="track-cache-badge" style="background:rgba(16, 185, 129, 0.15); color:#059669; border:1px solid rgba(16, 185, 129, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Audio ter-cache 100% di server VPS. Siap diputar seketika tanpa jeda!">
+                                <span class="track-cache-badge" style="background:rgba(16, 185, 129, 0.15); color:#059669; border:1px solid rgba(16, 185, 129, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Audio ter-cache 100% di server VPS ({{ track.audio_quality or '24k' }}). Siap diputar seketika tanpa jeda!">
                                     <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#10b981; box-shadow:0 0 6px #10b981;"></span>
-                                    Siap Diputar (100%)
+                                    Siap Diputar ({{ '48k' if (track.audio_quality or '24k') == '48k' else '24k' }})
                                 </span>
                                 {% elif track.cache_status == 'downloading' %}
-                                <span class="track-cache-badge" style="background:rgba(245, 158, 11, 0.15); color:#d97706; border:1px solid rgba(245, 158, 11, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Sedang mengunduh audio ke disk cache server di latar belakang...">
+                                <span class="track-cache-badge" style="background:rgba(245, 158, 11, 0.15); color:#d97706; border:1px solid rgba(245, 158, 11, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Sedang mengunduh audio ke disk cache server ({{ track.audio_quality or '24k' }}) di latar belakang...">
                                     <span style="display:inline-block; width:8px; height:8px; border:2px solid #d97706; border-top-color:transparent; border-radius:50%; animation:appSpin 1s linear infinite;"></span>
                                     Mengunduh ({{ track.cache_percent or 0 }}%)...
                                 </span>
                                 {% else %}
-                                <button type="button" onclick="cacheSingleTrack({{ track.id }}, '{{ track.title|escape }}')" class="app-button" style="padding:3px 8px; font-size:11px; font-weight:700; color:var(--app-muted); border-radius:999px;" title="Klik untuk unduh audio ke server sekarang">
-                                    ⚡ Unduh Cache
+                                <button type="button" onclick="cacheSingleTrack({{ track.id }}, {{ track.title|tojson|forceescape }})" class="app-button" style="padding:3px 8px; font-size:11px; font-weight:700; color:var(--app-muted); border-radius:999px;" title="Klik untuk unduh cache audio kualitas {{ track.audio_quality or '24k' }} ke server sekarang">
+                                    ⚡ Unduh Cache ({{ '48k' if (track.audio_quality or '24k') == '48k' else '24k' }})
                                 </button>
                                 {% endif %}
                             </td>
                             <td style="text-align:right;">
                                 <div style="display:inline-flex; align-items:center; gap:6px;">
-                                    <button type="button" onclick="openEditTrackModal({{ track.id }}, {{ track.title|tojson|forceescape }}, {{ track.youtube_url|tojson|forceescape }}, {{ track.artist|tojson|forceescape }})" class="app-button" style="padding:5px 10px; font-size:12px; font-weight:700;" title="Edit Judul & Link">
+                                    <button type="button" onclick="openEditTrackModal({{ track.id }}, {{ track.title|tojson|forceescape }}, {{ track.youtube_url|tojson|forceescape }}, {{ track.artist|tojson|forceescape }}, {{ (track.audio_quality or '24k')|tojson|forceescape }}, {{ 'true' if radio_track else 'false' }})" class="app-button" style="padding:5px 10px; font-size:12px; font-weight:700;" title="Edit Judul, Link & Kualitas Audio">
                                         ✏️ Edit
                                     </button>
                                     <button type="button" onclick="deleteTrack({{ track.id }}, {{ track.title|tojson|forceescape }})" class="app-button app-button-danger" style="padding:5px 10px; font-size:12px; font-weight:700;" title="Hapus dari Playlist">
@@ -663,6 +711,29 @@
                             maxlength="120"
                         >
                     </div>
+
+                    <!-- Audio Cache Quality -->
+                    <div id="addAudioQualityGroup">
+                        <label class="app-label">
+                            Resolusi Kualitas Suara Cache
+                        </label>
+                        <div class="quality-selector-grid">
+                            <label class="quality-option-card">
+                                <input type="radio" name="addAudioQuality" value="24k" checked style="margin-top:3px;">
+                                <div>
+                                    <div class="quality-option-title">🎵 Sedang (24k)</div>
+                                    <div class="quality-option-desc">24kHz @ 24 kbps — seimbang, ringan &amp; hemat kuota.</div>
+                                </div>
+                            </label>
+                            <label class="quality-option-card">
+                                <input type="radio" name="addAudioQuality" value="48k" style="margin-top:3px;">
+                                <div>
+                                    <div class="quality-option-title">🎧 Tinggi (48k)</div>
+                                    <div class="quality-option-desc">24kHz @ 48 kbps — suara paling jernih &amp; detail (S3).</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:14px; border-top:1px solid var(--app-border);">
@@ -737,6 +808,30 @@
                             class="app-input" 
                             maxlength="120"
                         >
+                    </div>
+
+                    <!-- Audio Cache Quality -->
+                    <div id="editAudioQualityGroup">
+                        <label class="app-label">
+                            Resolusi Kualitas Suara Cache
+                        </label>
+                        <div class="quality-selector-grid">
+                            <label class="quality-option-card">
+                                <input type="radio" name="editAudioQuality" value="24k" style="margin-top:3px;">
+                                <div>
+                                    <div class="quality-option-title">🎵 Sedang (24k)</div>
+                                    <div class="quality-option-desc">24kHz @ 24 kbps — ringan &amp; seimbang.</div>
+                                </div>
+                            </label>
+                            <label class="quality-option-card">
+                                <input type="radio" name="editAudioQuality" value="48k" style="margin-top:3px;">
+                                <div>
+                                    <div class="quality-option-title">🎧 Tinggi (48k)</div>
+                                    <div class="quality-option-desc">24kHz @ 48 kbps — paling jernih (ESP32-S3).</div>
+                                </div>
+                            </label>
+                        </div>
+                        <p class="app-field-hint">Jika kualitas diubah, cache audio otomatis diunduh sesuai pilihan baru.</p>
                     </div>
                 </div>
 
@@ -859,8 +954,12 @@
     function onAddUrlChanged(val) {
         const info = detectMediaSource(val);
         const durationHint = document.getElementById('addVideoDurationHint');
+        const qualityGroup = document.getElementById('addAudioQualityGroup');
         const isVideo = info?.platform === 'youtube' || info?.platform === 'tiktok';
         durationHint.style.display = isVideo ? 'inline-flex' : 'none';
+        if (qualityGroup) {
+            qualityGroup.style.display = (info?.platform === 'radio') ? 'none' : 'block';
+        }
         const box = document.getElementById('addPreviewBox');
         const badge = document.getElementById('addDetectBadge');
         const thumb = document.getElementById('addPreviewThumb');
@@ -978,6 +1077,8 @@
         const rawUrl = document.getElementById('addYoutubeUrl').value.trim();
         const title = document.getElementById('addTrackTitle').value.trim();
         const artist = document.getElementById('addTrackArtist').value.trim();
+        const qualityInput = document.querySelector('input[name="addAudioQuality"]:checked');
+        const audioQuality = qualityInput ? qualityInput.value : '24k';
 
         if (!rawUrl) return;
 
@@ -994,7 +1095,8 @@
                 body: JSON.stringify({
                     youtube_url: rawUrl,
                     title: title,
-                    artist: artist
+                    artist: artist,
+                    audio_quality: audioQuality
                 })
             });
 
@@ -1011,11 +1113,18 @@
     }
 
     // Modal controls: Edit Track
-    function openEditTrackModal(id, title, url, artist) {
+    function openEditTrackModal(id, title, url, artist, audioQuality, isRadio) {
         document.getElementById('editTrackId').value = id;
         document.getElementById('editTrackTitle').value = title;
         document.getElementById('editYoutubeUrl').value = url;
         document.getElementById('editTrackArtist').value = artist || '';
+        const qualityGroup = document.getElementById('editAudioQualityGroup');
+        if (qualityGroup) {
+            qualityGroup.style.display = isRadio ? 'none' : 'block';
+        }
+        const qVal = (audioQuality === '48k') ? '48k' : '24k';
+        const radioInput = document.querySelector(`input[name="editAudioQuality"][value="${qVal}"]`);
+        if (radioInput) radioInput.checked = true;
         document.getElementById('modalEditTrack').classList.add('is-active');
     }
     function closeEditTrackModal() {
@@ -1030,27 +1139,34 @@
         const title = document.getElementById('editTrackTitle').value.trim();
         const rawUrl = document.getElementById('editYoutubeUrl').value.trim();
         const artist = document.getElementById('editTrackArtist').value.trim();
+        const isRadioRow = document.getElementById('track-row-' + trackId)?.hasAttribute('data-radio');
+        const editQualityInput = document.querySelector('input[name="editAudioQuality"]:checked');
+        const audioQuality = editQualityInput ? editQualityInput.value : '24k';
 
         btn.disabled = true;
         btn.textContent = "Menyimpan...";
 
         try {
+            const payload = {
+                title: title,
+                youtube_url: rawUrl,
+                artist: artist
+            };
+            if (!isRadioRow) {
+                payload.audio_quality = audioQuality;
+            }
             const data = await safePlaylistApi('/api/v1/playlist/' + trackId, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-Token': csrfToken
                 },
-                body: JSON.stringify({
-                    title: title,
-                    youtube_url: rawUrl,
-                    artist: artist
-                })
+                body: JSON.stringify(payload)
             });
 
             if (window.App && App.toast) App.toast.success(data.message || "Perubahan disimpan!");
             closeEditTrackModal();
-            if (data.track.video_id.startsWith('radio_live_') || document.getElementById('track-row-' + trackId).hasAttribute('data-radio')) {
+            if (data.track.video_id.startsWith('radio_live_') || isRadioRow) {
                 window.location.reload();
                 return;
             }
@@ -1059,9 +1175,37 @@
             const titleEl = document.getElementById('track-title-' + trackId);
             const artistEl = document.getElementById('track-artist-' + trackId);
             const urlEl = document.getElementById('track-url-' + trackId);
+            const qBadge = document.getElementById('track-quality-badge-' + trackId);
+            const savedQ = (data.track.audio_quality === '48k') ? '48k' : '24k';
             if (titleEl) titleEl.textContent = title;
             if (artistEl) artistEl.textContent = artist || 'YouTube Audio';
             if (urlEl) urlEl.textContent = data.track.youtube_url || rawUrl;
+            if (qBadge) {
+                qBadge.dataset.quality = savedQ;
+                qBadge.textContent = savedQ === '48k' ? '🎧 Tinggi 48k' : '🎵 Sedang 24k';
+                qBadge.style.borderColor = savedQ === '48k' ? 'rgba(16, 185, 129, 0.4)' : 'var(--app-border)';
+                qBadge.style.background = savedQ === '48k' ? 'rgba(16, 185, 129, 0.12)' : 'var(--app-surface-muted)';
+                qBadge.style.color = savedQ === '48k' ? '#059669' : 'var(--app-muted)';
+            }
+            const editBtn = document.querySelector(`#track-row-${trackId} button[onclick*="openEditTrackModal"]`);
+            if (editBtn) {
+                editBtn.setAttribute(
+                    'onclick',
+                    `openEditTrackModal(${trackId}, ${JSON.stringify(title)}, ${JSON.stringify(data.track.youtube_url || rawUrl)}, ${JSON.stringify(artist || '')}, ${JSON.stringify(savedQ)}, false)`
+                );
+            }
+            const cacheCell = document.getElementById('track-cache-cell-' + trackId);
+            if (cacheCell) {
+                cacheCell.innerHTML = renderCacheBadge({
+                    status: data.track.cache_status || 'uncached',
+                    is_cached: !!data.track.is_cached,
+                    percent: data.track.cache_percent || 0,
+                    audio_quality: savedQ
+                }, trackId, title);
+                if (data.track.cache_status === 'downloading') {
+                    startCachePolling();
+                }
+            }
             btn.disabled = false;
             btn.textContent = "💾 Simpan Perubahan";
         } catch (err) {
@@ -1158,21 +1302,22 @@
     let cachePollInterval = null;
 
     function renderCacheBadge(status, trackId, title) {
+        const qLabel = (status.audio_quality === '48k') ? '48k' : '24k';
         if (status.is_cached || status.status === 'ready') {
-            return `<span class="track-cache-badge" style="background:rgba(16, 185, 129, 0.15); color:#059669; border:1px solid rgba(16, 185, 129, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Audio ter-cache 100% di server VPS. Siap diputar seketika tanpa jeda!">
+            return `<span class="track-cache-badge" style="background:rgba(16, 185, 129, 0.15); color:#059669; border:1px solid rgba(16, 185, 129, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Audio ter-cache 100% di server VPS (${qLabel}). Siap diputar seketika tanpa jeda!">
                 <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#10b981; box-shadow:0 0 6px #10b981;"></span>
-                Siap Diputar (100%)
+                Siap Diputar (${qLabel})
             </span>`;
         } else if (status.status === 'downloading') {
             const pct = (status.percent !== undefined && status.percent !== null) ? status.percent : 0;
-            return `<span class="track-cache-badge" style="background:rgba(245, 158, 11, 0.15); color:#d97706; border:1px solid rgba(245, 158, 11, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Sedang mengunduh audio ke disk cache server di latar belakang (${pct}%)...">
+            return `<span class="track-cache-badge" style="background:rgba(245, 158, 11, 0.15); color:#d97706; border:1px solid rgba(245, 158, 11, 0.35); font-weight:800; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px;" title="Sedang mengunduh audio ke disk cache server (${qLabel}) di latar belakang (${pct}%)...">
                 <span style="display:inline-block; width:8px; height:8px; border:2px solid #d97706; border-top-color:transparent; border-radius:50%; animation:appSpin 1s linear infinite;"></span>
                 Mengunduh (${pct}%)...
             </span>`;
         } else {
             const safeTitle = (title || '').replace(/'/g, "\\'");
-            return `<button type="button" onclick="cacheSingleTrack(${trackId}, '${safeTitle}')" class="app-button" style="padding:3px 8px; font-size:11px; font-weight:700; color:var(--app-muted); border-radius:999px;" title="Klik untuk unduh audio ke server sekarang">
-                ⚡ Unduh Cache
+            return `<button type="button" onclick="cacheSingleTrack(${trackId}, '${safeTitle}')" class="app-button" style="padding:3px 8px; font-size:11px; font-weight:700; color:var(--app-muted); border-radius:999px;" title="Klik untuk unduh cache audio kualitas ${qLabel} ke server sekarang">
+                ⚡ Unduh Cache (${qLabel})
             </button>`;
         }
     }

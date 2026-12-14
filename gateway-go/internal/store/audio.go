@@ -142,6 +142,9 @@ func (s *AudioStore) UpdatePlaybackStatus(ctx context.Context, ownerID int64, vi
 
 // GetTitleForVideo retrieves the title of a video from recent audio_queue if known
 func (s *AudioStore) GetTitleForVideo(ctx context.Context, videoID string) string {
+	if s == nil || s.db == nil || s.db.Pool == nil {
+		return ""
+	}
 	conn, err := s.db.Pool.Acquire(ctx)
 	if err != nil {
 		return ""
@@ -156,4 +159,34 @@ func (s *AudioStore) GetTitleForVideo(ctx context.Context, videoID string) strin
 		ORDER BY id DESC LIMIT 1
 	`, videoID).Scan(&title)
 	return title
+}
+
+// GetPlaylistAudioQuality returns the configured audio_quality ('24k' or '48k') for a playlist track.
+func (s *AudioStore) GetPlaylistAudioQuality(ctx context.Context, ownerID int64, videoID string) string {
+	if s == nil || s.db == nil || s.db.Pool == nil || videoID == "" {
+		return ""
+	}
+	conn, err := s.db.Pool.Acquire(ctx)
+	if err != nil {
+		return ""
+	}
+	defer conn.Release()
+	_, _ = conn.Exec(ctx, "SELECT set_config('app.user_role', 'system', true), set_config('app.is_admin', 'true', true);")
+
+	var quality string
+	if ownerID > 0 {
+		_ = conn.QueryRow(ctx, `
+			SELECT COALESCE(audio_quality, '') FROM user_playlists
+			WHERE owner_id = $1 AND video_id = $2
+			ORDER BY id DESC LIMIT 1
+		`, ownerID, videoID).Scan(&quality)
+	}
+	if quality == "" {
+		_ = conn.QueryRow(ctx, `
+			SELECT COALESCE(audio_quality, '') FROM user_playlists
+			WHERE video_id = $1 AND COALESCE(audio_quality, '') != ''
+			ORDER BY id DESC LIMIT 1
+		`, videoID).Scan(&quality)
+	}
+	return quality
 }

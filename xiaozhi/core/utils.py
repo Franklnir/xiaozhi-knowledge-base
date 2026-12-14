@@ -41,6 +41,34 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+DEFAULT_PLAYLIST_AUDIO_QUALITY = "24k"
+PLAYLIST_AUDIO_QUALITIES = ("24k", "48k")
+_AUDIO_QUALITY_ALIASES = {
+    "24k": "24k",
+    "medium": "24k",
+    "sedang": "24k",
+    "normal": "24k",
+    "standard": "24k",
+    "48k": "48k",
+    "high": "48k",
+    "tinggi": "48k",
+    "hd": "48k",
+    "studio": "48k",
+}
+
+
+def normalize_audio_quality(value: Any, *, strict: bool = False) -> str:
+    """Normalize playlist audio cache quality tier ('24k' medium or '48k' high)."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return DEFAULT_PLAYLIST_AUDIO_QUALITY
+    if raw in _AUDIO_QUALITY_ALIASES:
+        return _AUDIO_QUALITY_ALIASES[raw]
+    if strict:
+        raise ValueError("Kualitas audio tidak valid. Pilih '48k' (Tinggi) atau '24k' (Sedang).")
+    return DEFAULT_PLAYLIST_AUDIO_QUALITY
+
+
 def format_duration(sec_or_str: Any) -> str:
     """Format seconds into HH:MM:SS or MM:SS string."""
     if not sec_or_str:

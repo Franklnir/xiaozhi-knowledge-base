@@ -34,6 +34,7 @@ from xiaozhi.core.security import (
 )
 from xiaozhi.core.utils import (
     clean_text,
+    normalize_audio_quality,
     normalize_relay_state,
     normalize_voice_command,
     parse_int_range,
@@ -1075,7 +1076,14 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
     # ── User Playlists ─────────────────────────────────────────────────────
 
     def add_playlist_track(
-        self, owner_id: int, title: str, youtube_url: str, video_id: str, artist: str = "", duration: str = ""
+        self,
+        owner_id: int,
+        title: str,
+        youtube_url: str,
+        video_id: str,
+        artist: str = "",
+        duration: str = "",
+        audio_quality: str = "24k",
     ) -> Dict[str, Any]:
         with self._lock:
             data = self._load()
@@ -1093,6 +1101,7 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
                 "video_id": str(video_id).strip(),
                 "artist": clean_text(artist or "", max_len=120, field="Artis"),
                 "duration": clean_text(duration or "", max_len=30, field="Durasi"),
+                "audio_quality": normalize_audio_quality(audio_quality),
                 "play_count": 0,
                 "last_played_at": None,
                 "created_at": now,
@@ -1107,14 +1116,14 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
             data = self._load()
             items = [p for p in data.get("user_playlists", []) if int(p.get("owner_id", 0)) == int(owner_id)]
             items.sort(key=lambda x: (int(x.get("track_number", 0)), int(x.get("id", 0))))
-            return [dict(x) for x in items]
+            return [{**x, "audio_quality": normalize_audio_quality(x.get("audio_quality"))} for x in items]
 
     def get_playlist_track(self, owner_id: int, track_id: int) -> Optional[Dict[str, Any]]:
         with self._lock:
             data = self._load()
             for p in data.get("user_playlists", []):
                 if int(p.get("id", 0)) == int(track_id) and int(p.get("owner_id", 0)) == int(owner_id):
-                    return dict(p)
+                    return {**p, "audio_quality": normalize_audio_quality(p.get("audio_quality"))}
             return None
 
     def update_playlist_track(
@@ -1127,6 +1136,7 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
         artist: Optional[str] = None,
         track_number: Optional[int] = None,
         duration: Optional[str] = None,
+        audio_quality: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         with self._lock:
             data = self._load()
@@ -1149,6 +1159,10 @@ class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConv
                 target["track_number"] = int(track_number)
             if duration is not None:
                 target["duration"] = clean_text(duration, max_len=50, field="Durasi")
+            if audio_quality is not None:
+                target["audio_quality"] = normalize_audio_quality(audio_quality)
+            else:
+                target.setdefault("audio_quality", "24k")
             target["updated_at"] = utc_now()
             self._commit(data, "Update playlist track")
             return dict(target)

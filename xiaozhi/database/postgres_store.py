@@ -24,6 +24,7 @@ from xiaozhi.core.security import (
 )
 from xiaozhi.core.utils import (
     clean_text,
+    normalize_audio_quality,
     normalize_mac_address,
     utc_now,
 )
@@ -660,6 +661,7 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
                             updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                         );
                         ALTER TABLE user_playlists ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+                        ALTER TABLE user_playlists ADD COLUMN IF NOT EXISTS audio_quality VARCHAR(16) NOT NULL DEFAULT '24k';
                         CREATE INDEX IF NOT EXISTS idx_user_playlists_owner ON user_playlists(owner_id, track_number);
                         CREATE INDEX IF NOT EXISTS idx_user_playlists_video ON user_playlists(video_id);
                         CREATE INDEX IF NOT EXISTS idx_user_playlists_top ON user_playlists(owner_id, play_count DESC);
@@ -1071,7 +1073,14 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
     # ── User Playlists ─────────────────────────────────────────────────────
 
     def add_playlist_track(
-        self, owner_id: int, title: str, youtube_url: str, video_id: str, artist: str = "", duration: str = ""
+        self,
+        owner_id: int,
+        title: str,
+        youtube_url: str,
+        video_id: str,
+        artist: str = "",
+        duration: str = "",
+        audio_quality: str = "24k",
     ) -> Dict[str, Any]:
         with self._get_conn() as conn:
             with conn.cursor() as cur:
@@ -1081,10 +1090,11 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
                 )
                 next_num = cur.fetchone()["next_num"]
                 now = utc_now()
+                quality = normalize_audio_quality(audio_quality)
                 cur.execute(
                     """
-                    INSERT INTO user_playlists (owner_id, track_number, title, youtube_url, video_id, artist, duration, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO user_playlists (owner_id, track_number, title, youtube_url, video_id, artist, duration, audio_quality, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
                     (
@@ -1095,6 +1105,7 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
                         str(video_id).strip(),
                         clean_text(artist or "", max_len=120, field="Artis"),
                         clean_text(duration or "", max_len=30, field="Durasi"),
+                        quality,
                         now,
                         now,
                     ),
@@ -1132,6 +1143,7 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
         artist: Optional[str] = None,
         track_number: Optional[int] = None,
         duration: Optional[str] = None,
+        audio_quality: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         updates = []
         params = []
@@ -1153,6 +1165,9 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
         if duration is not None:
             updates.append("duration = %s")
             params.append(clean_text(duration, max_len=50, field="Durasi"))
+        if audio_quality is not None:
+            updates.append("audio_quality = %s")
+            params.append(normalize_audio_quality(audio_quality))
         if not updates:
             return self.get_playlist_track(owner_id, track_id)
 

@@ -15,6 +15,7 @@ from xiaozhi.core.security import (
 )
 from xiaozhi.core.utils import (
     clean_text,
+    normalize_audio_quality,
     normalize_mac_address,
     utc_now,
 )
@@ -297,6 +298,7 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
                 video_id TEXT NOT NULL,
                 artist TEXT DEFAULT '',
                 duration TEXT DEFAULT '',
+                audio_quality TEXT NOT NULL DEFAULT '24k',
                 play_count INTEGER NOT NULL DEFAULT 0,
                 last_played_at TEXT,
                 created_at TEXT NOT NULL,
@@ -496,6 +498,8 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
             pl_cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_playlists)").fetchall()]
             if pl_cols and "is_active" not in pl_cols:
                 conn.execute("ALTER TABLE user_playlists ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;")
+            if pl_cols and "audio_quality" not in pl_cols:
+                conn.execute("ALTER TABLE user_playlists ADD COLUMN audio_quality TEXT NOT NULL DEFAULT '24k';")
 
             feat_cols = [r["name"] for r in conn.execute("PRAGMA table_info(feature_settings)").fetchall()]
             if feat_cols:
@@ -878,7 +882,14 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
     # ── User Playlists ─────────────────────────────────────────────────────
 
     def add_playlist_track(
-        self, owner_id: int, title: str, youtube_url: str, video_id: str, artist: str = "", duration: str = ""
+        self,
+        owner_id: int,
+        title: str,
+        youtube_url: str,
+        video_id: str,
+        artist: str = "",
+        duration: str = "",
+        audio_quality: str = "24k",
     ) -> Dict[str, Any]:
         conn = self._get_conn()
         cur = conn.execute(
@@ -887,10 +898,11 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
         )
         next_num = cur.fetchone()["next_num"]
         now = utc_now()
+        quality = normalize_audio_quality(audio_quality)
         cursor = conn.execute(
             """
-            INSERT INTO user_playlists (owner_id, track_number, title, youtube_url, video_id, artist, duration, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO user_playlists (owner_id, track_number, title, youtube_url, video_id, artist, duration, audio_quality, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 int(owner_id),
@@ -900,6 +912,7 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
                 str(video_id).strip(),
                 clean_text(artist or "", max_len=120, field="Artis"),
                 clean_text(duration or "", max_len=30, field="Durasi"),
+                quality,
                 now,
                 now,
             ),
@@ -935,6 +948,7 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
         artist: Optional[str] = None,
         track_number: Optional[int] = None,
         duration: Optional[str] = None,
+        audio_quality: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         updates = []
         params = []
@@ -956,6 +970,9 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
         if duration is not None:
             updates.append("duration = ?")
             params.append(clean_text(duration, max_len=50, field="Durasi"))
+        if audio_quality is not None:
+            updates.append("audio_quality = ?")
+            params.append(normalize_audio_quality(audio_quality))
         if not updates:
             return self.get_playlist_track(owner_id, track_id)
 

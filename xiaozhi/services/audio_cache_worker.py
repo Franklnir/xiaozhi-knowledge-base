@@ -7,7 +7,11 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from xiaozhi.core.utils import format_duration, normalize_tiktok_url_for_ytdlp
+from xiaozhi.core.utils import (
+    format_duration,
+    normalize_audio_quality,
+    normalize_tiktok_url_for_ytdlp,
+)
 from xiaozhi.services.radio_service import is_radio_id
 
 logger = logging.getLogger("xiaozhi.audio_cache_worker")
@@ -164,12 +168,29 @@ def check_media_duration_limit(
         }
 
 
-def get_track_cache_status(video_id: str) -> Dict[str, Any]:
+def _list_valid_cache_files(safe_vid: str) -> List[Path]:
+    """Return finalized cached .opus files (>10KB) for safe_vid."""
+    if not AUDIO_CACHE_DIR.exists():
+        return []
+    matches = list(AUDIO_CACHE_DIR.glob(f"{safe_vid}_*.opus"))
+    return [f for f in matches if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name]
+
+
+def _extract_cache_bitrates(files: List[Path]) -> List[str]:
+    qualities: List[str] = []
+    for f in files:
+        m = re.search(r"_(\d+)_(\d+k)\.opus$", f.name)
+        if m:
+            qualities.append(m.group(2).lower())
+    return qualities
+
+
+def get_track_cache_status(video_id: str, preferred_quality: Optional[str] = None) -> Dict[str, Any]:
     """
     Returns the real-time cache state of an audio track:
-    - 'ready': Audio file exists on VPS local disk (>10KB) -> 100% ready to play
+    - 'ready': Target audio file exists on VPS local disk (>10KB) -> 100% ready to play
     - 'downloading': Currently in the download queue or actively transcoding (with percent 0-99%)
-    - 'uncached': Not yet in disk cache
+    - 'uncached': Target quality not yet in disk cache
     """
     if is_radio_id(video_id):
         return {"status": "live", "is_cached": False, "size_bytes": 0, "filename": "", "percent": 0}
@@ -177,13 +198,31 @@ def get_track_cache_status(video_id: str) -> Dict[str, Any]:
     if not safe_vid:
         return {"status": "uncached", "is_cached": False, "size_bytes": 0, "filename": "", "percent": 0}
 
-    # 1. First check if finalized file exists on disk (>10KB)
-    matches = list(AUDIO_CACHE_DIR.glob(f"{safe_vid}_*.opus")) if AUDIO_CACHE_DIR.exists() else []
-    valid = [f for f in matches if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name]
-    if valid:
+    valid = _list_valid_cache_files(safe_vid)
+    target_quality = normalize_audio_quality(preferred_quality) if preferred_quality else None
+    cached_qualities = _extract_cache_bitrates(valid)
+
+    # 1. Check whether target quality (or any valid cache when unspecified) exists on disk (>10KB)
+    if target_quality:
+        target_file = AUDIO_CACHE_DIR / f"{safe_vid}_24000_{target_quality}.opus"
+        legacy_ok = target_quality == "24k" and valid
+        chosen = target_file if (target_file.is_file() and target_file.stat().st_size > 10240) else (valid[0] if legacy_ok else None)
+        if chosen is not None:
+            return {
+                "status": "ready",
+                "is_cached": True,
+                "audio_quality": target_quality,
+                "cached_qualities": cached_qualities,
+                "size_bytes": sum(f.stat().st_size for f in valid),
+                "filename": chosen.name,
+                "profiles": [f.name for f in valid],
+                "percent": 100,
+            }
+    elif valid:
         return {
             "status": "ready",
             "is_cached": True,
+            "cached_qualities": cached_qualities,
             "size_bytes": sum(f.stat().st_size for f in valid),
             "filename": valid[0].name,
             "profiles": [f.name for f in valid],
@@ -197,6 +236,8 @@ def get_track_cache_status(video_id: str) -> Dict[str, Any]:
         return {
             "status": "downloading",
             "is_cached": False,
+            "audio_quality": target_quality or (prog.get("audio_quality") if prog else "24k"),
+            "cached_qualities": cached_qualities,
             "size_bytes": 0,
             "filename": "",
             "percent": pct,
@@ -210,13 +251,23 @@ def get_track_cache_status(video_id: str) -> Dict[str, Any]:
         return {
             "status": "downloading",
             "is_cached": False,
+            "audio_quality": target_quality or (prog.get("audio_quality") if prog else "24k"),
+            "cached_qualities": cached_qualities,
             "size_bytes": 0,
             "filename": "",
             "percent": pct,
             "total_sec": prog.get("total_sec") if prog else None,
         }
 
-    return {"status": "uncached", "is_cached": False, "size_bytes": 0, "filename": "", "percent": 0}
+    return {
+        "status": "uncached",
+        "is_cached": False,
+        "audio_quality": target_quality or "24k",
+        "cached_qualities": cached_qualities,
+        "size_bytes": 0,
+        "filename": "",
+        "percent": 0,
+    }
 
 
 def delete_track_cache(video_id: str) -> int:
@@ -314,36 +365,39 @@ async def _worker_loop():
 async def _execute_download_and_cache(
     video_id: str,
     youtube_url: str,
-    sample_rate: int = 16000,
-    bitrate: str = "16k",
+    sample_rate: int = 24000,
+    bitrate: str = "24k",
     duration_sec: Optional[int] = None,
 ):
     safe_vid = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(video_id or "").strip())
+    s3_bitrate = normalize_audio_quality(bitrate)
 
     # Dual-Profile Target Paths for seamless support across both ESP32-C3 and ESP32-S3:
     # 1. ESP32-C3: 16kHz Mono @ 16k (Lightweight, low CPU load, stable memory)
-    # 2. ESP32-S3: 24kHz Mono @ 24k (Hi-Fi HD Audio, crystal clear dynamics)
+    # 2. ESP32-S3: 24kHz Mono @ 24k (Sedang) or 48k (Tinggi / Jernih)
     target_cache_path_16k = AUDIO_CACHE_DIR / f"{safe_vid}_16000_16k.opus"
-    target_cache_path_24k = AUDIO_CACHE_DIR / f"{safe_vid}_24000_24k.opus"
+    target_cache_path_s3 = AUDIO_CACHE_DIR / f"{safe_vid}_24000_{s3_bitrate}.opus"
 
     has_16k = target_cache_path_16k.is_file() and target_cache_path_16k.stat().st_size > 10240
-    has_24k = target_cache_path_24k.is_file() and target_cache_path_24k.stat().st_size > 10240
+    has_s3 = target_cache_path_s3.is_file() and target_cache_path_s3.stat().st_size > 10240
 
-    if has_16k and has_24k:
-        logger.info("Precache: %s already cached for both C3 (16kHz) and S3 (24kHz), skipping.", safe_vid)
+    if has_16k and has_s3:
+        logger.info("Precache: %s already cached for C3 (16kHz) and S3 (24kHz@%s), skipping.", safe_vid, s3_bitrate)
         _progress_state[safe_vid] = {
             "status": "ready",
             "percent": 100,
             "is_cached": True,
-            "size_bytes": target_cache_path_16k.stat().st_size + target_cache_path_24k.stat().st_size,
-            "filename": target_cache_path_16k.name,
-            "profiles": [target_cache_path_16k.name, target_cache_path_24k.name],
+            "audio_quality": s3_bitrate,
+            "size_bytes": target_cache_path_16k.stat().st_size + target_cache_path_s3.stat().st_size,
+            "filename": target_cache_path_s3.name,
+            "profiles": [target_cache_path_16k.name, target_cache_path_s3.name],
         }
         return
 
     _progress_state[safe_vid] = {
         "status": "downloading",
         "percent": 3,
+        "audio_quality": s3_bitrate,
         "current_sec": 0.0,
         "total_sec": duration_sec,
         "updated_at": time.time(),
@@ -374,7 +428,13 @@ async def _execute_download_and_cache(
         return
 
     tmp_cache_path_16k = AUDIO_CACHE_DIR / f"{safe_vid}_16000_16k.tmp.{os.getpid()}.opus"
-    tmp_cache_path_24k = AUDIO_CACHE_DIR / f"{safe_vid}_24000_24k.tmp.{os.getpid()}.opus"
+    tmp_cache_path_s3 = AUDIO_CACHE_DIR / f"{safe_vid}_24000_{s3_bitrate}.tmp.{os.getpid()}.opus"
+
+    profiles_to_build = []
+    if not has_16k:
+        profiles_to_build.append((16000, "16k", tmp_cache_path_16k, target_cache_path_16k))
+    if not has_s3:
+        profiles_to_build.append((24000, s3_bitrate, tmp_cache_path_s3, target_cache_path_s3))
 
     cmd = [
         ffmpeg_bin,
@@ -387,34 +447,26 @@ async def _execute_download_and_cache(
         "-reconnect_delay_max", "5",
         "-headers", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\n",
         "-i", source_url,
-        # Profile 1: ESP32-C3 (16kHz Mono @ 16k, lightweight)
-        "-vn",
-        "-ac", "1",
-        "-ar", "16000",
-        "-c:a", "libopus",
-        "-b:a", "16k",
-        "-vbr", "on",
-        "-compression_level", "5",
-        "-application", "audio",
-        "-threads", "1",
-        str(tmp_cache_path_16k),
-        # Profile 2: ESP32-S3 (24kHz Mono @ 24k HD, crystal clear)
-        "-vn",
-        "-ac", "1",
-        "-ar", "24000",
-        "-c:a", "libopus",
-        "-b:a", "24k",
-        "-vbr", "on",
-        "-compression_level", "5",
-        "-application", "audio",
-        "-threads", "1",
-        str(tmp_cache_path_24k),
     ]
+    for sr_val, br_val, tmp_out, _ in profiles_to_build:
+        cmd.extend([
+            "-vn",
+            "-ac", "1",
+            "-ar", str(sr_val),
+            "-c:a", "libopus",
+            "-b:a", br_val,
+            "-vbr", "on",
+            "-compression_level", "5",
+            "-application", "audio",
+            "-threads", "1",
+            str(tmp_out),
+        ])
 
-    logger.info("Precache dual-profile transcoding started for %s (C3 16kHz + S3 24kHz HD)", video_id)
+    logger.info("Precache transcoding started for %s (profiles=%s)", video_id, [p[1] for p in profiles_to_build])
     _progress_state[safe_vid] = {
         "status": "downloading",
         "percent": 5,
+        "audio_quality": s3_bitrate,
         "current_sec": 0.0,
         "total_sec": duration_sec,
         "updated_at": time.time(),
@@ -453,6 +505,7 @@ async def _execute_download_and_cache(
                     _progress_state[safe_vid] = {
                         "status": "downloading",
                         "percent": pct,
+                        "audio_quality": s3_bitrate,
                         "current_sec": round(cur_sec, 1),
                         "total_sec": duration_sec,
                         "updated_at": time.time(),
@@ -463,6 +516,7 @@ async def _execute_download_and_cache(
                 _progress_state[safe_vid] = {
                     "status": "downloading",
                     "percent": 99,
+                    "audio_quality": s3_bitrate,
                     "current_sec": duration_sec or 0,
                     "total_sec": duration_sec,
                     "updated_at": time.time(),
@@ -471,33 +525,32 @@ async def _execute_download_and_cache(
         await proc.wait()
 
         saved_paths = []
-        if tmp_cache_path_16k.exists() and tmp_cache_path_16k.stat().st_size > 10240:
-            tmp_cache_path_16k.replace(target_cache_path_16k)
-            saved_paths.append(target_cache_path_16k)
-        if tmp_cache_path_24k.exists() and tmp_cache_path_24k.stat().st_size > 10240:
-            tmp_cache_path_24k.replace(target_cache_path_24k)
-            saved_paths.append(target_cache_path_24k)
+        for _, _, tmp_out, final_out in profiles_to_build:
+            if tmp_out.exists() and tmp_out.stat().st_size > 10240:
+                tmp_out.replace(final_out)
+                saved_paths.append(final_out)
 
+        existing_paths = [p for p in (target_cache_path_16k, target_cache_path_s3) if p.is_file() and p.stat().st_size > 10240]
         if proc.returncode == 0 and saved_paths:
             _progress_state[safe_vid] = {
                 "status": "ready",
                 "percent": 100,
                 "is_cached": True,
-                "size_bytes": sum(p.stat().st_size for p in saved_paths),
-                "filename": saved_paths[0].name,
-                "profiles": [p.name for p in saved_paths],
+                "audio_quality": s3_bitrate,
+                "size_bytes": sum(p.stat().st_size for p in existing_paths),
+                "filename": (target_cache_path_s3 if target_cache_path_s3.exists() else saved_paths[0]).name,
+                "profiles": [p.name for p in existing_paths],
             }
             logger.info(
-                "Precache SUCCESS: %s dual-profile cached to disk (C3: %s, S3: %s)",
+                "Precache SUCCESS: %s cached to disk (C3: %s, S3: %s)",
                 video_id,
                 target_cache_path_16k.name if target_cache_path_16k.exists() else "none",
-                target_cache_path_24k.name if target_cache_path_24k.exists() else "none",
+                target_cache_path_s3.name if target_cache_path_s3.exists() else "none",
             )
         else:
-            if tmp_cache_path_16k.exists():
-                tmp_cache_path_16k.unlink(missing_ok=True)
-            if tmp_cache_path_24k.exists():
-                tmp_cache_path_24k.unlink(missing_ok=True)
+            for _, _, tmp_out, _ in profiles_to_build:
+                if tmp_out.exists():
+                    tmp_out.unlink(missing_ok=True)
             _progress_state[safe_vid] = {
                 "status": "error",
                 "percent": 0,
@@ -510,10 +563,9 @@ async def _execute_download_and_cache(
                 proc.returncode,
             )
     except Exception as exc:
-        if tmp_cache_path_16k.exists():
-            tmp_cache_path_16k.unlink(missing_ok=True)
-        if tmp_cache_path_24k.exists():
-            tmp_cache_path_24k.unlink(missing_ok=True)
+        for _, _, tmp_out, _ in profiles_to_build:
+            if tmp_out.exists():
+                tmp_out.unlink(missing_ok=True)
         _progress_state[safe_vid] = {
             "status": "error",
             "percent": 0,
@@ -528,8 +580,8 @@ async def _execute_download_and_cache(
 async def enqueue_precache(
     video_id: str,
     youtube_url: str,
-    sample_rate: int = 16000,
-    bitrate: str = "16k",
+    sample_rate: int = 24000,
+    bitrate: str = "24k",
     duration_sec: Optional[int] = None,
 ) -> bool:
     """
@@ -540,7 +592,8 @@ async def enqueue_precache(
     if not safe_vid:
         return False
 
-    status = get_track_cache_status(safe_vid)
+    target_quality = normalize_audio_quality(bitrate)
+    status = get_track_cache_status(safe_vid, preferred_quality=target_quality)
     if status["is_cached"] or status["status"] == "live":
         return False
 
@@ -551,6 +604,7 @@ async def enqueue_precache(
     _progress_state[safe_vid] = {
         "status": "downloading",
         "percent": 0,
+        "audio_quality": target_quality,
         "current_sec": 0.0,
         "total_sec": duration_sec,
         "updated_at": time.time(),
@@ -559,7 +613,7 @@ async def enqueue_precache(
         "video_id": safe_vid,
         "youtube_url": youtube_url,
         "sample_rate": sample_rate,
-        "bitrate": bitrate,
+        "bitrate": target_quality,
         "duration_sec": duration_sec,
     })
     _ensure_worker_running()

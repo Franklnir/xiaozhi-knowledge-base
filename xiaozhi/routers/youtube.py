@@ -20,7 +20,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from xiaozhi.dependencies import get_current_user, get_store, require_user
 from xiaozhi.services.mcp_service import is_mcp_connected
 from xiaozhi.services.radio_service import is_radio_id, resolve_radio_playback
-from xiaozhi.core.utils import is_generic_playlist_query, normalize_tiktok_url_for_ytdlp
+from xiaozhi.core.utils import (
+    is_generic_playlist_query,
+    normalize_audio_quality,
+    normalize_tiktok_url_for_ytdlp,
+)
 
 logger = logging.getLogger("xiaozhi.youtube")
 router = APIRouter()
@@ -38,6 +42,48 @@ def _get_playlist_cache_path(video_id: str, sample_rate: int, bitrate: str) -> P
     safe_vid = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(video_id or "").strip())
     safe_br = re.sub(r"[^a-zA-Z0-9]", "", str(bitrate or "").strip().lower())
     return AUDIO_CACHE_DIR / f"{safe_vid}_{sample_rate}_{safe_br}.opus"
+
+
+def _parse_cache_profile(filename: str) -> tuple[int, int, str]:
+    m = re.search(r"_(\d+)_(\d+)k\.opus$", filename)
+    if m:
+        return int(m.group(1)), int(m.group(2)), f"{m.group(2)}k"
+    return 0, 0, ""
+
+
+def _select_playlist_cache_file(
+    video_id: str,
+    sample_rate: int,
+    preferred_bitrate: str,
+) -> tuple[Optional[Path], int, str]:
+    """Select the best matching valid cache file and return (path, sample_rate, bitrate)."""
+    if not AUDIO_CACHE_DIR.exists():
+        return None, sample_rate, preferred_bitrate
+
+    exact = _get_playlist_cache_path(video_id, sample_rate, preferred_bitrate)
+    if exact.is_file() and exact.stat().st_size > 10240:
+        return exact, sample_rate, preferred_bitrate
+
+    safe_vid = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(video_id or "").strip())
+    matches_sr = [
+        f for f in AUDIO_CACHE_DIR.glob(f"{safe_vid}_{sample_rate}_*.opus")
+        if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name
+    ]
+    if matches_sr:
+        chosen = max(matches_sr, key=lambda f: _parse_cache_profile(f.name)[1])
+        _, kbps, parsed_br = _parse_cache_profile(chosen.name)
+        return chosen, sample_rate, (parsed_br or preferred_bitrate)
+
+    matches_any = [
+        f for f in AUDIO_CACHE_DIR.glob(f"{safe_vid}_*.opus")
+        if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name
+    ]
+    if matches_any:
+        chosen = max(matches_any, key=lambda f: (_parse_cache_profile(f.name)[0], _parse_cache_profile(f.name)[1]))
+        parsed_sr, _, parsed_br = _parse_cache_profile(chosen.name)
+        return chosen, (parsed_sr or sample_rate), (parsed_br or preferred_bitrate)
+
+    return None, sample_rate, preferred_bitrate
 
 # YouTube imports (optional)
 try:
@@ -964,38 +1010,36 @@ async def audio_stream_ogg_opus(
         except Exception as exc:
             logger.debug("Playlist cache check error: %s", exc)
 
-    safe_vid = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(video_id or "").strip())
-    cache_file = _get_playlist_cache_path(video_id, sample_rate, selected_br)
-    if is_playlist_track and not (cache_file.is_file() and cache_file.stat().st_size > 10240):
-        # 1. Prioritize cache matching target chip sample_rate (16kHz for C3, 24kHz for S3)
-        matches_sr = list(AUDIO_CACHE_DIR.glob(f"{safe_vid}_{sample_rate}_*.opus")) if AUDIO_CACHE_DIR.exists() else []
-        valid_sr = [f for f in matches_sr if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name]
-        if valid_sr:
-            cache_file = valid_sr[0]
-        else:
-            matches = list(AUDIO_CACHE_DIR.glob(f"{safe_vid}_*.opus")) if AUDIO_CACHE_DIR.exists() else []
-            valid = [f for f in matches if f.is_file() and f.stat().st_size > 10240 and ".tmp." not in f.name]
-            if valid:
-                cache_file = valid[0]
-                m_sr = re.search(r"_(\d+)_\w+\.opus$", cache_file.name)
-                if m_sr:
-                    try:
-                        sample_rate = int(m_sr.group(1))
-                    except Exception:
-                        pass
+    cache_preferred_br = selected_br
+    if (
+        is_playlist_track
+        and playlist_item
+        and sample_rate == 24000
+        and (not br or br.strip().lower() == "auto")
+        and playlist_item.get("audio_quality")
+    ):
+        cache_preferred_br = normalize_audio_quality(playlist_item.get("audio_quality"))
+
+    cache_file = None
+    cache_sample_rate = sample_rate
+    cache_bitrate = cache_preferred_br
+    if is_playlist_track:
+        cache_file, cache_sample_rate, cache_bitrate = _select_playlist_cache_file(
+            video_id, sample_rate, cache_preferred_br
+        )
 
     # Fast Path: Jika lagu ada di cache playlist dan diputar dari awal (start == 0)
     # Langsung stream dari disk (0% CPU, no yt-dlp, no FFmpeg)!
-    if is_playlist_track and start == 0.0 and cache_file.is_file() and cache_file.stat().st_size > 10240:
+    if is_playlist_track and start == 0.0 and cache_file is not None:
         logger.info(
-            f"Serving CACHED playlist audio for {video_id} (size={cache_file.stat().st_size}B, file={cache_file.name}, sr={sample_rate}Hz)"
+            f"Serving CACHED playlist audio for {video_id} (size={cache_file.stat().st_size}B, file={cache_file.name}, sr={cache_sample_rate}Hz, br={cache_bitrate})"
         )
         return StreamingResponse(
             _stream_cached_opus_audio(
                 video_id=video_id,
                 cache_path=cache_file,
-                bitrate=selected_br,
-                sample_rate=sample_rate,
+                bitrate=cache_bitrate,
+                sample_rate=cache_sample_rate,
                 user_id=user_id,
                 username=username,
                 title=title or f"Playlist Track {video_id}",
@@ -1008,11 +1052,11 @@ async def audio_stream_ogg_opus(
                 "Pragma": "no-cache",
                 "Expires": "0",
                 "Accept-Ranges": "none",
-                "X-Adaptive-Bitrate": selected_br,
+                "X-Adaptive-Bitrate": cache_bitrate,
                 "X-Adaptive-RSSI": str(rssi if rssi is not None else "N/A"),
                 "X-Device-MAC": device_mac or "none",
                 "X-Device-Chip": detected_chip or "unknown",
-                "X-Audio-Sample-Rate": str(sample_rate),
+                "X-Audio-Sample-Rate": str(cache_sample_rate),
                 "X-Audio-Cache": "HIT",
                 "X-MAC-Status": "Tersimpan OK" if device_mac else "none",
             }

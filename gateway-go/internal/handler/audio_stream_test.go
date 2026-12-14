@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -151,5 +153,41 @@ func TestYouTubeAudioHandlerWithFFmpeg(t *testing.T) {
 				t.Fatalf("did not decode all six seconds of audio: %d PCM bytes, %v", len(pcm), err)
 			}
 		})
+	}
+}
+
+func TestFindPlaylistCacheFileSelection(t *testing.T) {
+	dir := t.TempDir()
+	vid := "CACHE_SEL_01"
+	payload := append([]byte("OggS"), bytes.Repeat([]byte("A"), 12000)...)
+
+	f16 := filepath.Join(dir, fmt.Sprintf("%s_16000_16k.opus", vid))
+	f24 := filepath.Join(dir, fmt.Sprintf("%s_24000_24k.opus", vid))
+	f48 := filepath.Join(dir, fmt.Sprintf("%s_24000_48k.opus", vid))
+	for _, p := range []string{f16, f24, f48} {
+		if err := os.WriteFile(p, payload, 0o600); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+
+	got16, sr16, br16 := findPlaylistCacheFile(dir, vid, 16000, "16k")
+	if got16 != f16 || sr16 != 16000 || br16 != "16k" {
+		t.Fatalf("C3 lookup = (%s, %d, %s), want 16000/16k", got16, sr16, br16)
+	}
+
+	got24, sr24, br24 := findPlaylistCacheFile(dir, vid, 24000, "24k")
+	if got24 != f24 || sr24 != 24000 || br24 != "24k" {
+		t.Fatalf("S3 24k lookup = (%s, %d, %s), want 24000/24k", got24, sr24, br24)
+	}
+
+	got48, sr48, br48 := findPlaylistCacheFile(dir, vid, 24000, "48k")
+	if got48 != f48 || sr48 != 24000 || br48 != "48k" {
+		t.Fatalf("S3 48k lookup = (%s, %d, %s), want 24000/48k", got48, sr48, br48)
+	}
+
+	// If requested quality is absent for S3 (24000Hz), pick highest 24000Hz file rather than 16000_16k
+	gotFallback, srFallback, brFallback := findPlaylistCacheFile(dir, vid, 24000, "32k")
+	if gotFallback != f48 || srFallback != 24000 || brFallback != "48k" {
+		t.Fatalf("S3 fallback lookup = (%s, %d, %s), want 24000/48k", gotFallback, srFallback, brFallback)
 	}
 }

@@ -261,6 +261,10 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 				}
 			} else if isConfirmedVideoStream(cmd.StreamURL, normMAC) {
 				streamURL += "&mode=video"
+			} else if queuedURL, err := url.Parse(cmd.StreamURL); err == nil {
+				if brParam := strings.TrimSpace(queuedURL.Query().Get("br")); brParam != "" && !strings.Contains(strings.ToLower(chip), "c3") {
+					streamURL += "&br=" + url.QueryEscape(brParam)
+				}
 			}
 			_ = h.audioStore.AckCommand(ctx, ownerID, cmd.ID)
 

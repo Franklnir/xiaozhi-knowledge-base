@@ -125,7 +125,9 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     mac_param = f"&mac={user_mac}" if user_mac else ""
                     vid = matched_track.get("video_id", "")
                     title = matched_track.get("title", "")
-                    stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}"
+                    from xiaozhi.core.utils import normalize_audio_quality
+                    track_quality = normalize_audio_quality(matched_track.get("audio_quality"))
+                    stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}&br={track_quality}"
                     base = os.getenv("SERVER_BASE_URL", "").rstrip("/") or "https://xiaozhiscig.biz.id"
                     device_base = base.replace("https://", "http://") if user_mac else base
                     full_stream = f"{device_base}{stream_url}" if stream_url.startswith("/") else stream_url
@@ -150,7 +152,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     cache_note = ""
                     try:
                         from xiaozhi.services.audio_cache_worker import get_track_cache_status, enqueue_precache
-                        c_info = get_track_cache_status(vid)
+                        c_info = get_track_cache_status(vid, preferred_quality=track_quality)
                         cache_status = c_info.get("status", "uncached")
                         pct = c_info.get("percent", 0)
                         if cache_status == "ready":
@@ -162,7 +164,13 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                             try:
                                 import asyncio
                                 loop = asyncio.get_running_loop()
-                                loop.create_task(enqueue_precache(vid, matched_track.get("youtube_url", f"https://www.youtube.com/watch?v={vid}")))
+                                loop.create_task(
+                                    enqueue_precache(
+                                        vid,
+                                        matched_track.get("youtube_url", f"https://www.youtube.com/watch?v={vid}"),
+                                        bitrate=track_quality,
+                                    )
+                                )
                             except Exception:
                                 pass
                     except Exception as e_c:
@@ -961,7 +969,9 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             mac_param = f"&mac={user_mac}" if user_mac else ""
             vid = matched.get("video_id", "")
             title = matched.get("title", "")
-            stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}"
+            from xiaozhi.core.utils import normalize_audio_quality
+            track_quality = normalize_audio_quality(matched.get("audio_quality"))
+            stream_url = f"/api/audio/stream/{vid}?owner_id={owner_id}{mac_param}&br={track_quality}"
             base = os.getenv("SERVER_BASE_URL", "").rstrip("/") or "https://xiaozhiscig.biz.id"
             device_base = base.replace("https://", "http://") if user_mac else base
             full_stream = f"{device_base}{stream_url}" if stream_url.startswith("/") else stream_url
@@ -986,7 +996,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             cache_note = ""
             try:
                 from xiaozhi.services.audio_cache_worker import get_track_cache_status, enqueue_precache
-                c_info = get_track_cache_status(vid)
+                c_info = get_track_cache_status(vid, preferred_quality=track_quality)
                 cache_status = c_info.get("status", "uncached")
                 pct = c_info.get("percent", 0)
                 if cache_status == "ready":
@@ -998,7 +1008,13 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     try:
                         import asyncio
                         loop = asyncio.get_running_loop()
-                        loop.create_task(enqueue_precache(vid, matched.get("youtube_url", f"https://www.youtube.com/watch?v={vid}")))
+                        loop.create_task(
+                            enqueue_precache(
+                                vid,
+                                matched.get("youtube_url", f"https://www.youtube.com/watch?v={vid}"),
+                                bitrate=track_quality,
+                            )
+                        )
                     except Exception:
                         pass
             except Exception as e_c:
@@ -1061,7 +1077,9 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 heading = f"Playlist Anda berisi {len(music)} lagu dan {len(radios)} stasiun radio."
             summary = []
             for i, t in enumerate(tracks):
-                c_info = get_track_cache_status(t.get("video_id", ""))
+                vid = t.get("video_id", "")
+                pref_q = None if is_radio_id(vid) else t.get("audio_quality")
+                c_info = get_track_cache_status(vid, preferred_quality=pref_q)
                 c_status = c_info.get("status", "uncached")
                 if c_status == "ready":
                     c_tag = " [Siap Lancar ⚡]"
@@ -1169,10 +1187,12 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             if clean_q and not is_generic_playlist_query(clean_q) and hasattr(store, "find_playlist_track_by_query"):
                 matched = store.find_playlist_track_by_query(owner_id, clean_q)
                 if matched:
+                    from xiaozhi.services.radio_service import is_radio_id
                     vid = matched.get("video_id", "")
                     title = matched.get("title", "")
                     track_no = matched.get("track_number", 1)
-                    c_info = get_track_cache_status(vid)
+                    pref_q = None if is_radio_id(vid) else matched.get("audio_quality")
+                    c_info = get_track_cache_status(vid, preferred_quality=pref_q)
                     c_status = c_info.get("status", "uncached")
                     pct = c_info.get("percent", 0)
 
@@ -1218,10 +1238,12 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             all_statuses = []
 
             for t in all_tracks:
+                from xiaozhi.services.radio_service import is_radio_id
                 vid = t.get("video_id", "")
                 t_no = t.get("track_number", 1)
                 t_title = t.get("title", "")
-                c_info = get_track_cache_status(vid)
+                pref_q = None if is_radio_id(vid) else t.get("audio_quality")
+                c_info = get_track_cache_status(vid, preferred_quality=pref_q)
                 c_status = c_info.get("status", "uncached")
                 if c_status == "live":
                     continue

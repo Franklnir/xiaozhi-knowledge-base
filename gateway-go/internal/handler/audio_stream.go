@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -271,6 +272,80 @@ type InternalResolveResponse struct {
 	Error     string `json:"error,omitempty"`
 }
 
+var cacheFilenameProfileRegex = regexp.MustCompile(`_(\d+)_(\d+k)\.opus$`)
+
+func parseCacheFilenameProfile(path string) (int, int, string) {
+	m := cacheFilenameProfileRegex.FindStringSubmatch(filepath.Base(path))
+	if len(m) != 3 {
+		return 0, 0, ""
+	}
+	sr, _ := strconv.Atoi(m[1])
+	kbps, _ := strconv.Atoi(strings.TrimSuffix(m[2], "k"))
+	return sr, kbps, m[2]
+}
+
+func isValidCacheFile(path string) bool {
+	if strings.Contains(filepath.Base(path), ".tmp.") {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.Size() > 10240
+}
+
+func findPlaylistCacheFile(cacheDir, safeVid string, sampleRate int, preferredBitrate string) (string, int, string) {
+	if cacheDir == "" || safeVid == "" {
+		return "", sampleRate, preferredBitrate
+	}
+	if sampleRate > 0 && preferredBitrate != "" {
+		exact := filepath.Join(cacheDir, fmt.Sprintf("%s_%d_%s.opus", safeVid, sampleRate, preferredBitrate))
+		if isValidCacheFile(exact) {
+			return exact, sampleRate, preferredBitrate
+		}
+	}
+
+	if sampleRate > 0 {
+		srMatches, _ := filepath.Glob(filepath.Join(cacheDir, fmt.Sprintf("%s_%d_*.opus", safeVid, sampleRate)))
+		sort.Slice(srMatches, func(i, j int) bool {
+			_, ki, _ := parseCacheFilenameProfile(srMatches[i])
+			_, kj, _ := parseCacheFilenameProfile(srMatches[j])
+			return ki > kj
+		})
+		for _, match := range srMatches {
+			if isValidCacheFile(match) {
+				_, _, br := parseCacheFilenameProfile(match)
+				if br == "" {
+					br = preferredBitrate
+				}
+				return match, sampleRate, br
+			}
+		}
+	}
+
+	allMatches, _ := filepath.Glob(filepath.Join(cacheDir, fmt.Sprintf("%s_*.opus", safeVid)))
+	sort.Slice(allMatches, func(i, j int) bool {
+		sri, ki, _ := parseCacheFilenameProfile(allMatches[i])
+		srj, kj, _ := parseCacheFilenameProfile(allMatches[j])
+		if sri != srj {
+			return sri > srj
+		}
+		return ki > kj
+	})
+	for _, match := range allMatches {
+		if isValidCacheFile(match) {
+			sr, _, br := parseCacheFilenameProfile(match)
+			if sr <= 0 {
+				sr = sampleRate
+			}
+			if br == "" {
+				br = preferredBitrate
+			}
+			return match, sr, br
+		}
+	}
+
+	return "", sampleRate, preferredBitrate
+}
+
 // HandleStream handles GET /api/audio/stream/{video_id}
 func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
 	videoID := chi.URLParam(r, "video_id")
@@ -394,59 +469,72 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 	safeVid := safeFilenameRegex.ReplaceAllString(videoID, "_")
 
 	// 1. FAST PATH: Check local disk cache (Playlist track already transcoded)
-	cachePattern := filepath.Join(h.cfg.AudioCacheDir, fmt.Sprintf("%s_*.opus", safeVid))
-	if isVideo {
-		cachePattern = filepath.Join(h.cfg.AudioCacheDir, fmt.Sprintf("%s_%d_%s.opus", safeVid, sampleRate, bitrate))
+	preferredCacheBitrate := bitrate
+	if !isVideo && sampleRate == 24000 && (strings.TrimSpace(requestedBr) == "" || strings.EqualFold(strings.TrimSpace(requestedBr), "auto")) {
+		if trackQuality := h.audioStore.GetPlaylistAudioQuality(r.Context(), ownerID, videoID); trackQuality != "" {
+			preferredCacheBitrate = trackQuality
+		}
 	}
-	matches, _ := filepath.Glob(cachePattern)
-	if len(matches) > 0 {
-		for _, match := range matches {
-			fi, err := os.Stat(match)
-			if err == nil && fi.Size() > 10240 {
-				log.Printf("[AUDIO CACHE HIT] Serving cached audio for %s (size=%d bytes, file=%s, seek=%.2fs)", videoID, fi.Size(), match, startSec)
 
-				var streamReader io.Reader
-				var cmd *exec.Cmd
+	var cachedFile string
+	cacheSampleRate := sampleRate
+	cacheBitrate := preferredCacheBitrate
+	if isVideo {
+		exactVideoCache := filepath.Join(h.cfg.AudioCacheDir, fmt.Sprintf("%s_%d_%s.opus", safeVid, sampleRate, bitrate))
+		if isValidCacheFile(exactVideoCache) {
+			cachedFile = exactVideoCache
+		}
+	} else {
+		cachedFile, cacheSampleRate, cacheBitrate = findPlaylistCacheFile(h.cfg.AudioCacheDir, safeVid, sampleRate, preferredCacheBitrate)
+	}
 
-				if startSec == 0 {
-					f, fErr := os.Open(match)
-					if fErr != nil {
-						continue
-					}
+	if cachedFile != "" {
+		fi, err := os.Stat(cachedFile)
+		if err == nil && fi.Size() > 10240 {
+			log.Printf("[AUDIO CACHE HIT] Serving cached audio for %s (size=%d bytes, file=%s, sr=%d, br=%s, seek=%.2fs)", videoID, fi.Size(), cachedFile, cacheSampleRate, cacheBitrate, startSec)
+
+			var streamReader io.Reader
+			var cmd *exec.Cmd
+
+			if startSec == 0 {
+				f, fErr := os.Open(cachedFile)
+				if fErr == nil {
 					defer f.Close()
 					streamReader = f
-				} else {
-					// Fast local SSD seek using ffmpeg stream copy: takes only ~20ms
-					cmd = exec.CommandContext(r.Context(), "ffmpeg", "-ss", fmt.Sprintf("%.2f", startSec), "-i", match, "-c", "copy", "-f", "ogg", "pipe:1")
-					stdout, pErr := cmd.StdoutPipe()
-					if pErr != nil || cmd.Start() != nil {
-						log.Printf("[AUDIO CACHE ERROR] Failed to start ffmpeg seek for %s: %v", videoID, pErr)
-						http.Error(w, "Failed to seek audio", http.StatusInternalServerError)
-						return
-					}
-
-					// Verify seek offset: if startSec is at or beyond track EOF, ffmpeg writes only Ogg container header (~2376B) with 0 audio frames
-					buf := make([]byte, 4096)
-					n, readErr := io.ReadAtLeast(stdout, buf, 2600)
-					if n < 2600 && (readErr == io.EOF || readErr == io.ErrUnexpectedEOF) {
-						if cmd.Process != nil {
-							_ = cmd.Process.Kill()
-						}
-						_ = cmd.Wait()
-						log.Printf("[AUDIO CACHE EOF] Seek %.2fs is at/beyond track duration for %s (read only %d bytes)", startSec, videoID, n)
-						http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
-						return
-					}
-					streamReader = io.MultiReader(bytes.NewReader(buf[:n]), stdout)
+				}
+			} else {
+				// Fast local SSD seek using ffmpeg stream copy: takes only ~20ms
+				cmd = exec.CommandContext(r.Context(), "ffmpeg", "-ss", fmt.Sprintf("%.2f", startSec), "-i", cachedFile, "-c", "copy", "-f", "ogg", "pipe:1")
+				stdout, pErr := cmd.StdoutPipe()
+				if pErr != nil || cmd.Start() != nil {
+					log.Printf("[AUDIO CACHE ERROR] Failed to start ffmpeg seek for %s: %v", videoID, pErr)
+					http.Error(w, "Failed to seek audio", http.StatusInternalServerError)
+					return
 				}
 
+				// Verify seek offset: if startSec is at or beyond track EOF, ffmpeg writes only Ogg container header (~2376B) with 0 audio frames
+				buf := make([]byte, 4096)
+				n, readErr := io.ReadAtLeast(stdout, buf, 2600)
+				if n < 2600 && (readErr == io.EOF || readErr == io.ErrUnexpectedEOF) {
+					if cmd.Process != nil {
+						_ = cmd.Process.Kill()
+					}
+					_ = cmd.Wait()
+					log.Printf("[AUDIO CACHE EOF] Seek %.2fs is at/beyond track duration for %s (read only %d bytes)", startSec, videoID, n)
+					http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				streamReader = io.MultiReader(bytes.NewReader(buf[:n]), stdout)
+			}
+
+			if streamReader != nil {
 				w.Header().Set("Content-Type", "audio/ogg")
 				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 				w.Header().Set("Pragma", "no-cache")
 				w.Header().Set("Expires", "0")
 				w.Header().Set("Accept-Ranges", "none")
-				w.Header().Set("X-Adaptive-Bitrate", bitrate)
-				w.Header().Set("X-Audio-Sample-Rate", strconv.Itoa(sampleRate))
+				w.Header().Set("X-Adaptive-Bitrate", cacheBitrate)
+				w.Header().Set("X-Audio-Sample-Rate", strconv.Itoa(cacheSampleRate))
 				w.Header().Set("X-Audio-Cache", "HIT")
 				w.Header().Set("X-Device-MAC", mac)
 				w.WriteHeader(http.StatusOK)
@@ -456,16 +544,19 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 					flusher.Flush()
 				}
 
-				title := h.audioStore.GetTitleForVideo(r.Context(), videoID)
+				title := ""
+				if h.audioStore != nil {
+					title = h.audioStore.GetTitleForVideo(r.Context(), videoID)
+				}
 				if title == "" {
 					title = fmt.Sprintf("Cached Track %s", videoID)
 				}
-				sessionID := h.notifyPlaybackStart(r.Context(), ownerID, videoID, title, mac, bitrate, chip)
+				sessionID := h.notifyPlaybackStart(r.Context(), ownerID, videoID, title, mac, cacheBitrate, chip)
 				if videoCommandID != 0 {
 					_ = h.audioStore.AckCommand(r.Context(), ownerID, videoCommandID)
 				}
 
-				totalBytes, streamErr := streamAudio(r.Context(), w, streamReader, flusher, bitrate, sessionID, ownerID)
+				totalBytes, streamErr := streamAudio(r.Context(), w, streamReader, flusher, cacheBitrate, sessionID, ownerID)
 				if cmd != nil {
 					if cmd.Process != nil {
 						_ = cmd.Process.Kill()
