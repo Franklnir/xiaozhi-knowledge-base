@@ -6,7 +6,6 @@ demuxes Ogg container on the server, and streams raw Opus frames via WebSocket.
 
 import asyncio
 import logging
-import os
 import shutil
 import time
 from typing import AsyncGenerator, Optional
@@ -29,8 +28,27 @@ if yt_dlp:
         _FFMPEG_PATH = shutil.which("ffmpeg")
 
 
+PRECACHE_YTDLP_FORMAT = "bestaudio[abr<=160][acodec!=none]/bestaudio[acodec!=none]/bestaudio/best"
+
+
 def get_ffmpeg_binary() -> Optional[str]:
     return _FFMPEG_PATH or shutil.which("ffmpeg")
+
+
+def pick_audio_stream_url_from_info(info: dict) -> Optional[str]:
+    """Extract the best audio-only stream URL from a yt-dlp info dictionary."""
+    if not isinstance(info, dict):
+        return None
+    stream_url = info.get("url")
+    if stream_url:
+        return stream_url
+    formats = info.get("formats") or []
+    audio_formats = [f for f in formats if f.get("acodec") != "none" and f.get("url")]
+    if audio_formats:
+        return audio_formats[-1]["url"]
+    if formats:
+        return formats[-1].get("url")
+    return None
 
 
 async def extract_audio_url(video_id: str, target_url: Optional[str] = None) -> tuple[Optional[str], str]:
@@ -45,7 +63,7 @@ async def extract_audio_url(video_id: str, target_url: Optional[str] = None) -> 
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
-            "format": "bestaudio/best",
+            "format": PRECACHE_YTDLP_FORMAT,
             "extractaudio": True,
             "socket_timeout": 15,
         }
@@ -61,15 +79,7 @@ async def extract_audio_url(video_id: str, target_url: Optional[str] = None) -> 
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(query, download=False)
-
-            stream_url = info.get("url")
-            if not stream_url and info.get("formats"):
-                audio_formats = [f for f in info["formats"] if f.get("acodec") != "none" and f.get("url")]
-                if audio_formats:
-                    stream_url = audio_formats[-1]["url"]
-                else:
-                    stream_url = info["formats"][-1].get("url")
-            return stream_url, info.get("title", "")
+            return pick_audio_stream_url_from_info(info), (info.get("title", "") if isinstance(info, dict) else "")
 
     return await loop.run_in_executor(None, _extract)
 
@@ -198,8 +208,8 @@ async def stream_video_to_websocket(
     logger.info("Mulai FFmpeg Opus stream untuk %s (%s) @ %d Hz", video_id, title, sample_rate)
     proc = await asyncio.create_subprocess_exec(
         *cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL
     )
 
     abort_event = asyncio.Event()

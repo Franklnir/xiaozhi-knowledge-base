@@ -273,3 +273,115 @@ def test_playlist_template_contains_audio_quality_controls():
     assert 'name="editAudioQuality"' in html
     assert 'Sedang (24k)' in html
     assert 'Tinggi (48k)' in html
+
+
+def test_enqueue_precache_supersedes_queued_and_active_quality_change(tmp_path):
+    vid_q = "QUEUE_SWITCH_01"
+    vid_a = "ACTIVE_SWITCH_01"
+
+    async def _run():
+        with patch.object(audio_cache_worker, "AUDIO_CACHE_DIR", tmp_path), \
+             patch.object(audio_cache_worker, "_ensure_worker_running", return_value=None):
+            # 1. Changing quality while waiting in queue updates target in place
+            audio_cache_worker.delete_track_cache(vid_q)
+            ok1 = await audio_cache_worker.enqueue_precache(vid_q, f"https://youtu.be/{vid_q}", bitrate="24k")
+            assert ok1 is True
+            assert audio_cache_worker._queued_requests[vid_q] == "24k"
+
+            # Same quality -> ignored
+            assert await audio_cache_worker.enqueue_precache(vid_q, f"https://youtu.be/{vid_q}", bitrate="24k") is False
+            # Different quality -> updates queued target to 48k
+            ok2 = await audio_cache_worker.enqueue_precache(vid_q, f"https://youtu.be/{vid_q}", bitrate="48k")
+            assert ok2 is True
+            assert audio_cache_worker._queued_requests[vid_q] == "48k"
+            assert audio_cache_worker._progress_state[vid_q]["audio_quality"] == "48k"
+
+            # 2. Changing quality while actively downloading kills stale proc and queues replacement
+            audio_cache_worker.delete_track_cache(vid_a)
+            fake_proc = MagicMock()
+            fake_proc.kill = MagicMock()
+            audio_cache_worker._active_downloads.add(vid_a)
+            audio_cache_worker._active_qualities[vid_a] = "24k"
+            audio_cache_worker._active_processes[vid_a] = fake_proc
+            audio_cache_worker._progress_state[vid_a] = {"status": "downloading", "percent": 40, "audio_quality": "24k"}
+
+            # Same quality -> ignored, proc not killed
+            assert await audio_cache_worker.enqueue_precache(vid_a, f"https://youtu.be/{vid_a}", bitrate="24k") is False
+            fake_proc.kill.assert_not_called()
+
+            # Switch to 48k -> kills active 24k proc and queues 48k
+            switched = await audio_cache_worker.enqueue_precache(vid_a, f"https://youtu.be/{vid_a}", bitrate="48k")
+            assert switched is True
+            fake_proc.kill.assert_called_once()
+            assert vid_a in audio_cache_worker._cancelled_downloads
+            assert vid_a in audio_cache_worker._queue_set
+            assert audio_cache_worker._queued_requests[vid_a] == "48k"
+            assert audio_cache_worker._progress_state[vid_a]["audio_quality"] == "48k"
+
+            # Drain test items cleanly from module queue
+            audio_cache_worker.delete_track_cache(vid_q)
+            audio_cache_worker.delete_track_cache(vid_a)
+            while not audio_cache_worker._queue.empty():
+                audio_cache_worker._queue.get_nowait()
+                audio_cache_worker._queue.task_done()
+
+    asyncio.run(_run())
+
+
+def test_precache_reuses_extracted_url_and_uses_fast_opus_compression(tmp_path):
+    import yt_dlp
+
+    vid = "FAST_REUSE_01"
+    url = f"https://www.youtube.com/watch?v={vid}"
+    fake_info = {
+        "id": vid,
+        "title": "Fast Reuse Song",
+        "duration": 180,
+        "is_live": False,
+        "uploader": "Artist",
+        "url": "https://cdn.example.com/audio_128k.webm",
+    }
+
+    captured_cmds = []
+
+    async def fake_subprocess(*args, **kwargs):
+        cmd_list = list(args)
+        captured_cmds.append(cmd_list)
+        # Dual-profile build: write both tmp outputs present in command
+        for item in cmd_list:
+            if item.endswith(".opus") and ".tmp." in item:
+                Path(item).write_bytes(b"OggS" + b"F" * 14000)
+
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.stdout = MagicMock()
+        proc.stdout.readline = AsyncMock(side_effect=[b"progress=end\n", b""])
+        proc.wait = AsyncMock(return_value=0)
+        proc.kill = MagicMock()
+        return proc
+
+    async def _run():
+        audio_cache_worker._extracted_url_cache.clear()
+        with patch.object(yt_dlp.YoutubeDL, "extract_info", return_value=fake_info):
+            res = audio_cache_worker.check_media_duration_limit(url, max_seconds=4200, platform="youtube")
+            assert res["valid"] is True
+
+        extract_spy = AsyncMock(side_effect=AssertionError("extract_audio_url should not be called when cached URL is fresh"))
+        with patch.object(audio_cache_worker, "AUDIO_CACHE_DIR", tmp_path), \
+             patch("xiaozhi.services.youtube_streamer.extract_audio_url", new=extract_spy), \
+             patch("shutil.which", return_value="/usr/bin/ffmpeg"), \
+             patch("asyncio.create_subprocess_exec", side_effect=fake_subprocess):
+            await audio_cache_worker._execute_download_and_cache(
+                video_id=vid,
+                youtube_url=url,
+                bitrate="48k",
+            )
+
+    asyncio.run(_run())
+    assert len(captured_cmds) == 1
+    cmd = captured_cmds[0]
+    assert "https://cdn.example.com/audio_128k.webm" in cmd
+    assert "-compression_level" in cmd and "2" in cmd
+    assert "16k" in cmd and "48k" in cmd
+    assert (tmp_path / f"{vid}_16000_16k.opus").is_file()
+    assert (tmp_path / f"{vid}_24000_48k.opus").is_file()

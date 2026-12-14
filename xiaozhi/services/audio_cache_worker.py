@@ -13,6 +13,7 @@ from xiaozhi.core.utils import (
     normalize_tiktok_url_for_ytdlp,
 )
 from xiaozhi.services.radio_service import is_radio_id
+from xiaozhi.services.youtube_streamer import PRECACHE_YTDLP_FORMAT, pick_audio_stream_url_from_info
 
 logger = logging.getLogger("xiaozhi.audio_cache_worker")
 
@@ -29,10 +30,39 @@ except Exception:
 
 _queue: asyncio.Queue = asyncio.Queue()
 _queue_set: Set[str] = set()
+_queued_requests: Dict[str, str] = {}
 _active_downloads: Set[str] = set()
+_active_qualities: Dict[str, str] = {}
+_cancelled_downloads: Set[str] = set()
 _progress_state: Dict[str, Dict[str, Any]] = {}
 _active_processes: Dict[str, Any] = {}
+_extracted_url_cache: Dict[str, tuple[str, float]] = {}
+_EXTRACTED_URL_TTL_SEC = 120.0
 _worker_task: Optional[asyncio.Task] = None
+
+
+def _store_extracted_url(keys: List[str], stream_url: Optional[str]) -> None:
+    if not stream_url:
+        return
+    now = time.monotonic()
+    if len(_extracted_url_cache) > 128:
+        expired = [k for k, (_, ts) in _extracted_url_cache.items() if now - ts > _EXTRACTED_URL_TTL_SEC]
+        for k in expired:
+            _extracted_url_cache.pop(k, None)
+    for k in keys:
+        if k:
+            _extracted_url_cache[k] = (stream_url, now)
+
+
+def _pop_cached_source_url(video_id: str, youtube_url: str) -> Optional[str]:
+    now = time.monotonic()
+    for key in (youtube_url.strip(), video_id.strip()):
+        if not key:
+            continue
+        entry = _extracted_url_cache.pop(key, None)
+        if entry and (now - entry[1]) <= _EXTRACTED_URL_TTL_SEC:
+            return entry[0]
+    return None
 _cache_semaphore = asyncio.Semaphore(1)
 
 
@@ -74,7 +104,8 @@ def check_media_duration_limit(
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
-        "extract_flat": True,
+        "extract_flat": "in_playlist",
+        "format": PRECACHE_YTDLP_FORMAT,
         "socket_timeout": 8,
     }
 
@@ -146,6 +177,10 @@ def check_media_duration_limit(
                     "artist": artist,
                     "error": f"Durasi audio ({dur_text}) melebihi batas maksimal {max_text}. Video di atas {max_text} tidak dapat disimpan ke playlist.",
                 }
+
+            stream_url = pick_audio_stream_url_from_info(info)
+            vid_key = str(info.get("id") or "").strip()
+            _store_extracted_url([media_url.strip(), target_url, vid_key], stream_url)
 
             return {
                 "valid": True,
@@ -291,7 +326,10 @@ def delete_track_cache(video_id: str) -> int:
 
     # 2. Clean in-memory tracking
     _queue_set.discard(safe_vid)
+    _queued_requests.pop(safe_vid, None)
     _active_downloads.discard(safe_vid)
+    _active_qualities.pop(safe_vid, None)
+    _cancelled_downloads.discard(safe_vid)
     _progress_state.pop(safe_vid, None)
 
     # 3. Delete matching files on disk
@@ -338,13 +376,18 @@ async def _worker_loop():
             break
 
         vid = item["video_id"]
+        if vid not in _queue_set and vid not in _queued_requests:
+            _queue.task_done()
+            continue
+
         youtube_url = item["youtube_url"]
-        sample_rate = item.get("sample_rate", 16000)
-        bitrate = item.get("bitrate", "16k")
+        sample_rate = item.get("sample_rate", 24000)
+        bitrate = _queued_requests.pop(vid, item.get("bitrate", "24k"))
         duration_sec = item.get("duration_sec")
 
         _queue_set.discard(vid)
         _active_downloads.add(vid)
+        _active_qualities[vid] = bitrate
 
         try:
             async with _cache_semaphore:
@@ -359,6 +402,7 @@ async def _worker_loop():
             logger.exception("Precache task error for %s: %s", vid, exc)
         finally:
             _active_downloads.discard(vid)
+            _active_qualities.pop(vid, None)
             _queue.task_done()
 
 
@@ -405,7 +449,15 @@ async def _execute_download_and_cache(
 
     from xiaozhi.services.youtube_streamer import extract_audio_url
 
-    source_url, extracted_title = await extract_audio_url(video_id, target_url=youtube_url)
+    source_url = _pop_cached_source_url(safe_vid, youtube_url)
+    if source_url:
+        logger.info("Precache: reusing yt-dlp audio URL for %s", video_id)
+    else:
+        source_url, _ = await extract_audio_url(video_id, target_url=youtube_url)
+    if safe_vid in _cancelled_downloads:
+        _cancelled_downloads.discard(safe_vid)
+        logger.info("Precache superseded before transcode for %s (%s)", video_id, s3_bitrate)
+        return
     if not source_url:
         logger.warning("Precache: failed to extract audio stream for %s (%s)", video_id, youtube_url)
         _progress_state[safe_vid] = {
@@ -456,7 +508,7 @@ async def _execute_download_and_cache(
             "-c:a", "libopus",
             "-b:a", br_val,
             "-vbr", "on",
-            "-compression_level", "5",
+            "-compression_level", "2",
             "-application", "audio",
             "-threads", "1",
             str(tmp_out),
@@ -493,6 +545,9 @@ async def _execute_download_and_cache(
             k = k.strip()
             v = v.strip()
 
+            if safe_vid in _cancelled_downloads:
+                continue
+
             if k == "out_time_us":
                 try:
                     cur_us = int(v)
@@ -523,6 +578,14 @@ async def _execute_download_and_cache(
                 }
 
         await proc.wait()
+
+        if safe_vid in _cancelled_downloads:
+            _cancelled_downloads.discard(safe_vid)
+            for _, _, tmp_out, _ in profiles_to_build:
+                if tmp_out.exists():
+                    tmp_out.unlink(missing_ok=True)
+            logger.info("Precache aborted cleanly due to quality change for %s (%s)", video_id, s3_bitrate)
+            return
 
         saved_paths = []
         for _, _, tmp_out, final_out in profiles_to_build:
@@ -566,6 +629,10 @@ async def _execute_download_and_cache(
         for _, _, tmp_out, _ in profiles_to_build:
             if tmp_out.exists():
                 tmp_out.unlink(missing_ok=True)
+        if safe_vid in _cancelled_downloads:
+            _cancelled_downloads.discard(safe_vid)
+            logger.info("Precache aborted cleanly due to quality change for %s (%s)", video_id, s3_bitrate)
+            return
         _progress_state[safe_vid] = {
             "status": "error",
             "percent": 0,
@@ -597,10 +664,37 @@ async def enqueue_precache(
     if status["is_cached"] or status["status"] == "live":
         return False
 
-    if safe_vid in _queue_set or safe_vid in _active_downloads:
-        return False
+    # If still waiting in queue, update its target quality in place (or skip if unchanged).
+    if safe_vid in _queue_set:
+        if _queued_requests.get(safe_vid) == target_quality:
+            return False
+        _queued_requests[safe_vid] = target_quality
+        _progress_state[safe_vid] = {
+            "status": "downloading",
+            "percent": 0,
+            "audio_quality": target_quality,
+            "current_sec": 0.0,
+            "total_sec": duration_sec,
+            "updated_at": time.time(),
+        }
+        return True
+
+    # If actively downloading a different quality, cancel the stale transcode and queue the new one.
+    if safe_vid in _active_downloads:
+        running_quality = _active_qualities.get(safe_vid) or (_progress_state.get(safe_vid) or {}).get("audio_quality")
+        if running_quality == target_quality:
+            return False
+        _cancelled_downloads.add(safe_vid)
+        proc = _active_processes.get(safe_vid)
+        if proc:
+            try:
+                proc.kill()
+                logger.info("Superseding active precache %s (%s -> %s)", safe_vid, running_quality, target_quality)
+            except Exception:
+                pass
 
     _queue_set.add(safe_vid)
+    _queued_requests[safe_vid] = target_quality
     _progress_state[safe_vid] = {
         "status": "downloading",
         "percent": 0,
