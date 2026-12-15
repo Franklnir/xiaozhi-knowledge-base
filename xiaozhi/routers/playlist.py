@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 from urllib.request import Request as UrlRequest, urlopen
 
@@ -48,7 +49,29 @@ def _annotate_track_cache_status(track: Dict[str, Any]) -> Dict[str, Any]:
     track["is_cached"] = c_info.get("is_cached", False)
     track["cache_size"] = c_info.get("size_bytes", 0)
     track["cache_percent"] = c_info.get("percent", 100 if c_info.get("is_cached") else 0)
+    track["youtube_title"] = _get_youtube_display_title(track)
     return track
+
+
+_YOUTUBE_TITLE_CACHE: Dict[str, tuple[Optional[str], float]] = {}
+_YOUTUBE_TITLE_TTL_SEC = 24 * 3600
+
+
+def _get_youtube_display_title(track: Dict[str, Any]) -> str:
+    fallback = str(track.get("title") or "").strip()
+    video_url = str(track.get("youtube_url") or "").strip()
+    if not video_url or ("youtube.com" not in video_url and "youtu.be" not in video_url):
+        return fallback
+    cache_key = str(track.get("video_id") or video_url)
+    now = time.time()
+    cached = _YOUTUBE_TITLE_CACHE.get(cache_key)
+    if cached and (now - cached[1]) < _YOUTUBE_TITLE_TTL_SEC:
+        return cached[0] or fallback
+    fetched = _fetch_youtube_title_oembed(video_url)
+    if fetched:
+        _YOUTUBE_TITLE_CACHE[cache_key] = (fetched, now)
+        return fetched
+    return fallback
 
 
 def _fetch_youtube_title_oembed(video_url: str) -> Optional[str]:
