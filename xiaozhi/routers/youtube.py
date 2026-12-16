@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from xiaozhi.dependencies import get_current_user, get_store, require_user
 from xiaozhi.services.mcp_service import is_mcp_connected
-from xiaozhi.services.radio_service import is_radio_id, resolve_radio_playback
+from xiaozhi.services.radio_service import get_radio_station, is_radio_id, resolve_radio_playback
 from xiaozhi.core.utils import (
     is_generic_playlist_query,
     normalize_audio_quality,
@@ -965,6 +965,20 @@ async def audio_stream_ogg_opus(
     store = get_store()
     if is_radio_id(video_id):
         playback = resolve_radio_playback(store, video_id, request.query_params.get("radio_ticket", ""))
+        if playback is None:
+            device_mac = (
+                mac
+                or request.headers.get("X-Device-Mac", "")
+                or request.headers.get("X-Device-Id", "")
+                or request.headers.get("Device-Id", "")
+            )
+            if device_mac:
+                device_owner = _resolve_owner_for_device(store, device_mac, video_id=video_id)
+                if device_owner and hasattr(store, "find_playlist_track_by_video_id"):
+                    device_track = store.find_playlist_track_by_video_id(video_id, owner_id=device_owner)
+                    station = get_radio_station(video_id)
+                    if device_track and station and device_track.get("is_active", True):
+                        playback = (device_owner, device_track, station)
         if playback is None:
             raise HTTPException(status_code=403, detail="Sesi radio tidak valid. Minta Xiaozhi memutar ulang.")
         radio_owner, radio_track, station = playback
