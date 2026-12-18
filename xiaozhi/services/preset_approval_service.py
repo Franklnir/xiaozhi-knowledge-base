@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from xiaozhi.config import APP_SECRET_KEY, FIRMWARE_PRESET_SECRET
 from xiaozhi.marketplace.storage import storage_service, LOCAL_STORAGE_DIR
+from xiaozhi.services.clova_flasher_service import infer_flash_mode
 
 logger = logging.getLogger("xiaozhi.preset_approval")
 
@@ -116,6 +117,11 @@ def sanitize_preset_for_client(preset: Optional[Dict[str, Any]]) -> Optional[Dic
     clean_p.pop("enc_rel_path", None)
     clean_p.pop("storage_bucket", None)
     clean_p.pop("storage_key", None)
+    clean_p["flash_mode"] = infer_flash_mode(
+        preset_id=str(clean_p.get("id") or ""),
+        chip=str(clean_p.get("chip") or ""),
+        flash_mode=clean_p.get("flash_mode"),
+    )
 
     active_ver = str(clean_p.get("active_version") or "v001").strip()
     raw_versions = clean_p.get("versions", []) or []
@@ -268,6 +274,7 @@ def save_or_update_preset(
     filename: Optional[str] = None,
     admin_user: Optional[Dict[str, Any]] = None,
     changelog: str = "",
+    flash_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Tambah preset baru atau update preset yang sudah ada.
@@ -282,6 +289,7 @@ def save_or_update_preset(
     clean_chip = (chip or "ESP32-S3").strip()
     clean_offset = (offset or "0x0").strip()
     clean_desc = (description or "").strip()
+    resolved_flash_mode = infer_flash_mode(clean_id, clean_chip, flash_mode)
     admin_name = str((admin_user or {}).get("username") or "admin")
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -295,6 +303,7 @@ def save_or_update_preset(
         existing["title"] = clean_title
         existing["name"] = clean_title
         existing["chip"] = clean_chip
+        existing["flash_mode"] = resolved_flash_mode
         existing["offset"] = clean_offset
         existing["description"] = clean_desc
         existing["updated_at"] = now_iso
@@ -384,6 +393,7 @@ def save_or_update_preset(
             "title": clean_title,
             "name": clean_title,
             "chip": clean_chip,
+            "flash_mode": resolved_flash_mode,
             "offset": clean_offset,
             "description": clean_desc,
             "filename": default_fn,
@@ -1156,8 +1166,11 @@ def get_preset_version_binary(
             PROJECT_ROOT / "xiaozhi" / enc_rel,
             Path("xiaozhi") / enc_rel,
             BASE_DIR / "protected_assets" / "firmware" / Path(enc_rel).name,
-            PROJECT_ROOT / "xiaozhi" / "protected_assets" / "firmware" / "esp32_s3_n16r8_cam_full_factory.bin.enc",
         ])
+        if clean_id == "esp32s3_cam":
+            candidates.append(
+                PROJECT_ROOT / "xiaozhi" / "protected_assets" / "firmware" / "esp32_s3_n16r8_cam_full_factory.bin.enc"
+            )
 
         enc_path = None
         for cand in candidates:

@@ -38,6 +38,14 @@ from xiaozhi.services.mcp_service import is_mcp_connected, mcp_status_payload, m
 from xiaozhi.services.sse_service import stream_ai_chat
 from xiaozhi.services.community_chat_service import chat_hub
 from xiaozhi.services.flasher_tutorial import get_tutorial_video_id
+from xiaozhi.services.clova_flasher_service import (
+    consume_download_ticket,
+    infer_flash_mode,
+    issue_download_ticket,
+    record_flasher_audit,
+    resolve_request_id,
+)
+from xiaozhi.core.rate_limiter import check_rate_limit
 from xiaozhi.core.utils import utc_now
 
 logger = logging.getLogger("xiaozhi.community_chat")
@@ -692,32 +700,82 @@ async def web_flasher_page(
     )
 
 
+def _flasher_error(
+    status_code: int,
+    error_code: str,
+    message: str,
+    request_id: str,
+    *,
+    action: str = "flasher",
+    preset_id: str = "",
+    version: str = "",
+    user=None,
+    ip: str = "",
+    detail: str = "",
+) -> JSONResponse:
+    record_flasher_audit(
+        request_id=request_id,
+        action=action,
+        status_code=status_code,
+        preset_id=preset_id,
+        version=version,
+        user=user,
+        ip=ip,
+        error_code=error_code,
+        detail=detail or message,
+    )
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "success": False,
+            "error_code": error_code,
+            "message": message,
+            "detail": message,
+            "request_id": request_id,
+        },
+        headers={
+            "X-Request-ID": request_id,
+            "Cache-Control": "no-store, private",
+        },
+    )
+
+
 @router.get("/api/v1/flasher/preset/{preset_id}/status")
 async def get_preset_status_api(request: Request, preset_id: str):
+    req_id = resolve_request_id(request, prefix="req_sts")
     user = get_current_user(request)
-    return get_user_status(user, preset_id)
+    payload = get_user_status(user, preset_id)
+    if isinstance(payload, dict):
+        payload = dict(payload)
+        payload["request_id"] = req_id
+    return JSONResponse(content=payload, headers={"X-Request-ID": req_id})
 
 
 @router.post("/api/v1/flasher/preset/{preset_id}/flash-complete")
 async def record_preset_flash_complete_api(request: Request, preset_id: str):
+    req_id = resolve_request_id(request, prefix="req_flc")
+    client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
     if not user:
-        raise HTTPException(
-            status_code=401,
-            detail={
-                "success": False,
-                "error_code": "UNAUTHORIZED",
-                "message": "Silakan masuk terlebih dahulu untuk mencatat riwayat flash.",
-            },
+        return _flasher_error(
+            401,
+            "UNAUTHORIZED",
+            "Silakan masuk terlebih dahulu untuk mencatat riwayat flash.",
+            req_id,
+            action="flash_complete",
+            preset_id=preset_id,
+            ip=client_ip,
         )
     if not is_user_authorized(user, preset_id):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "success": False,
-                "error_code": "FORBIDDEN",
-                "message": "Akses Ditolak: Anda tidak memiliki izin lisensi untuk preset ini.",
-            },
+        return _flasher_error(
+            403,
+            "FORBIDDEN",
+            "Akses Ditolak: Anda tidak memiliki izin lisensi untuk preset ini.",
+            req_id,
+            action="flash_complete",
+            preset_id=preset_id,
+            user=user,
+            ip=client_ip,
         )
     try:
         body = await request.json()
@@ -726,36 +784,61 @@ async def record_preset_flash_complete_api(request: Request, preset_id: str):
         version = ""
 
     if not version or not re.match(r"^[a-zA-Z0-9_\.-]+$", version):
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "success": False,
-                "error_code": "INVALID_PARAMS",
-                "message": "Parameter versi firmware tidak valid.",
-            },
+        return _flasher_error(
+            400,
+            "INVALID_PARAMS",
+            "Parameter versi firmware tidak valid.",
+            req_id,
+            action="flash_complete",
+            preset_id=preset_id,
+            version=version,
+            user=user,
+            ip=client_ip,
         )
 
     res = record_user_flash(user, preset_id, version)
     if not res.get("success"):
-        code = res.get("error_code")
+        code = res.get("error_code") or "FLASH_RECORD_ERROR"
         status_code = 404 if code in ("NOT_FOUND", "VERSION_NOT_FOUND") else (403 if code == "FORBIDDEN" else 400)
-        raise HTTPException(status_code=status_code, detail=res)
-    return res
+        return _flasher_error(
+            status_code,
+            code,
+            str(res.get("message") or "Gagal mencatat riwayat flash."),
+            req_id,
+            action="flash_complete",
+            preset_id=preset_id,
+            version=version,
+            user=user,
+            ip=client_ip,
+        )
+    res = dict(res)
+    res["request_id"] = req_id
+    record_flasher_audit(
+        request_id=req_id,
+        action="flash_complete",
+        status_code=200,
+        preset_id=preset_id,
+        version=version,
+        user=user,
+        ip=client_ip,
+        detail="Riwayat flash berhasil dicatat",
+    )
+    return JSONResponse(content=res, headers={"X-Request-ID": req_id})
 
 
 @router.post("/api/v1/flasher/preset/claim")
 async def claim_preset_code_api(request: Request):
     user = get_current_user(request)
-    trace_id = request.headers.get("X-Request-Id") or f"req_claim_{secrets.token_hex(6)}"
+    trace_id = resolve_request_id(request, prefix="req_claim")
+    client_ip = request.client.host if request.client else ""
     if not user:
-        raise HTTPException(
-            status_code=401,
-            detail={
-                "success": False,
-                "request_id": trace_id,
-                "error_code": "UNAUTHORIZED",
-                "message": "Silakan masuk terlebih dahulu untuk mengklaim kode lisensi."
-            }
+        return _flasher_error(
+            401,
+            "UNAUTHORIZED",
+            "Silakan masuk terlebih dahulu untuk mengklaim kode lisensi.",
+            trace_id,
+            action="claim_code",
+            ip=client_ip,
         )
     try:
         body = await request.json()
@@ -763,32 +846,345 @@ async def claim_preset_code_api(request: Request):
     except Exception:
         code = ""
     res = redeem_claim_code(code, user, request_id=trace_id)
-    return res
+    record_flasher_audit(
+        request_id=trace_id,
+        action="claim_code",
+        status_code=200 if res.get("success") else 400,
+        preset_id=str(res.get("preset_id") or ""),
+        user=user,
+        ip=client_ip,
+        error_code=str(res.get("error_code") or ""),
+        detail=str(res.get("message") or ""),
+    )
+    return JSONResponse(content=res, headers={"X-Request-ID": trace_id})
 
 
-@router.get("/api/v1/flasher/preset/{preset_id}/stream")
-async def stream_preset_binary_api(request: Request, preset_id: str, version: Optional[str] = None):
+@router.post("/api/v1/flasher/preset/{preset_id}/download-ticket")
+async def create_preset_download_ticket_api(request: Request, preset_id: str):
+    """Issue a short-lived, single-use, user-bound HMAC download ticket for Clova/licensed presets."""
+    req_id = resolve_request_id(request, prefix="req_tkt")
+    client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "AUTH_REQUIRED",
+            "Silakan masuk terlebih dahulu untuk membuat tiket unduhan berlisensi.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            ip=client_ip,
+        )
     if not is_user_authorized(user, preset_id):
-        raise HTTPException(
-            status_code=403,
-            detail="Akses Ditolak: Preset komersial ini membutuhkan izin lisensi dari Administrator atau klaim kode sekali pakai. Silakan masukkan kode lisensi atau ajukan izin akses.",
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses Ditolak: Lisensi untuk preset ini belum aktif.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            user=user,
+            ip=client_ip,
         )
 
-    clean_version = (version or "").strip()
+    rate_key = f"flasher_ticket:{user.get('id') or user.get('username')}:{client_ip}"
+    if not check_rate_limit(rate_key, limit=12, window_seconds=600):
+        return _flasher_error(
+            429,
+            "DOWNLOAD_RATE_LIMITED",
+            "Batas permintaan tiket unduhan sementara tercapai. Coba lagi dalam beberapa menit.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            user=user,
+            ip=client_ip,
+        )
+
+    try:
+        body = await request.json()
+        clean_version = str((body or {}).get("version") or "").strip()
+    except Exception:
+        clean_version = ""
+
     if clean_version and not re.match(r"^[a-zA-Z0-9_\.-]+$", clean_version):
-        raise HTTPException(status_code=400, detail="Parameter versi firmware tidak valid.")
+        return _flasher_error(
+            400,
+            "INVALID_VERSION",
+            "Parameter versi firmware tidak valid.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
+
+    preset_info = get_preset(preset_id) or PRESETS.get(preset_id)
+    if not preset_info:
+        return _flasher_error(
+            404,
+            "PRESET_NOT_FOUND",
+            "Preset tidak ditemukan.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            user=user,
+            ip=client_ip,
+        )
+
+    try:
+        ticket = issue_download_ticket(
+            user=user,
+            preset_id=preset_id,
+            version=clean_version or None,
+            request_id=req_id,
+        )
+    except ValueError as ve:
+        return _flasher_error(
+            400,
+            "INVALID_TICKET_PARAMS",
+            str(ve),
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
+    except Exception as exc:
+        logger.exception("[%s] Error issuing download ticket for preset '%s': %s", req_id, preset_id, exc)
+        return _flasher_error(
+            500,
+            "TICKET_GENERATION_ERROR",
+            f"Gagal membuat tiket unduhan aman. Laporkan ID Request: {req_id}",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+            detail=str(exc),
+        )
+
+    record_flasher_audit(
+        request_id=req_id,
+        action="ticket_create",
+        status_code=200,
+        preset_id=preset_id,
+        version=clean_version or str(preset_info.get("active_version") or ""),
+        user=user,
+        ip=client_ip,
+        detail=f"ticket_id={ticket['ticket_id']}",
+    )
+    return JSONResponse(
+        content={"success": True, **ticket},
+        headers={
+            "X-Request-ID": req_id,
+            "Cache-Control": "no-store, private",
+        },
+    )
+
+
+@router.get("/api/v1/flasher/download/{ticket_id}")
+async def download_preset_with_ticket_api(request: Request, ticket_id: str, sig: str = Query("")):
+    """Consume a single-use HMAC ticket and stream decrypted firmware safely."""
+    req_id = resolve_request_id(request, prefix="req_dl")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+
+    ok, err_code, rec = consume_download_ticket(ticket_id=ticket_id, sig=sig, user=user)
+    if not ok or not rec:
+        status_code = 401 if err_code == "AUTH_REQUIRED" else 403
+        msg_map = {
+            "AUTH_REQUIRED": "Silakan masuk ke akun Anda untuk mengunduh firmware.",
+            "TICKET_OWNER_MISMATCH": "Tiket unduhan ini terikat ke akun lain.",
+            "TICKET_SIGNATURE_INVALID": "Tanda tangan tiket unduhan tidak valid.",
+            "TICKET_INVALID_OR_EXPIRED": "Tiket unduhan sudah kadaluarsa atau sudah digunakan. Klik tombol unduh ulang.",
+        }
+        return _flasher_error(
+            status_code,
+            err_code or "TICKET_INVALID_OR_EXPIRED",
+            msg_map.get(err_code, "Tiket unduhan tidak valid."),
+            req_id,
+            action="ticket_download",
+            user=user,
+            ip=client_ip,
+        )
+
+    preset_id = rec["preset_id"]
+    clean_version = rec.get("version") or ""
+    if not is_user_authorized(user, preset_id):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Lisensi preset ini tidak lagi aktif pada akun Anda.",
+            req_id,
+            action="ticket_download",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
 
     try:
         preset_info = get_preset(preset_id) or PRESETS.get(preset_id)
         if not preset_info:
-            raise HTTPException(status_code=404, detail="Preset tidak ditemukan.")
+            return _flasher_error(
+                404,
+                "PRESET_NOT_FOUND",
+                "Preset tidak ditemukan.",
+                req_id,
+                action="ticket_download",
+                preset_id=preset_id,
+                version=clean_version,
+                user=user,
+                ip=client_ip,
+            )
+
+        raw_bytes, ver_meta = get_preset_version_binary(preset_id, version=clean_version or None)
+        fn = Path(ver_meta.get("filename") or preset_info.get("filename", f"{preset_id}.bin")).name
+        actual_ver = ver_meta.get("version") or clean_version or preset_info.get("active_version", "v001")
+        sha = str(ver_meta.get("sha256", ""))
+
+        record_flasher_audit(
+            request_id=req_id,
+            action="ticket_download",
+            status_code=200,
+            preset_id=preset_id,
+            version=actual_ver,
+            user=user,
+            ip=client_ip,
+            bytes_sent=len(raw_bytes),
+            detail=f"filename={fn}",
+        )
+
+        return Response(
+            content=raw_bytes,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f'attachment; filename="{fn}"',
+                "Content-Length": str(len(raw_bytes)),
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, private",
+                "Pragma": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "X-Firmware-Version": actual_ver,
+                "X-Firmware-SHA256": sha[:12],
+                "X-Firmware-SHA256-Full": sha,
+                "X-Request-ID": req_id,
+            },
+        )
+    except ValueError as ve:
+        code = 404 if "tidak ditemukan" in str(ve).lower() else 400
+        return _flasher_error(
+            code,
+            "VERSION_NOT_FOUND" if code == 404 else "INVALID_FIRMWARE",
+            str(ve),
+            req_id,
+            action="ticket_download",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
+    except FileNotFoundError as fnf:
+        logger.error("[%s] Preset file not found: %s", req_id, fnf)
+        return _flasher_error(
+            404,
+            "ARTIFACT_NOT_FOUND",
+            "File firmware terenkripsi versi ini belum tersedia di penyimpanan server.",
+            req_id,
+            action="ticket_download",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+            detail=str(fnf),
+        )
+    except Exception as exc:
+        logger.exception("[%s] Error downloading preset binary via ticket: %s", req_id, exc)
+        return _flasher_error(
+            500,
+            "DECRYPT_OR_STORAGE_ERROR",
+            f"Gagal memproses unduhan firmware aman. Laporkan ID Request: {req_id}",
+            req_id,
+            action="ticket_download",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+            detail=str(exc),
+        )
+
+
+@router.get("/api/v1/flasher/preset/{preset_id}/stream")
+async def stream_preset_binary_api(request: Request, preset_id: str, version: Optional[str] = None):
+    req_id = resolve_request_id(request, prefix="req_str")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    if not is_user_authorized(user, preset_id):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses Ditolak: Preset komersial ini membutuhkan izin lisensi dari Administrator atau klaim kode sekali pakai. Silakan masukkan kode lisensi atau ajukan izin akses.",
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=str(version or ""),
+            user=user,
+            ip=client_ip,
+        )
+
+    clean_version = (version or "").strip()
+    if clean_version and not re.match(r"^[a-zA-Z0-9_\.-]+$", clean_version):
+        return _flasher_error(
+            400,
+            "INVALID_VERSION",
+            "Parameter versi firmware tidak valid.",
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
+
+    try:
+        preset_info = get_preset(preset_id) or PRESETS.get(preset_id)
+        if not preset_info:
+            return _flasher_error(
+                404,
+                "PRESET_NOT_FOUND",
+                "Preset tidak ditemukan.",
+                req_id,
+                action="preset_stream",
+                preset_id=preset_id,
+                version=clean_version,
+                user=user,
+                ip=client_ip,
+            )
 
         raw_bytes, ver_meta = get_preset_version_binary(preset_id, version=clean_version or None)
         fn = Path(ver_meta.get("filename") or preset_info.get("filename", f"{preset_id}.bin")).name
         offset = preset_info.get("offset", "0x0")
         actual_ver = ver_meta.get("version") or clean_version or preset_info.get("active_version", "v001")
         sha = ver_meta.get("sha256", "")[:12]
+        flash_mode = infer_flash_mode(
+            preset_id=str(preset_info.get("id") or preset_id),
+            chip=str(preset_info.get("chip") or ""),
+            flash_mode=preset_info.get("flash_mode"),
+        )
+
+        record_flasher_audit(
+            request_id=req_id,
+            action="preset_stream",
+            status_code=200,
+            preset_id=preset_id,
+            version=actual_ver,
+            user=user,
+            ip=client_ip,
+            bytes_sent=len(raw_bytes),
+            detail=f"mode={flash_mode} filename={fn}",
+        )
 
         return Response(
             content=raw_bytes,
@@ -802,19 +1198,54 @@ async def stream_preset_binary_api(request: Request, preset_id: str, version: Op
                 "X-Firmware-Offset": offset,
                 "X-Firmware-Version": actual_ver,
                 "X-Firmware-SHA256": sha,
+                "X-Firmware-Flash-Mode": flash_mode,
+                "X-Request-ID": req_id,
             },
         )
     except HTTPException:
         raise
     except ValueError as ve:
-        logger.warning(f"Validation error streaming preset binary '{preset_id}': {ve}")
-        raise HTTPException(status_code=404 if "tidak ditemukan" in str(ve).lower() else 400, detail=str(ve))
+        logger.warning("[%s] Validation error streaming preset binary '%s': %s", req_id, preset_id, ve)
+        code = 404 if "tidak ditemukan" in str(ve).lower() else 400
+        return _flasher_error(
+            code,
+            "VERSION_NOT_FOUND" if code == 404 else "INVALID_FIRMWARE",
+            str(ve),
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+        )
     except FileNotFoundError as fnf:
-        logger.error(f"Preset file not found: {fnf}")
-        raise HTTPException(status_code=404, detail="File firmware terenkripsi versi ini belum tersedia di penyimpanan server.")
+        logger.error("[%s] Preset file not found: %s", req_id, fnf)
+        return _flasher_error(
+            404,
+            "ARTIFACT_NOT_FOUND",
+            "File firmware terenkripsi versi ini belum tersedia di penyimpanan server.",
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+            detail=str(fnf),
+        )
     except Exception as exc:
-        logger.error(f"Error streaming preset binary: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Gagal memuat binary preset: {str(exc)}")
+        logger.error("[%s] Error streaming preset binary: %s", req_id, exc, exc_info=True)
+        return _flasher_error(
+            500,
+            "DECRYPT_OR_STORAGE_ERROR",
+            f"Gagal memuat binary preset dari server. Laporkan ID Request: {req_id}",
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=clean_version,
+            user=user,
+            ip=client_ip,
+            detail=str(exc),
+        )
 
 
 @router.get("/dokumentasi", response_class=HTMLResponse)

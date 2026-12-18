@@ -25,6 +25,7 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Any]] = {
         "offset": "0x0",
         "size_bytes": 9651352,
         "chip": "ESP32-S3",
+        "flash_mode": "esp32_webserial",
         "description": "Full Factory Merged Binary untuk board baru kosong ESP32-S3 N16R8 dengan modul kamera & layar ST7789. Lengkap bootloader, partition table, OTA, app, suara & aset UI.",
         "active_version": "v001",
         "versions": [
@@ -40,7 +41,21 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Any]] = {
                 "uploaded_by": "system",
             }
         ],
-    }
+    },
+    "clova_on_plus": {
+        "id": "clova_on_plus",
+        "title": "LINE / Naver Clova ON+ (Xiaozhi Rust Firmware)",
+        "name": "LINE / Naver Clova ON+ (Xiaozhi Rust Firmware)",
+        "filename": "clova-xiaozhi-rs-aarch64.bin",
+        "enc_rel_path": "protected_assets/firmware/clova_on_plus.bin.enc",
+        "offset": "WebUSB / Web OTA",
+        "size_bytes": 0,
+        "chip": "Amlogic A113D (Linux ARM64)",
+        "flash_mode": "clova_webusb",
+        "description": "Firmware Rust ringan untuk speaker pintar LINE/Naver Clova ON+ (Amlogic A113D). Mendukung WebUSB BootROM (1B8E:C003), Web Console (:8080), Web OTA, Equalizer 5-Band, dan Dual Wi-Fi Failover.",
+        "active_version": "v000",
+        "versions": [],
+    },
 }
 
 # Mapping global kompatibilitas

@@ -22,6 +22,14 @@ from xiaozhi.services.flasher_tutorial import (
     parse_tutorial_video_url,
     tutorial_video_url,
 )
+from xiaozhi.services.clova_flasher_service import (
+    FLASH_MODE_CLOVA_WEBUSB,
+    infer_flash_mode,
+    lookup_flasher_audit,
+    record_flasher_audit,
+    resolve_request_id,
+    validate_clova_upload,
+)
 from typing import Optional
 from xiaozhi.marketplace.deps import get_approval_service, get_wallet_service, get_marketplace_repo, get_product_service
 
@@ -147,11 +155,14 @@ async def admin_save_preset_action(
     title: str = Form(""),
     chip: str = Form("ESP32-S3"),
     offset: str = Form("0x0"),
+    flash_mode: str = Form(""),
     description: str = Form(""),
     changelog: str = Form(""),
     firmware_file: Optional[UploadFile] = File(None),
 ):
     user = require_admin(request)
+    req_id = resolve_request_id(request, prefix="req_adm")
+    client_ip = request.client.host if request.client else ""
     file_bytes = None
     filename = None
     if firmware_file and firmware_file.filename:
@@ -159,7 +170,24 @@ async def admin_save_preset_action(
         filename = firmware_file.filename
 
     if not title and not preset_id:
-        return redirect_with_message("/admin/firmware/approvals", "Gagal: Judul preset atau ID wajib diisi.")
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal: Judul preset atau ID wajib diisi.")
+
+    resolved_mode = infer_flash_mode(preset_id or title, chip, flash_mode)
+    if file_bytes and resolved_mode == FLASH_MODE_CLOVA_WEBUSB:
+        try:
+            validate_clova_upload(file_bytes, filename or "clova.bin")
+        except ValueError as ve:
+            record_flasher_audit(
+                request_id=req_id,
+                action="admin_upload_clova",
+                status_code=400,
+                preset_id=preset_id or title,
+                user=user,
+                ip=client_ip,
+                error_code="INVALID_CLOVA_UPLOAD",
+                detail=str(ve),
+            )
+            return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Validasi file Clova gagal: {ve}")
 
     try:
         updated_preset = save_or_update_preset(
@@ -172,15 +200,58 @@ async def admin_save_preset_action(
             filename=filename,
             admin_user=user,
             changelog=changelog,
+            flash_mode=resolved_mode,
         )
         ver = updated_preset.get("active_version", "v001")
-        msg = f"Preset '{updated_preset.get('title')}' berhasil disimpan. Versi aktif: {ver}."
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_save_preset",
+            status_code=200,
+            preset_id=str(updated_preset.get("id") or preset_id),
+            version=ver,
+            user=user,
+            ip=client_ip,
+            bytes_sent=len(file_bytes or b""),
+            detail=f"mode={resolved_mode}",
+        )
+        msg = f"[{req_id}] Preset '{updated_preset.get('title')}' berhasil disimpan. Versi aktif: {ver}."
         if file_bytes:
-            msg += " File .bin berhasil dienkripsi dan diunggah ke Bucket Storage."
+            msg += " File firmware berhasil divalidasi, dienkripsi AES-GCM, dan diunggah ke Bucket Storage."
         return redirect_with_message("/admin/firmware/approvals", msg)
     except Exception as exc:
-        logger.exception("Error saving preset firmware")
-        return redirect_with_message("/admin/firmware/approvals", f"Gagal menyimpan preset: {str(exc)}")
+        logger.exception("[%s] Error saving preset firmware", req_id)
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_save_preset",
+            status_code=500,
+            preset_id=preset_id or title,
+            user=user,
+            ip=client_ip,
+            error_code="SAVE_PRESET_ERROR",
+            detail=str(exc),
+        )
+        return redirect_with_message(
+            "/admin/firmware/approvals",
+            f"Gagal menyimpan preset. ID request: {req_id}",
+        )
+
+
+@router.get("/request-log/{request_id}")
+async def admin_lookup_flasher_request_log(request: Request, request_id: str):
+    """Lookup structured flasher audit events by Request ID for admin diagnostics."""
+    require_admin(request)
+    trace_id = resolve_request_id(request, prefix="req_log")
+    entries = lookup_flasher_audit(request_id)
+    return JSONResponse(
+        content={
+            "success": True,
+            "query_request_id": request_id,
+            "count": len(entries),
+            "entries": entries,
+            "request_id": trace_id,
+        },
+        headers={"X-Request-ID": trace_id},
+    )
 
 
 @router.post("/presets/{preset_id}/set-active-version")

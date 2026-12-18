@@ -1116,7 +1116,7 @@
                             {% if presets %}
                                 {% for p in presets %}
                                 {% set is_selected_board = (p.id == selected_preset_id) if selected_preset_id else loop.first %}
-                                <option value="{{ p.id }}" {% if is_selected_board %}selected{% endif %} data-title="{{ p.title }}" data-chip="{{ p.chip }}" data-offset="{{ p.offset }}" data-desc="{{ p.description }}" data-activever="{{ p.active_version }}" data-size="{{ (p.size_bytes / (1024*1024))|round(2) if p.size_bytes else '0' }}">
+                                <option value="{{ p.id }}" {% if is_selected_board %}selected{% endif %} data-title="{{ p.title }}" data-chip="{{ p.chip }}" data-flashmode="{{ p.flash_mode or 'esp32_webserial' }}" data-offset="{{ p.offset }}" data-desc="{{ p.description }}" data-activever="{{ p.active_version }}" data-size="{{ (p.size_bytes / (1024*1024))|round(2) if p.size_bytes else '0' }}">
                                     {{ p.title }}
                                 </option>
                                 {% endfor %}
@@ -1336,7 +1336,7 @@
                         <span class="app-chip app-chip-info" style="font-size:11px;">Step 4 / 5</span>
                     </div>
 
-                    <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px;">
+                    <div id="esp32Step4Controls" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px;">
                         <button type="button" id="btnConnect" class="app-button app-button-primary" style="flex:1; justify-content:center; cursor:pointer; font-weight:850; padding:11px;">
                             <span style="display:inline-flex; align-items:center; gap:8px;"><svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 8h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M12 16v6"/><path d="M8 2v2"/><path d="M16 2v2"/></svg> Pilih &amp; Hubungkan Port COM</span>
                         </button>
@@ -1351,6 +1351,41 @@
                                 <option value="921600">921,600 bps (Ultra Cepat)</option>
                             </select>
                         </div>
+                    </div>
+
+                    <!-- Clova ON+ WebUSB (Amlogic 1B8E:C003) Panel -->
+                    <div id="clovaStep4Panel" style="display:none; margin-top:10px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                            <div>
+                                <strong style="font-size:13.5px; color:var(--app-text);">Mode Clova ON+ WebUSB (Amlogic 1B8E:C003)</strong>
+                                <p style="font-size:11.5px; color:var(--app-muted); margin:3px 0 0;">Tahan tombol <strong>Mic Mute</strong> pada Clova ON+ sambil mencolok kabel USB-A ke PC/HP Android OTG.</p>
+                            </div>
+                            <span id="clovaUsbStatusBadge" class="app-chip app-chip-neutral" style="font-size:11px; font-weight:800;">Belum Terhubung</span>
+                        </div>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                            <button type="button" id="btnClovaConnect" class="app-button app-button-primary" onclick="connectClovaWebUSB()" style="flex:1; justify-content:center; cursor:pointer; font-weight:850; padding:11px;">
+                                Hubungkan Clova ON+ (WebUSB)
+                            </button>
+                            <button type="button" id="btnClovaDisconnect" class="app-button app-button-danger" onclick="disconnectClovaWebUSB()" style="display:none; justify-content:center; cursor:pointer; font-weight:800; padding:11px;">
+                                Putuskan USB
+                            </button>
+                        </div>
+                        <div id="clovaChipInfoBox" class="flasher-chip-info-grid" style="display:none; margin-top:10px;">
+                            <div class="chip-info-item"><span>Perangkat USB:</span><span id="clovaUsbProduct">-</span></div>
+                            <div class="chip-info-item"><span>VID / PID:</span><span id="clovaUsbVidPid" style="font-family:monospace;">1B8E:C003</span></div>
+                            <div class="chip-info-item"><span>Identitas BootROM:</span><span id="clovaUsbIdentify" style="font-family:monospace;">-</span></div>
+                            <div class="chip-info-item"><span>Protokol:</span><span>Amlogic WorldCup WebUSB</span></div>
+                        </div>
+                        <details style="margin-top:10px; font-size:12px; color:var(--app-muted);">
+                            <summary style="cursor:pointer; font-weight:750; color:var(--app-primary, #047857);">Panduan Driver WinUSB (1x Khusus Windows)</summary>
+                            <div style="margin-top:6px; padding:9px 11px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); line-height:1.5;">
+                                <ul style="margin:0; padding-left:18px; display:grid; gap:4px;">
+                                    <li><strong>macOS, Linux, ChromeOS, Android OTG:</strong> Langsung klik <em>Hubungkan Clova ON+ (WebUSB)</em> tanpa install driver.</li>
+                                    <li><strong>Windows 10/11 (cukup 1x per PC):</strong> Buka <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">Zadig</a> → <em>Options → List All Devices</em> → pilih <strong>GX-CHIP / WorldCup Device (1B8E:C003)</strong> → pilih <strong>WinUSB</strong> → klik <em>Install/Replace Driver</em>.</li>
+                                    <li>Jika speaker sudah memakai firmware Rust <code>clova-xiaozhi-rs</code>, kamu tidak perlu USB lagi—langsung lanjut ke Step 5 untuk unduh binary <strong>Web OTA (:8080)</strong>.</li>
+                                </ul>
+                            </div>
+                        </details>
                     </div>
 
                     <!-- Live USB Plugged/Detected Indicator -->
@@ -1465,8 +1500,25 @@
                         </div>
                     </div>
 
+                    <!-- Clova ON+ Licensed Secure Action Panel -->
+                    <div id="clovaStep5Panel" style="display:none; margin-top:14px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
+                        <strong style="font-size:13.5px; color:var(--app-text); display:block; margin-bottom:6px;">Eksekusi Firmware Clova ON+ (Berlisensi &amp; Terlacak Request ID)</strong>
+                        <p style="font-size:12px; color:var(--app-muted); margin:0 0 12px; line-height:1.5;">
+                            Unduhan diamankan dengan <strong>One-Time Signed Ticket (TTL 90 detik)</strong> yang terikat pada akun Anda dan dilindungi enkripsi AES-GCM.
+                        </p>
+                        <div style="display:grid; gap:10px;">
+                            <button type="button" id="btnClovaSecureDownload" class="app-button app-button-success" onclick="downloadClovaLicensedPackage()" style="width:100%; padding:13px; font-size:14px; font-weight:850; justify-content:center; cursor:pointer;">
+                                Unduh Firmware Clova ON+ (Tiket Aman Sekali Pakai)
+                            </button>
+                            <div id="clovaTicketStatusBox" style="display:none; padding:10px 12px; border-radius:var(--app-radius); font-size:12px; line-height:1.5; background:var(--app-surface); border:1px solid var(--app-border);"></div>
+                            <div style="font-size:11.5px; color:var(--app-muted); line-height:1.5;">
+                                <strong>Update via Web OTA:</strong> Setelah binary <code>clova-xiaozhi-rs</code> terunduh, buka <code>http://&lt;IP-Clova&gt;:8080</code> → bagian <em>Web OTA Update</em> → unggah file tersebut.
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Flash Action Button -->
-                    <div style="margin-top:14px;">
+                    <div id="esp32Step5ActionWrap" style="margin-top:14px;">
                         <button type="button" id="btnFlash" class="app-button app-button-success" style="width:100%; padding:14px; font-size:15px; font-weight:850; justify-content:center; letter-spacing:0.3px; cursor:pointer;" disabled>
                             <span style="display:inline-flex; align-items:center; gap:8px;"><svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Mulai Flash ke ESP32</span>
                         </button>
@@ -2730,7 +2782,10 @@
                     throw new Error('Akses lisensi belum disetujui Admin.');
                 }
                 const errJson = await resp.json().catch(() => ({}));
-                throw new Error(errJson.detail || ('Server error code: ' + resp.status));
+                const errReqId = errJson.request_id || resp.headers.get('X-Request-ID') || '';
+                const reqSuffix = errReqId ? (' [ID Request: ' + errReqId + ']') : '';
+                if (errReqId) logToConsole('[ERR] Gagal memuat firmware' + reqSuffix);
+                throw new Error((errJson.message || errJson.detail || ('Server error code: ' + resp.status)) + reqSuffix);
             }
 
             const customOffset = resp.headers.get('X-Firmware-Offset') || '0x0';
@@ -4256,5 +4311,165 @@
     // Initialize wizard on page load
     restoreWizardState();
 
+</script>
+<script src="/static/js/amlogic-webusb.js"></script>
+<script>
+(function () {
+    'use strict';
+    let clovaClient = null;
+
+    function getSelectedFlashMode() {
+        const sel = document.getElementById('userPresetSelect');
+        if (!sel) return 'esp32_webserial';
+        const opt = sel.options[sel.selectedIndex];
+        const mode = (opt && opt.dataset && opt.dataset.flashmode) ? opt.dataset.flashmode : '';
+        const val = (sel.value || '').toLowerCase();
+        if (mode === 'clova_webusb' || val.includes('clova')) return 'clova_webusb';
+        return 'esp32_webserial';
+    }
+
+    function syncClovaModeUI() {
+        const isClova = getSelectedFlashMode() === 'clova_webusb';
+        const esp4 = document.getElementById('esp32Step4Controls');
+        const clova4 = document.getElementById('clovaStep4Panel');
+        const esp5 = document.getElementById('esp32Step5ActionWrap');
+        const clova5 = document.getElementById('clovaStep5Panel');
+        if (esp4) esp4.style.display = isClova ? 'none' : 'flex';
+        if (clova4) clova4.style.display = isClova ? 'block' : 'none';
+        if (esp5) esp5.style.display = isClova ? 'none' : 'block';
+        if (clova5) clova5.style.display = isClova ? 'block' : 'none';
+    }
+
+    function logClova(msg) {
+        if (typeof window.logToConsole === 'function') {
+            window.logToConsole(msg);
+        } else {
+            const c = document.getElementById('consoleLog');
+            if (c) {
+                c.textContent += '\n' + msg;
+                c.scrollTop = c.scrollHeight;
+            }
+        }
+    }
+
+    window.connectClovaWebUSB = async function () {
+        if (!window.AmlogicWebUSBClient) {
+            logClova('[ERR] Modul amlogic-webusb.js belum termuat.');
+            return;
+        }
+        if (!clovaClient) clovaClient = new window.AmlogicWebUSBClient(logClova);
+        const btnConn = document.getElementById('btnClovaConnect');
+        const btnDisc = document.getElementById('btnClovaDisconnect');
+        const badge = document.getElementById('clovaUsbStatusBadge');
+        const box = document.getElementById('clovaChipInfoBox');
+
+        if (btnConn) { btnConn.disabled = true; btnConn.textContent = 'Menghubungkan WebUSB...'; }
+        try {
+            const info = await clovaClient.connect();
+            if (badge) { badge.textContent = 'Terhubung (1B8E:C003)'; badge.className = 'app-chip app-chip-success'; }
+            if (btnConn) btnConn.style.display = 'none';
+            if (btnDisc) btnDisc.style.display = 'inline-flex';
+            if (box) box.style.display = 'grid';
+            const elProd = document.getElementById('clovaUsbProduct');
+            const elVid = document.getElementById('clovaUsbVidPid');
+            const elId = document.getElementById('clovaUsbIdentify');
+            if (elProd) elProd.textContent = info.productName;
+            if (elVid) elVid.textContent = info.vendorId + ':' + info.productId;
+            if (elId) elId.textContent = info.identifyHex;
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err);
+            logClova('[ERR] Clova WebUSB: ' + msg);
+            if (typeof window.showOverlayNotice === 'function') {
+                window.showOverlayNotice('Koneksi WebUSB Clova Gagal', msg, 'warning');
+            }
+            if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Hubungkan Clova ON+ (WebUSB)'; }
+        }
+    };
+
+    window.disconnectClovaWebUSB = async function () {
+        if (clovaClient) {
+            await clovaClient.disconnect();
+            logClova('[CLOVA-USB] Koneksi WebUSB Clova diputus.');
+        }
+        const btnConn = document.getElementById('btnClovaConnect');
+        const btnDisc = document.getElementById('btnClovaDisconnect');
+        const badge = document.getElementById('clovaUsbStatusBadge');
+        const box = document.getElementById('clovaChipInfoBox');
+        if (badge) { badge.textContent = 'Belum Terhubung'; badge.className = 'app-chip app-chip-neutral'; }
+        if (btnConn) { btnConn.style.display = 'inline-flex'; btnConn.disabled = false; btnConn.textContent = 'Hubungkan Clova ON+ (WebUSB)'; }
+        if (btnDisc) btnDisc.style.display = 'none';
+        if (box) box.style.display = 'none';
+    };
+
+    window.downloadClovaLicensedPackage = async function () {
+        const sel = document.getElementById('userPresetSelect');
+        const verSel = document.getElementById('userPresetVersionSelect');
+        const presetId = sel ? sel.value : 'clova_on_plus';
+        const version = verSel ? verSel.value : '';
+        const btn = document.getElementById('btnClovaSecureDownload');
+        const statusBox = document.getElementById('clovaTicketStatusBox');
+
+        if (btn) { btn.disabled = true; btn.textContent = 'Membuat Tiket Aman...'; }
+        logClova('[CLOVA] Meminta tiket unduhan sekali pakai untuk ' + presetId + (version ? ' (' + version + ')' : '') + '...');
+
+        try {
+            const resp = await fetch('/api/v1/flasher/preset/' + encodeURIComponent(presetId) + '/download-ticket', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ version: version })
+            });
+            const data = await resp.json().catch(() => ({}));
+            const reqId = data.request_id || resp.headers.get('X-Request-ID') || '';
+
+            if (!resp.ok || !data.success) {
+                const errMsg = (data.message || data.detail || ('HTTP ' + resp.status));
+                logClova('[ERR] Tiket gagal (' + resp.status + '): ' + errMsg + (reqId ? ' [ID Request: ' + reqId + ']' : ''));
+                if (statusBox) {
+                    statusBox.style.display = 'block';
+                    statusBox.innerHTML = '<strong style="color:#dc2626;">Gagal:</strong> ' + errMsg +
+                        (reqId ? '<br><small>ID Request: <code>' + reqId + '</code> (kirim ID ini ke Admin jika butuh bantuan)</small>' : '');
+                }
+                if (typeof window.showOverlayNotice === 'function') {
+                    window.showOverlayNotice(
+                        'Unduhan Clova Gagal',
+                        errMsg + (reqId ? '<br><br><small>ID Request: <strong>' + reqId + '</strong></small>' : ''),
+                        resp.status === 403 ? 'locked' : 'warning'
+                    );
+                }
+                return;
+            }
+
+            logClova('[CLOVA] Tiket sekali pakai aktif (' + data.expires_in + 's) [ID Request: ' + reqId + ']');
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#059669;">Tiket Aman Aktif!</strong> Unduhan dimulai otomatis.<br>' +
+                    '<small>ID Request: <code>' + reqId + '</code> • Berlaku 1x pakai (' + data.expires_in + ' detik)</small>';
+            }
+            window.location.href = data.download_url;
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err);
+            logClova('[ERR] Jaringan saat membuat tiket Clova: ' + msg);
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.textContent = 'Gagal menghubungi server: ' + msg;
+            }
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Unduh Firmware Clova ON+ (Tiket Aman Sekali Pakai)'; }
+        }
+    };
+
+    const origOnChange = window.onUserPresetChange;
+    if (typeof origOnChange === 'function') {
+        window.onUserPresetChange = async function (presetId, preferredVersion) {
+            const result = await origOnChange.apply(this, arguments);
+            syncClovaModeUI();
+            return result;
+        };
+    }
+    const selEl = document.getElementById('userPresetSelect');
+    if (selEl) selEl.addEventListener('change', syncClovaModeUI);
+    setTimeout(syncClovaModeUI, 120);
+})();
 </script>
 {% endblock %}
