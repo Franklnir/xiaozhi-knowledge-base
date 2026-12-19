@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import urllib.error
-import urllib.parse
 import urllib.request
 
 from xiaozhi.mcp.context import mcp_active_owner_ctx
@@ -51,11 +50,7 @@ def _gateway_send_clova_command(owner_id: int, action: str, confirmed: bool, mac
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def get_clova_dashboard_info() -> dict:
-        """
-        Dapatkan alamat IP DHCP terbaru, nama Wi-Fi, dan link dashboard terpadu speaker Clova ON+ milik pengguna ini.
-        Gunakan tool ini saat pengguna menanyakan IP terbaru Clova, alamat web server, link dashboard,
-        cara akses dashboard, cara ganti Wi-Fi, atau cara melihat monitor/log sistem.
-        """
+        """IP & URL Clova."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
@@ -103,14 +98,7 @@ def register_clova_tools(mcp_server, store, record_mcp_tool_history):
 
     @mcp_server.tool()
     def reset_clova_wifi_to_hotspot(confirmed: bool = False) -> dict:
-        """
-        Hapus konfigurasi Wi-Fi tersimpan di speaker Clova ON+ dan masukkan speaker ke mode hotspot konfigurasi
-        (Clova-Xiaozhi-Setup tanpa password, LED ungu).
-        ATURAN WAJIB: JANGAN PERNAH memanggil dengan confirmed=true sebelum bertanya konfirmasi terlebih dahulu
-        kepada pengguna saat listening (contoh: 'Apakah kamu yakin ingin menghapus Wi-Fi dan masuk ke mode konfigurasi hotspot?').
-        Hanya jika pengguna menjawab setuju (ya/iya/oke/baik/silakan/yes), panggil dengan confirmed=true.
-        Jika pengguna membatalkan (batal/tidak/nggak jadi), jangan hapus Wi-Fi.
-        """
+        """Reset Wi-Fi Clova; tanya dulu."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
