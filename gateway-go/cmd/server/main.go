@@ -46,6 +46,7 @@ func main() {
 	deviceStore := store.NewDeviceStore(database)
 	audioStore := store.NewAudioStore(database)
 	relayStore := store.NewRelayStore(database)
+	clovaTokenStore := store.NewClovaTokenStore(database.Pool)
 
 	// Hubs (Real-Time Pub/Sub & Device Registry)
 	sseHub := hub.NewSSEHub()
@@ -66,6 +67,7 @@ func main() {
 	wsHandler := handler.NewWSDeviceHandler(cfg, deviceStore, audioStore, sseHub, deviceHub)
 	clovaHandler := handler.NewClovaHandler(cfg, deviceHub)
 	clovaHandler.AttachRealtime(userEventHub, mqttRelay)
+	clovaHandler.AttachTokenVerifier(clovaTokenStore)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
 	researchService := research.NewService()
@@ -114,6 +116,10 @@ func main() {
 	r.Get("/api/materials/stream-events", userEventsHandler.HandleUserEventsStream)
 	r.Get("/api/relay-nyata/stream", userEventsHandler.HandleUserEventsStream)
 	r.Post("/api/internal/events/emit", userEventsHandler.HandleEmitUserEvent)
+
+	// Authenticated Clova ON+ 1-line WSS/MQTT endpoint (SHA-256 token + owner_id isolation)
+	r.Get("/ws/device/clova", clovaHandler.HandleClovaMQTTWS)
+	r.Get("/mqtt", clovaHandler.HandleClovaMQTTWS)
 
 	// Persistent WebSocket ESP32 Connections (Goroutines ~2KB RAM/conn)
 	r.Get("/ws/device/audio/{device_id}", wsHandler.HandleDeviceAudioWS)

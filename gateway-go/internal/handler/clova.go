@@ -21,10 +21,11 @@ type ClovaMQTTPublisher interface {
 
 // ClovaHandler exposes tenant-scoped internal endpoints for Clova ON+ telemetry and commands.
 type ClovaHandler struct {
-	cfg          *config.Config
-	deviceHub    *hub.DeviceHub
-	userEventHub *hub.UserEventHub
-	mqttPub      ClovaMQTTPublisher
+	cfg           *config.Config
+	deviceHub     *hub.DeviceHub
+	userEventHub  *hub.UserEventHub
+	mqttPub       ClovaMQTTPublisher
+	tokenVerifier ClovaTokenVerifier
 }
 
 func NewClovaHandler(cfg *config.Config, deviceHub *hub.DeviceHub) *ClovaHandler {

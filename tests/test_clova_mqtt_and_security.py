@@ -33,7 +33,7 @@ def test_clova_mqtt_token_hashed_storage_and_isolation(tmp_path):
     )
     plain = created["plain_token"]
     assert plain.startswith("clv_live_")
-    assert created["mqtt_url"] == f"wss://xiaozhiscig.biz.id/mqtt?token={plain}"
+    assert created["mqtt_url"] == f"wss://xiaozhiscig.biz.id/ws/device/clova?token={plain}"
     assert created["topic_prefix"] == "clova/10/c0847d00c820"
 
     # DB must store SHA-256 hash only, never plaintext

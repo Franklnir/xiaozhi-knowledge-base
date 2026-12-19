@@ -33,7 +33,7 @@ def build_clova_mqtt_url(cloud_base_url: str, plain_token: str) -> str:
         ws_base = base
     else:
         ws_base = "wss://" + base
-    return f"{ws_base}/mqtt?token={plain_token}"
+    return f"{ws_base}/ws/device/clova?token={plain_token}"
 
 
 def _clean_label(label: str) -> str:
