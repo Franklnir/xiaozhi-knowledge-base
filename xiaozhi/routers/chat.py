@@ -1478,6 +1478,155 @@ async def stream_clova_webusb_bundle_part(request: Request, part: str):
     )
 
 
+_CLOVA_USB_HELPER_FILE = (
+    Path(__file__).resolve().parents[1] / "protected_assets" / "helpers" / "ClovaUsbHelper.exe"
+)
+_CLOVA_USB_HELPER_VERSION = "1.0.0"
+
+
+def _clova_helper_sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(262144)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@router.get("/api/v1/flasher/clova/usb-helper/info")
+async def clova_usb_helper_info(request: Request):
+    """Return metadata for the Clova ON+ ONLY Local USB Helper (empty WinUSB bridge)."""
+    req_id = resolve_request_id(request, prefix="req_hlp")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "LOGIN_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu untuk mengakses USB Helper Clova ON+.",
+            req_id,
+            action="clova_helper_info",
+            preset_id="clova_on_plus",
+            user=None,
+            ip=client_ip,
+        )
+    if not is_user_authorized(user, "clova_on_plus"):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses ditolak untuk USB Helper Clova ON+.",
+            req_id,
+            action="clova_helper_info",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+    available = _CLOVA_USB_HELPER_FILE.is_file()
+    size_bytes = _CLOVA_USB_HELPER_FILE.stat().st_size if available else 0
+    sha256 = _clova_helper_sha256(_CLOVA_USB_HELPER_FILE) if available else ""
+    return JSONResponse(
+        content={
+            "ok": True,
+            "available": available,
+            "preset_scope": "clova_on_plus",
+            "version": _CLOVA_USB_HELPER_VERSION,
+            "filename": "ClovaUsbHelper.exe",
+            "size_bytes": size_bytes,
+            "sha256": sha256,
+            "listen_url": "http://127.0.0.1:17890",
+            "usb_vid_pid": "1B8E:C003",
+            "download_url": "/api/v1/flasher/clova/usb-helper",
+        },
+        headers={
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+            "X-Request-ID": req_id,
+        },
+    )
+
+
+@router.get("/api/v1/flasher/clova/usb-helper")
+async def download_clova_usb_helper(request: Request):
+    """Download the authenticated Clova ON+ ONLY Local USB Helper (no firmware embedded)."""
+    req_id = resolve_request_id(request, prefix="req_hlp")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "LOGIN_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu untuk mengunduh USB Helper Clova ON+.",
+            req_id,
+            action="clova_helper_download",
+            preset_id="clova_on_plus",
+            user=None,
+            ip=client_ip,
+        )
+    if not is_user_authorized(user, "clova_on_plus"):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses ditolak untuk USB Helper Clova ON+.",
+            req_id,
+            action="clova_helper_download",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+    if not _CLOVA_USB_HELPER_FILE.is_file():
+        return _flasher_error(
+            503,
+            "CLOVA_HELPER_UNAVAILABLE",
+            "Binary ClovaUsbHelper.exe belum tersedia di server.",
+            req_id,
+            action="clova_helper_download",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+
+    file_size = _CLOVA_USB_HELPER_FILE.stat().st_size
+    sha256 = _clova_helper_sha256(_CLOVA_USB_HELPER_FILE)
+    record_flasher_audit(
+        request_id=req_id,
+        action="clova_helper_download",
+        status_code=200,
+        preset_id="clova_on_plus",
+        version=_CLOVA_USB_HELPER_VERSION,
+        user=user,
+        ip=client_ip,
+        bytes_sent=file_size,
+        detail="ClovaUsbHelper.exe (bridge only, no firmware)",
+    )
+
+    def _helper_chunk_iter():
+        with _CLOVA_USB_HELPER_FILE.open("rb") as fh:
+            while True:
+                chunk = fh.read(262144)
+                if not chunk:
+                    break
+                yield chunk
+
+    return StreamingResponse(
+        _helper_chunk_iter(),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": 'attachment; filename="ClovaUsbHelper.exe"',
+            "Content-Length": str(file_size),
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+            "X-Helper-Scope": "clova_on_plus",
+            "X-Helper-Version": _CLOVA_USB_HELPER_VERSION,
+            "X-Helper-SHA256": sha256,
+            "X-Request-ID": req_id,
+        },
+    )
+
+
 @router.get("/dokumentasi", response_class=HTMLResponse)
 async def documentation_page(request: Request):
     user = get_current_user(request)

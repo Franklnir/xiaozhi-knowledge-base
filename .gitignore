@@ -60,4 +60,6 @@ id_rsa*
 gateway-go/gateway.exe
 gateway-go/gateway-linux
 gateway-go/gateway
+tools/clova-usb-helper/ClovaUsbHelper.exe
+xiaozhi/protected_assets/helpers/ClovaUsbHelper.exe
 

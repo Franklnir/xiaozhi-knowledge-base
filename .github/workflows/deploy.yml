@@ -83,6 +83,9 @@ jobs:
       - name: Run gateway tests
         working-directory: gateway-go
         run: go test ./...
+      - name: Test Clova ON+ Local USB Helper
+        working-directory: tools/clova-usb-helper
+        run: go test -v ./...
 
   build-and-push:
     needs: [quality-python, quality-go]
@@ -94,6 +97,22 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
+
+      - name: Set up Go for Clova USB Helper
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Cross-compile Clova ON+ Local USB Helper (Windows amd64)
+        working-directory: tools/clova-usb-helper
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          mkdir -p ../../xiaozhi/protected_assets/helpers
+          go build -trimpath -ldflags='-s -w' -o ../../xiaozhi/protected_assets/helpers/ClovaUsbHelper.exe .
+          ls -lh ../../xiaozhi/protected_assets/helpers/ClovaUsbHelper.exe
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

@@ -1504,10 +1504,30 @@
                             <strong style="font-size:13.5px; color:var(--app-text);">Mode Deteksi &amp; Auto-Flash Cepat (1B8E:C003)</strong>
                             <span id="clovaStep5AutoBadge" class="app-chip app-chip-info" style="font-size:11.5px; font-weight:800;">Siaga Auto-Flash Aktif</span>
                         </div>
+                        <!-- Clova ON+ ONLY Local USB Helper Bridge (WinUSB < 100 ms, RAM-only, no firmware embedded) -->
+                        <div id="clovaHelperBox" style="margin-bottom:10px; padding:10px 12px; background:var(--app-surface); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                            <div style="flex:1; min-width:210px;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <strong style="font-size:12.5px; color:var(--app-text);">USB Helper Lokal (Khusus Clova ON+)</strong>
+                                    <span id="clovaHelperBadge" class="app-chip app-chip-neutral" style="font-size:10.5px; font-weight:800;">Mengecek...</span>
+                                </div>
+                                <div id="clovaHelperDesc" style="font-size:11.5px; color:var(--app-muted); margin-top:3px; line-height:1.4;">
+                                    Jembatan WinUSB kosong (tanpa firmware di PC) agar <code>1B8E:C003</code> tertangkap &lt; 100 ms tanpa popup Chrome.
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                <a id="btnClovaDownloadHelper" href="/api/v1/flasher/clova/usb-helper" class="app-button app-button-primary app-button-small" style="text-decoration:none; font-weight:800; font-size:11.5px; padding:7px 12px; white-space:nowrap;">
+                                    Download USB Helper (.exe)
+                                </a>
+                                <button type="button" id="btnClovaRecheckHelper" class="app-button app-button-secondary app-button-small" onclick="checkClovaLocalHelper(true)" style="font-weight:750; font-size:11.5px; padding:7px 10px; cursor:pointer;">
+                                    Cek Ulang
+                                </button>
+                            </div>
+                        </div>
                         <div id="clovaStep5HintBox" style="margin-bottom:12px; padding:10px 12px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); font-size:12px; color:var(--app-text); line-height:1.5;">
                             <strong>Langsung Deteksi &rarr; Langsung Flash:</strong><br>
-                            &bull; <strong>Sudah pernah izin USB?</strong> Cukup cabut-colok kabel USB Clova &rarr; terdeteksi langsung flash otomatis.<br>
-                            &bull; <strong>Baru pertama kali?</strong> Klik <strong>Izinkan USB &amp; Auto-Flash</strong> dulu (biarkan popup Chrome terbuka) &rarr; cabut-colok Clova &rarr; klik <code>Clova ON C003</code> &rarr; <strong>Connect</strong> (flash langsung jalan otomatis).
+                            &bull; <strong>Rekomendasi Windows (USB Helper):</strong> Jalankan <code>ClovaUsbHelper.exe</code> &rarr; cabut-colok kabel USB Clova &rarr; langsung terdeteksi &amp; flash otomatis tanpa popup.<br>
+                            &bull; <strong>Alternatif WebUSB:</strong> Klik <strong>Izinkan USB &amp; Auto-Flash</strong> (biarkan popup Chrome terbuka) &rarr; cabut-colok Clova &rarr; klik <code>Clova ON C003</code> &rarr; <strong>Connect</strong>.
                         </div>
                         <div class="flasher-chip-info-grid" style="margin-bottom:12px;">
                             <div class="chip-info-item"><span>Paket:</span><span id="clovaStep5BundleState">Belum dimuat</span></div>
@@ -4451,6 +4471,14 @@
     let clovaClient = null;
     let clovaFlashing = false;
     let clovaAutoFlashArmed = true;
+    let clovaHelperOnline = false;
+    let clovaHelperWatchTimer = null;
+    let clovaHelperPollTimer = null;
+    let clovaHelperSessionId = '';
+    let clovaHelperLastLogCount = 0;
+    let clovaHelperUsing = false;
+    const CLOVA_HELPER_URL = 'http://' + '127.0.0.1' + ':17890';
+    const CLOVA_HELPER_HEADERS = { 'X-Clova-Preset': 'clova_on_plus' };
     window.clovaFactoryBundle = null;
 
     function fmtMB(bytes) {
@@ -4659,6 +4687,12 @@
         }
 
         const client = ensureClovaClient();
+        if (isClova) {
+            startClovaHelperWatcher();
+        } else {
+            stopClovaHelperWatcher();
+            stopClovaHelperStatusPoll();
+        }
         if (client) {
             if (isClova && !clovaFlashing) {
                 client.startAutoWatch(
@@ -4679,6 +4713,11 @@
         if (!clovaFlashing) {
             clovaAutoFlashArmed = true;
             updateClovaArmUI();
+        }
+        startClovaHelperWatcher();
+        if (clovaHelperOnline && clovaAutoFlashArmed && window.clovaFactoryBundle && !clovaFlashing) {
+            startClovaHelperAutoFlash();
+            return;
         }
         if (client && !clovaFlashing) {
             client.startAutoWatch(
@@ -4783,6 +4822,257 @@
             offset += c.byteLength;
         }
         return out;
+    }
+
+    function updateClovaHelperUI(online, data) {
+        const badge = document.getElementById('clovaHelperBadge');
+        const desc = document.getElementById('clovaHelperDesc');
+        const dlBtn = document.getElementById('btnClovaDownloadHelper');
+        const box = document.getElementById('clovaHelperBox');
+        if (badge) {
+            if (online) {
+                badge.textContent = 'USB Helper Siap (v' + ((data && data.version) || '1.0.0') + ')';
+                badge.className = 'app-chip app-chip-success';
+            } else {
+                badge.textContent = 'Belum Aktif (Opsional / Rekomendasi)';
+                badge.className = 'app-chip app-chip-neutral';
+            }
+        }
+        if (box) {
+            box.style.borderColor = online ? '#10b981' : 'var(--app-border-strong)';
+        }
+        if (dlBtn) {
+            dlBtn.style.display = online ? 'none' : 'inline-flex';
+        }
+        if (desc) {
+            if (online) {
+                const uState = (data && data.usb_state) || 'waiting';
+                if (uState === 'present') {
+                    desc.textContent = 'Terhubung ke jembatan WinUSB ? Clova ON+ (1B8E:C003) terdeteksi siap!';
+                } else if (uState === 'driver_needed') {
+                    desc.textContent = (data && data.driver_hint) || '1B8E:C003 butuh driver WinUSB via Zadig.';
+                } else {
+                    desc.textContent = 'Jembatan WinUSB lokal aktif (khusus clova_on_plus, RAM-only).';
+                }
+            } else {
+                desc.innerHTML = 'Jembatan WinUSB kosong (tanpa firmware di PC) agar <code>1B8E:C003</code> tertangkap &lt; 100 ms tanpa popup Chrome.';
+            }
+        }
+    }
+
+    async function checkClovaLocalHelper(verbose) {
+        if (!isClovaActive()) return false;
+        try {
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), 900);
+            const resp = await fetch(CLOVA_HELPER_URL + '/health', {
+                method: 'GET',
+                cache: 'no-store',
+                signal: ctrl.signal
+            });
+            clearTimeout(tid);
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+            if (!data || data.preset_scope !== 'clova_on_plus') {
+                throw new Error('Scope helper bukan clova_on_plus');
+            }
+            const wasOffline = !clovaHelperOnline;
+            clovaHelperOnline = true;
+            updateClovaHelperUI(true, data);
+            if (wasOffline || verbose) {
+                logClova('[HELPER] USB Helper Clova ON+ aktif (v' + (data.version || '1.0.0') + ', scope=clova_on_plus).');
+            }
+            return true;
+        } catch (_) {
+            clovaHelperOnline = false;
+            updateClovaHelperUI(false, null);
+            if (verbose) {
+                logClova('[HELPER] ClovaUsbHelper.exe belum berjalan di PC. Download & jalankan sekali untuk tangkap 1B8E:C003 < 100 ms.');
+            }
+            return false;
+        }
+    }
+    window.checkClovaLocalHelper = checkClovaLocalHelper;
+
+    function startClovaHelperWatcher() {
+        if (clovaHelperWatchTimer) return;
+        checkClovaLocalHelper(false);
+        clovaHelperWatchTimer = setInterval(function () {
+            if (isClovaActive() && !clovaHelperUsing) {
+                checkClovaLocalHelper(false);
+            }
+        }, 2500);
+    }
+
+    function stopClovaHelperWatcher() {
+        if (clovaHelperWatchTimer) {
+            clearInterval(clovaHelperWatchTimer);
+            clovaHelperWatchTimer = null;
+        }
+    }
+
+    function stopClovaHelperStatusPoll() {
+        if (clovaHelperPollTimer) {
+            clearInterval(clovaHelperPollTimer);
+            clovaHelperPollTimer = null;
+        }
+    }
+
+    async function startClovaHelperAutoFlash() {
+        if (!isClovaActive() || clovaFlashing || clovaHelperUsing) return false;
+        if (!window.clovaFactoryBundle || !clovaHelperOnline) return false;
+
+        const bundle = window.clovaFactoryBundle;
+        const manifest = bundle.manifest;
+        const buffers = bundle.buffers;
+        const statusBox = document.getElementById('clovaTicketStatusBox');
+        const quickBtn = document.getElementById('btnClovaQuickConnect');
+        const totalBytes = manifest.total_bytes || 0;
+
+        clovaHelperUsing = true;
+        clovaFlashing = true;
+        clovaHelperLastLogCount = 0;
+        if (clovaClient) {
+            clovaClient.stopKeepAlive();
+            clovaClient.stopAutoWatch();
+        }
+        updateClovaArmUI();
+        if (quickBtn) {
+            quickBtn.disabled = true;
+            quickBtn.textContent = 'Mengirim paket ke RAM Helper...';
+        }
+        setClovaUsbState('waiting', 'Menyiapkan USB Helper...');
+        logClova('[HELPER] Mengirim paket Clova ON+ (' + fmtMB(totalBytes) + ' MB) ke RAM USB Helper lokal...');
+
+        try {
+            const startResp = await fetch(CLOVA_HELPER_URL + '/v1/clova/session/start', {
+                method: 'POST',
+                headers: Object.assign({ 'Content-Type': 'application/json' }, CLOVA_HELPER_HEADERS),
+                body: JSON.stringify({ preset_id: 'clova_on_plus', manifest: manifest })
+            });
+            const startJson = await startResp.json().catch(() => ({}));
+            if (!startResp.ok || !startJson.session_id) {
+                throw new Error(startJson.message || startJson.error || ('Gagal mulai sesi helper (' + startResp.status + ')'));
+            }
+            clovaHelperSessionId = startJson.session_id;
+
+            const partKeys = ['dtb', 'kernel', 'initrd', 'rootfs'];
+            for (const key of partKeys) {
+                const buf = buffers[key];
+                if (!buf) throw new Error('Komponen ' + key + ' tidak ada di RAM browser.');
+                const pResp = await fetch(CLOVA_HELPER_URL + '/v1/clova/session/' + clovaHelperSessionId + '/part/' + key, {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, CLOVA_HELPER_HEADERS),
+                    body: buf
+                });
+                const pJson = await pResp.json().catch(() => ({}));
+                if (!pResp.ok || !pJson.ok) {
+                    throw new Error(pJson.message || pJson.error || ('Gagal kirim ' + key + ' ke helper'));
+                }
+            }
+
+            const armResp = await fetch(CLOVA_HELPER_URL + '/v1/clova/session/' + clovaHelperSessionId + '/arm', {
+                method: 'POST',
+                headers: CLOVA_HELPER_HEADERS
+            });
+            const armJson = await armResp.json().catch(() => ({}));
+            if (!armResp.ok || !armJson.ok) {
+                throw new Error(armJson.message || armJson.error || 'Gagal mengaktifkan siaga WinUSB');
+            }
+
+            setClovaUsbState('waiting', 'Siaga WinUSB < 100 ms ? Colok Ulang Clova!');
+            if (quickBtn) quickBtn.textContent = 'Siaga WinUSB Aktif (Colok Ulang Clova)';
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#047857;">USB Helper Siaga (&lt; 100 ms)!</strong> Cabut-colok kabel USB/daya <strong>Clova ON+</strong> sekarang ? flash langsung jalan otomatis tanpa popup Chrome.';
+            }
+
+            stopClovaHelperStatusPoll();
+            clovaHelperPollTimer = setInterval(async function () {
+                if (!clovaHelperSessionId) return;
+                try {
+                    const sr = await fetch(CLOVA_HELPER_URL + '/v1/clova/session/' + clovaHelperSessionId + '/status', {
+                        headers: CLOVA_HELPER_HEADERS,
+                        cache: 'no-store'
+                    });
+                    if (!sr.ok) return;
+                    const st = await sr.json();
+                    if (Array.isArray(st.logs) && st.logs.length > clovaHelperLastLogCount) {
+                        for (let i = clovaHelperLastLogCount; i < st.logs.length; i++) {
+                            logClova(st.logs[i]);
+                        }
+                        clovaHelperLastLogCount = st.logs.length;
+                    }
+                    if (st.identify_hex) {
+                        const elStep5Id = document.getElementById('clovaStep5Identify');
+                        if (elStep5Id) elStep5Id.textContent = st.identify_hex;
+                    }
+                    updateClovaProgress(st.sent_bytes || 0, st.total_bytes || totalBytes, st.stage_label || 'Helper WinUSB');
+                    if (st.state === 'waiting_usb') {
+                        setClovaUsbState('waiting', 'Siaga WinUSB < 100 ms');
+                        if (st.last_error && statusBox) {
+                            statusBox.style.display = 'block';
+                            statusBox.innerHTML = '<strong style="color:#d97706;">Siaga ulang otomatis:</strong> ' + st.last_error;
+                        }
+                    } else if (st.state === 'flashing' || st.state === 'boot_jump') {
+                        setClovaUsbState('connected', 'Flash Berjalan (WinUSB)');
+                        if (quickBtn) quickBtn.textContent = st.stage_label || 'Mengirim ke Clova ON+...';
+                    } else if (st.state === 'done') {
+                        stopClovaHelperStatusPoll();
+                        clovaAutoFlashArmed = false;
+                        clovaHelperSessionId = '';
+                        setClovaUsbState('waiting', 'Menulis NAND (Auto-Reboot)');
+                        if (statusBox) {
+                            statusBox.style.display = 'block';
+                            statusBox.innerHTML = '<strong style="color:#047857;">Transfer selesai!</strong> Clova ON+ sedang menulis sistem ke memori internal &amp; reboot otomatis. <strong>Jangan cabut daya.</strong>';
+                        }
+                        const waitSec = 60;
+                        for (let s = waitSec; s > 0; s--) {
+                            const pTxt = document.getElementById('progressStatusText');
+                            const cMb = document.getElementById('clovaStep5MbText');
+                            if (pTxt) pTxt.textContent = 'Menulis NAND & Reboot otomatis (' + s + ' dtk)...';
+                            if (cMb) cMb.textContent = 'Auto-Flash NAND (' + s + ' dtk)';
+                            await new Promise(r => setTimeout(r, 1000));
+                        }
+                        fetch('/api/v1/flasher/preset/clova_on_plus/flash-complete', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ version: manifest.version || 'v1.2.3-webusb' })
+                        }).catch(() => {});
+                        if (typeof window.setClovaFlashCompleted === 'function') {
+                            window.setClovaFlashCompleted(true);
+                        }
+                        setClovaUsbState('connected', 'Selesai (Reboot ke Xiaozhi)');
+                        if (statusBox) {
+                            statusBox.style.display = 'block';
+                            statusBox.innerHTML = '<strong style="color:#059669;">Flash Selesai!</strong> Clova ON+ sudah reboot ke <strong>Xiaozhi Rust v1.2.3</strong>. Buffer RAM helper sudah dihapus.';
+                        }
+                        clovaFlashing = false;
+                        clovaHelperUsing = false;
+                        updateClovaArmUI();
+                    } else if (st.state === 'cancelled') {
+                        stopClovaHelperStatusPoll();
+                        clovaHelperSessionId = '';
+                        clovaFlashing = false;
+                        clovaHelperUsing = false;
+                        updateClovaArmUI();
+                    }
+                } catch (_) {}
+            }, 350);
+            return true;
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err);
+            logClova('[HELPER-ERR] ' + msg);
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#dc2626;">USB Helper gagal:</strong> ' + msg + '<br>Pastikan <code>ClovaUsbHelper.exe</code> aktif, atau pakai tombol WebUSB.';
+            }
+            clovaFlashing = false;
+            clovaHelperUsing = false;
+            updateClovaArmUI();
+            return false;
+        }
     }
 
     window.loadClovaFactoryBundle = async function (btn) {
