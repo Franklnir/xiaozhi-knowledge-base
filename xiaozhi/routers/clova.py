@@ -10,8 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from xiaozhi.core.request_id import new_request_id
-from xiaozhi.database import store
-from xiaozhi.dependencies import render, require_user
+from xiaozhi.dependencies import get_store, render, require_user
 from xiaozhi.mcp.clova_tools import (
     _gateway_claim_clova,
     _gateway_get_clova_logs,
@@ -82,7 +81,7 @@ async def clova_page(request: Request):
     snap = _safe_snapshot(user["id"], req_id)
     tokens = []
     try:
-        tokens = store.list_clova_mqtt_tokens(user["id"])
+        tokens = get_store().list_clova_mqtt_tokens(user["id"])
     except Exception as exc:
         logger.warning("[%s] list_clova_mqtt_tokens failed for owner=%s: %s", req_id, user["id"], exc)
     return render(
@@ -277,7 +276,7 @@ async def api_clova_reset_wifi(request: Request):
 async def api_list_clova_mqtt_tokens(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
-    tokens = store.list_clova_mqtt_tokens(user["id"])
+    tokens = get_store().list_clova_mqtt_tokens(user["id"])
     return JSONResponse({"success": True, "request_id": req_id, "tokens": tokens})
 
 
@@ -294,7 +293,7 @@ async def api_create_clova_mqtt_token(request: Request):
             mac = str(body.get("mac") or "").strip()
     except Exception:
         pass
-    created = store.create_clova_mqtt_token(
+    created = get_store().create_clova_mqtt_token(
         user["id"],
         label=label,
         mac=mac,
@@ -316,7 +315,7 @@ async def api_create_clova_mqtt_token(request: Request):
 async def api_revoke_clova_mqtt_token(token_id: int, request: Request):
     user = require_user(request)
     req_id = _req_id(request)
-    ok = store.revoke_clova_mqtt_token(user["id"], token_id)
+    ok = get_store().revoke_clova_mqtt_token(user["id"], token_id)
     if not ok:
         return JSONResponse(
             {"success": False, "request_id": req_id, "message": "Token tidak ditemukan atau sudah dicabut."},
@@ -341,7 +340,7 @@ async def api_internal_clova_mqtt_auth(request: Request):
 
     plain_token = str(body.get("token") or body.get("password") or "").strip()
     topic = str(body.get("topic") or "").strip()
-    record = store.verify_clova_mqtt_token(plain_token)
+    record = get_store().verify_clova_mqtt_token(plain_token)
     if not record:
         return JSONResponse({"ok": False, "request_id": req_id, "error": "invalid or revoked token"}, status_code=403)
 
