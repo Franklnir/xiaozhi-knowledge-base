@@ -41,7 +41,6 @@ from xiaozhi.services.flasher_tutorial import get_tutorial_video_id
 from xiaozhi.services.clova_flasher_service import (
     consume_download_ticket,
     infer_flash_mode,
-    is_free_preset,
     issue_download_ticket,
     record_flasher_audit,
     resolve_request_id,
@@ -866,15 +865,25 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
     req_id = resolve_request_id(request, prefix="req_tkt")
     client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
-    free_preset = is_free_preset(preset_id)
-    if not user and not free_preset:
+    if not user:
         return _flasher_error(
             401,
             "AUTH_REQUIRED",
-            "Silakan masuk terlebih dahulu untuk membuat tiket unduhan berlisensi.",
+            "Silakan masuk terlebih dahulu untuk mengakses endpoint ini.",
             req_id,
             action="ticket_create",
             preset_id=preset_id,
+            ip=client_ip,
+        )
+    if str(user.get("role") or "").lower() != "admin":
+        return _flasher_error(
+            403,
+            "FLASH_ONLY_NO_DOWNLOAD",
+            "Firmware preset hanya dapat di-flash langsung di RAM browser (Flash-Only) dan tidak dapat diunduh sebagai file mentah.",
+            req_id,
+            action="ticket_create",
+            preset_id=preset_id,
+            user=user,
             ip=client_ip,
         )
     if not is_user_authorized(user, preset_id):
@@ -889,7 +898,7 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
             ip=client_ip,
         )
 
-    ticket_user = user if user else {"id": "guest", "username": "guest"}
+    ticket_user = user
     rate_key = f"flasher_ticket:{ticket_user.get('id') or ticket_user.get('username')}:{client_ip}"
     if not check_rate_limit(rate_key, limit=12, window_seconds=600):
         return _flasher_error(
@@ -990,10 +999,29 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
 
 @router.get("/api/v1/flasher/download/{ticket_id}")
 async def download_preset_with_ticket_api(request: Request, ticket_id: str, sig: str = Query("")):
-    """Consume a single-use HMAC ticket and stream decrypted firmware safely."""
+    """Consume a single-use HMAC ticket (Admin-only; regular users are Flash-Only in browser RAM)."""
     req_id = resolve_request_id(request, prefix="req_dl")
     client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "AUTH_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu.",
+            req_id,
+            action="ticket_download",
+            ip=client_ip,
+        )
+    if str(user.get("role") or "").lower() != "admin":
+        return _flasher_error(
+            403,
+            "FLASH_ONLY_NO_DOWNLOAD",
+            "Firmware preset hanya dapat di-flash langsung di RAM browser (Flash-Only) dan tidak dapat diunduh sebagai file mentah.",
+            req_id,
+            action="ticket_download",
+            user=user,
+            ip=client_ip,
+        )
 
     ok, err_code, rec = consume_download_ticket(ticket_id=ticket_id, sig=sig, user=user)
     if not ok or not rec:
@@ -1124,6 +1152,20 @@ async def stream_preset_binary_api(request: Request, preset_id: str, version: Op
     req_id = resolve_request_id(request, prefix="req_str")
     client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
+    sec_fetch_dest = str(request.headers.get("sec-fetch-dest") or "").strip().lower()
+    sec_fetch_mode = str(request.headers.get("sec-fetch-mode") or "").strip().lower()
+    if sec_fetch_dest == "document" or sec_fetch_mode == "navigate":
+        return _flasher_error(
+            403,
+            "FLASH_ONLY_NO_DOWNLOAD",
+            "Firmware hanya dapat dimuat langsung ke memori RAM Web Flasher (Flash-Only) dan tidak dapat diunduh langsung.",
+            req_id,
+            action="preset_stream",
+            preset_id=preset_id,
+            version=str(version or ""),
+            user=user,
+            ip=client_ip,
+        )
     if not is_user_authorized(user, preset_id):
         return _flasher_error(
             403,

@@ -181,6 +181,9 @@ def consume_download_ticket(
     Validate and atomically consume a single-use download ticket.
     Returns (ok, error_code_or_empty, ticket_record_or_none).
     """
+    if not user:
+        return False, "AUTH_REQUIRED", None
+
     clean_tid = str(ticket_id or "").strip()
     clean_sig = str(sig or "").strip()
     if not clean_tid or not clean_sig:
@@ -193,21 +196,11 @@ def consume_download_ticket(
         if not rec:
             return False, "TICKET_INVALID_OR_EXPIRED", None
 
-        is_free_guest_ticket = (
-            rec.get("user_id") == "guest"
-            and rec.get("username") == "guest"
-            and is_free_preset(rec.get("preset_id"))
-        )
-
-        if not is_free_guest_ticket:
-            if not user:
-                return False, "AUTH_REQUIRED", None
-
-            # Verify ownership before consuming so another user cannot invalidate a valid ticket
-            req_uid = str(user.get("id") or "")
-            req_uname = str(user.get("username") or "").strip().lower()
-            if rec["user_id"] != req_uid or rec["username"] != req_uname:
-                return False, "TICKET_OWNER_MISMATCH", None
+        # Verify ownership before consuming so another user cannot invalidate a valid ticket
+        req_uid = str(user.get("id") or "")
+        req_uname = str(user.get("username") or "").strip().lower()
+        if rec["user_id"] != req_uid or rec["username"] != req_uname:
+            return False, "TICKET_OWNER_MISMATCH", None
 
         payload = (
             f"{rec['ticket_id']}|{rec['user_id']}|{rec['username']}|"

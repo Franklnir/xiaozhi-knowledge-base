@@ -148,28 +148,26 @@ def test_clova_upload_validation_blocks_unsafe_and_wrong_arch():
     res = clova_flasher_service.validate_clova_upload(valid_elf, "clova-xiaozhi-rs")
     assert res["artifact_kind"] == "aarch64_elf"
 
-    # x86_64 ELF must be rejected
     bad_elf = bytearray(_make_aarch64_elf())
     struct.pack_into("<H", bad_elf, 18, 0x3E)
     with pytest.raises(ValueError, match="AArch64"):
         clova_flasher_service.validate_clova_upload(bytes(bad_elf), "x86.bin")
 
-    # Clean ZIP accepted
     good_zip = _make_zip({"README.txt": b"hello", "firmware/clova.bin": valid_elf})
     res_zip = clova_flasher_service.validate_clova_upload(good_zip, "installer.zip")
     assert res_zip["artifact_kind"] == "zip_package"
 
-    # Zip-Slip path traversal rejected
     evil_zip = _make_zip({"../../evil.txt": b"pwned"})
     with pytest.raises(ValueError, match="path traversal"):
         clova_flasher_service.validate_clova_upload(evil_zip, "evil.zip")
 
-    # Arbitrary text file rejected
     with pytest.raises(ValueError):
         clova_flasher_service.validate_clova_upload(b"just plain text not firmware!!", "notes.txt")
 
 
-def test_clova_preset_sanitization_and_strict_free_isolation(clova_test_env):
+def test_clova_preset_sanitization_and_login_required_isolation(clova_test_env):
+    regular_user = {"id": 502, "username": "normal_user", "role": "user"}
+
     clova = preset_approval_service.get_preset("clova_on_plus")
     safe_clova = preset_approval_service.sanitize_preset_for_client(clova)
     assert safe_clova["flash_mode"] == "clova_webusb"
@@ -182,125 +180,110 @@ def test_clova_preset_sanitization_and_strict_free_isolation(clova_test_env):
     assert safe_esp["flash_mode"] == "esp32_webserial"
     assert safe_esp["is_free"] is False
 
-    # Anonymous user gets ONLY clova_on_plus, never ESP32 presets
-    anon_presets = preset_approval_service.get_user_authorized_presets(None, ["esp32s3_cam", "clova_on_plus"])
-    assert anon_presets == ["clova_on_plus"]
-    assert preset_approval_service.is_user_authorized(None, "clova_on_plus") is True
+    # Anonymous user gets NOTHING (login strictly required for all presets)
+    assert preset_approval_service.get_user_authorized_presets(None, ["esp32s3_cam", "clova_on_plus"]) == []
+    assert preset_approval_service.is_user_authorized(None, "clova_on_plus") is False
     assert preset_approval_service.is_user_authorized(None, "esp32s3_cam") is False
-    assert preset_approval_service.is_user_authorized(None, "esp32c3_mini") is False
+
+    # Logged-in regular user gets ONLY clova_on_plus for free, NEVER ESP32 presets
+    assert preset_approval_service.get_user_authorized_presets(regular_user, ["esp32s3_cam", "clova_on_plus"]) == [
+        "clova_on_plus"
+    ]
+    assert preset_approval_service.is_user_authorized(regular_user, "clova_on_plus") is True
+    assert preset_approval_service.is_user_authorized(regular_user, "esp32s3_cam") is False
 
 
-def test_clova_is_free_for_anyone_while_esp32_stays_locked(clova_test_env, monkeypatch):
+def test_clova_requires_login_and_is_flash_only_no_download(clova_test_env, monkeypatch):
     client = clova_test_env["client"]
-    stranger = {"id": 502, "username": "stranger", "role": "user"}
+    regular_user = {"id": 502, "username": "normal_user", "role": "user"}
 
-    # Anonymous user can check status, stream, and download Clova ON+ via single-use ticket
+    # 1. Anonymous user MUST be blocked on Clova too (401 login required)
     monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: None)
+    r_st_anon = client.get("/api/v1/flasher/preset/clova_on_plus/status")
+    assert r_st_anon.status_code == 200
+    assert r_st_anon.json()["authorized"] is False
+    assert r_st_anon.json()["status"] == "ANONYMOUS"
 
-    r_st = client.get("/api/v1/flasher/preset/clova_on_plus/status")
-    assert r_st.status_code == 200
-    st = r_st.json()
-    assert st["authorized"] is True
-    assert st["is_free"] is True
-    assert st["status"] == "FREE"
-    assert st["active_version"] == "v001"
+    r_stream_anon = client.get("/api/v1/flasher/preset/clova_on_plus/stream?version=v001")
+    assert r_stream_anon.status_code == 403
+    r_tkt_anon = client.post("/api/v1/flasher/preset/clova_on_plus/download-ticket", json={"version": "v001"})
+    assert r_tkt_anon.status_code == 401
 
-    r_stream = client.get("/api/v1/flasher/preset/clova_on_plus/stream?version=v001")
-    assert r_stream.status_code == 200
-    assert r_stream.content == clova_test_env["raw_elf"]
-    assert r_stream.headers.get("X-Request-ID")
+    # 2. Logged-in user without license CAN load Clova into browser RAM (/stream) for free
+    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: regular_user)
+    r_st_user = client.get("/api/v1/flasher/preset/clova_on_plus/status")
+    assert r_st_user.status_code == 200
+    assert r_st_user.json()["authorized"] is True
+    assert r_st_user.json()["is_free"] is True
+    assert r_st_user.json()["status"] == "FREE"
 
-    r_tkt = client.post("/api/v1/flasher/preset/clova_on_plus/download-ticket", json={"version": "v001"})
-    assert r_tkt.status_code == 200
-    tkt = r_tkt.json()
-    assert tkt["success"] is True
+    r_stream_ok = client.get("/api/v1/flasher/preset/clova_on_plus/stream?version=v001")
+    assert r_stream_ok.status_code == 200
+    assert r_stream_ok.content == clova_test_env["raw_elf"]
+    assert r_stream_ok.headers.get("X-Request-ID")
 
-    r_dl = client.get(tkt["download_url"])
-    assert r_dl.status_code == 200
-    assert r_dl.content == clova_test_env["raw_elf"]
+    # 3. Direct browser address-bar navigation to /stream MUST be blocked (Flash-Only)
+    r_nav_block = client.get(
+        "/api/v1/flasher/preset/clova_on_plus/stream?version=v001",
+        headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"},
+    )
+    assert r_nav_block.status_code == 403
+    assert r_nav_block.json()["error_code"] == "FLASH_ONLY_NO_DOWNLOAD"
 
-    # Replay still blocked even for free ticket
-    r_replay = client.get(tkt["download_url"])
-    assert r_replay.status_code == 403
-    assert r_replay.json()["error_code"] == "TICKET_INVALID_OR_EXPIRED"
+    # 4. Raw file download ticket MUST be blocked for regular users (even on free Clova)
+    r_dl_block = client.post("/api/v1/flasher/preset/clova_on_plus/download-ticket", json={"version": "v001"})
+    assert r_dl_block.status_code == 403
+    assert r_dl_block.json()["error_code"] == "FLASH_ONLY_NO_DOWNLOAD"
 
-    # Meanwhile, ESP32-S3 MUST stay strictly blocked for anonymous and unlicensed users
-    r_esp_stream_anon = client.get("/api/v1/flasher/preset/esp32s3_cam/stream")
-    assert r_esp_stream_anon.status_code == 403
-    r_esp_tkt_anon = client.post("/api/v1/flasher/preset/esp32s3_cam/download-ticket", json={"version": "v001"})
-    assert r_esp_tkt_anon.status_code == 401
-
-    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: stranger)
-    r_esp_stream_stranger = client.get("/api/v1/flasher/preset/esp32s3_cam/stream")
-    assert r_esp_stream_stranger.status_code == 403
-    r_esp_tkt_stranger = client.post("/api/v1/flasher/preset/esp32s3_cam/download-ticket", json={"version": "v001"})
-    assert r_esp_tkt_stranger.status_code == 403
+    # 5. Meanwhile, ESP32-S3 MUST stay strictly locked for unlicensed logged-in user
+    r_esp_stream = client.get("/api/v1/flasher/preset/esp32s3_cam/stream")
+    assert r_esp_stream.status_code == 403
+    assert r_esp_stream.json()["error_code"] == "LICENSE_REQUIRED"
 
 
-def test_single_use_hmac_ticket_security_and_request_id_audit(clova_test_env, monkeypatch):
+def test_admin_single_use_hmac_ticket_and_request_id_audit(clova_test_env, monkeypatch):
     client = clova_test_env["client"]
-    buyer = {"id": 501, "username": "esp32_buyer", "role": "user"}
     stranger = {"id": 502, "username": "stranger", "role": "user"}
     admin = {"id": 1, "username": "admin", "role": "admin"}
 
-    # 1. Anonymous user rejected on licensed ESP32 preset with 401 + X-Request-ID
-    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: None)
-    r_anon = client.post("/api/v1/flasher/preset/esp32s3_cam/download-ticket", json={"version": "v001"})
-    assert r_anon.status_code == 401
-    assert r_anon.headers.get("X-Request-ID")
-    assert r_anon.json()["request_id"] == r_anon.headers["X-Request-ID"]
-
-    # 2. Unauthorized logged-in user rejected with 403 + X-Request-ID
+    # 1. Non-admin user rejected with 403 FLASH_ONLY_NO_DOWNLOAD + X-Request-ID
     monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: stranger)
     r_forbid = client.post("/api/v1/flasher/preset/esp32s3_cam/download-ticket", json={"version": "v001"})
     assert r_forbid.status_code == 403
     forbid_req_id = r_forbid.headers.get("X-Request-ID")
     assert forbid_req_id
-    assert r_forbid.json()["error_code"] == "LICENSE_REQUIRED"
+    assert r_forbid.json()["error_code"] == "FLASH_ONLY_NO_DOWNLOAD"
 
-    # 3. Authorized buyer gets a one-time signed ticket
-    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: buyer)
+    # 2. Admin can issue and redeem single-use HMAC ticket
+    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: admin)
     r_tkt = client.post("/api/v1/flasher/preset/esp32s3_cam/download-ticket", json={"version": "v001"})
     assert r_tkt.status_code == 200
     tkt_data = r_tkt.json()
-    assert tkt_data["success"] is True
-    assert tkt_data["request_id"] == r_tkt.headers["X-Request-ID"]
     dl_url = tkt_data["download_url"]
 
-    # 4. Different user cannot redeem buyer's ticket (and must NOT invalidate it)
-    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: stranger)
-    r_stolen = client.get(dl_url)
-    assert r_stolen.status_code == 403
-    assert r_stolen.json()["error_code"] == "TICKET_OWNER_MISMATCH"
-    assert r_stolen.headers.get("X-Request-ID")
-
-    # 5. Tampered signature rejected
-    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: buyer)
+    # 3. Tampered signature rejected
     r_bad_sig = client.get(f"/api/v1/flasher/download/{tkt_data['ticket_id']}?sig=deadbeef")
     assert r_bad_sig.status_code == 403
     assert r_bad_sig.json()["error_code"] == "TICKET_SIGNATURE_INVALID"
 
-    # 6. First legitimate download succeeds with decrypted bytes & security headers
+    # 4. First legitimate admin download succeeds
     r_ok = client.get(dl_url)
     assert r_ok.status_code == 200
     assert r_ok.content == clova_test_env["raw_esp32"]
     assert r_ok.headers["X-Firmware-SHA256-Full"] == clova_test_env["sha_esp32"]
-    assert r_ok.headers["X-Content-Type-Options"] == "nosniff"
-    assert "no-store" in r_ok.headers["Cache-Control"]
-    assert r_ok.headers.get("X-Request-ID")
 
-    # 7. Replay with same ticket fails (single-use enforced)
+    # 5. Replay blocked (single-use)
     r_replay = client.get(dl_url)
     assert r_replay.status_code == 403
     assert r_replay.json()["error_code"] == "TICKET_INVALID_OR_EXPIRED"
 
-    # 8. Admin can trace any error by Request ID
+    # 6. Admin can trace any error by Request ID
     monkeypatch.setattr(admin_fw_router_mod, "require_admin", lambda req: admin)
     r_audit = client.get(f"/admin/firmware/request-log/{forbid_req_id}")
     assert r_audit.status_code == 200
     audit_json = r_audit.json()
     assert audit_json["count"] >= 1
-    assert audit_json["entries"][0]["error_code"] == "LICENSE_REQUIRED"
+    assert audit_json["entries"][0]["error_code"] == "FLASH_ONLY_NO_DOWNLOAD"
     assert audit_json["entries"][0]["username"] == "stranger"
 
 

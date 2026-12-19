@@ -623,13 +623,13 @@ def get_user_authorized_presets(
     user: Optional[Dict[str, Any]],
     preset_ids: Optional[List[str]] = None,
 ) -> List[str]:
-    """Mengembalikan daftar ID preset yang berlisensi/terbuka bagi user saat ini."""
+    """Mengembalikan daftar ID preset yang berlisensi/terbuka bagi user yang sudah login."""
+    if not user:
+        return []
+
     data = _load_data()
     all_ids = list(preset_ids) if preset_ids is not None else list((data.get("presets") or {}).keys())
     free_ids = [pid for pid in all_ids if is_free_preset(pid)]
-
-    if not user:
-        return free_ids
 
     if str(user.get("role") or "").lower() == "admin":
         return all_ids
@@ -661,10 +661,10 @@ def get_user_authorized_presets(
 
 
 def is_user_authorized(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_cam") -> bool:
-    if is_free_preset(preset_id):
-        return True
     if not user:
         return False
+    if is_free_preset(preset_id):
+        return True
     if str(user.get("role") or "").lower() == "admin":
         return True
 
@@ -805,8 +805,24 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
     preset_info = sanitize_preset_for_client(preset_raw) if preset_raw else None
     active_version = (preset_raw or {}).get("active_version", "v001")
     last_flashed = _extract_user_flash_history(data, user).get(preset_id)
+    free_flag = is_free_preset(preset_id)
 
-    if is_free_preset(preset_id):
+    if not user:
+        return {
+            "authorized": False,
+            "is_free": free_flag,
+            "status": "ANONYMOUS",
+            "preset": preset_info,
+            "active_version": active_version,
+            "last_flashed": None,
+            "message": (
+                "Silakan masuk ke akun terlebih dahulu untuk flash firmware Clova ON+ (Gratis, Flash-Only)."
+                if free_flag
+                else "Silakan masuk untuk mengakses preset berlisensi ini."
+            ),
+        }
+
+    if free_flag:
         return {
             "authorized": True,
             "is_free": True,
@@ -814,18 +830,7 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
             "preset": preset_info,
             "active_version": active_version,
             "last_flashed": last_flashed,
-            "message": "Firmware Clova ON+ tersedia GRATIS untuk semua pengguna (tanpa kode lisensi).",
-        }
-
-    if not user:
-        return {
-            "authorized": False,
-            "is_free": False,
-            "status": "ANONYMOUS",
-            "preset": preset_info,
-            "active_version": active_version,
-            "last_flashed": None,
-            "message": "Silakan masuk untuk mengakses preset berlisensi ini.",
+            "message": "Firmware Clova ON+ GRATIS untuk akun terdaftar (Flash-Only di RAM browser, tanpa kode lisensi).",
         }
 
     if str(user.get("role") or "").lower() == "admin":
