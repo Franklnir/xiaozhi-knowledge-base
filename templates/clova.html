@@ -15,6 +15,7 @@
 .clova-log-line { margin-bottom: 4px; word-break: break-word; }
 .clova-log-line.is-ack { color: #34d399; }
 .clova-log-line.is-cmd { color: #60a5fa; }
+.clova-log-line.is-sync { color: #c084fc; }
 .clova-log-line.is-error, .clova-log-line.is-timeout { color: #f87171; font-weight: 600; }
 .clova-led-grid { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .clova-led-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--app-border); background: var(--app-surface-muted); color: var(--app-text); cursor: pointer; }
@@ -119,15 +120,19 @@
 
         <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Master Volume (0 - 100%)</label>
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
-            <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;" oninput="document.getElementById('volValueLabel').textContent=this.value+'%'">
+            <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;"
+                onpointerdown="clovaDraggingVol=true" onpointerup="clovaDraggingVol=false" onpointercancel="clovaDraggingVol=false"
+                oninput="document.getElementById('volValueLabel').textContent=this.value+'%'">
             <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set Volume</button>
         </div>
-        <div class="clova-preset-row" style="margin-bottom:12px;">
+        <div class="clova-preset-row" style="margin-bottom:12px;align-items:center;">
             {% for pv in [25, 50, 75, 100] %}
             <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="setClovaVolumeQuick({{ pv }})">{{ pv }}%</button>
             {% endfor %}
             <button type="button" id="btnMuteToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaMute()">Mute</button>
             <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="playClovaTest()">Test Suara</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="testClovaMic()">Test Mic</button>
+            <span id="micTestBadge" style="font-size:11px;font-weight:700;"></span>
         </div>
 
         <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px;">Kontrol Lampu LED</label>
@@ -227,14 +232,24 @@
     <div class="app-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:15.5px;font-weight:800;">Log Clova (Dua Arah Real-Time)</h2>
+                <h2 style="margin:0;font-size:15px;font-weight:800;">Log Kontrol &amp; ACK (Dua Arah: Web &harr; Clova)</h2>
+                <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="clearControlLogView()">Bersihkan</button>
+            </div>
+            <div id="clovaControlLogBox" class="clova-log-box" style="max-height:175px;">
+                <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu perintah CMD / konfirmasi ACK / event SYNC...</div>
+            </div>
+        </div>
+
+        <div style="padding-top:10px;border-top:1px solid var(--app-border);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <h2 style="margin:0;font-size:15px;font-weight:800;">Log Sistem Clova (Satu Arah: Clova &rarr; Web)</h2>
                 <div style="display:flex;gap:6px;">
-                    <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
-                    <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="clearClovaLogView()">Bersihkan</button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="clearDeviceLogView()">Bersihkan</button>
                 </div>
             </div>
-            <div id="clovaLogBox" class="clova-log-box">
-                <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu log dari Clova ON+ (on-demand agar hemat RAM)...</div>
+            <div id="clovaDeviceLogBox" class="clova-log-box" style="max-height:175px;">
+                <div class="clova-log-line" style="color:#94a3b8;">[init] Stream satu arah otomatis dari /tmp/xiaozhi-live.log &amp; clova-agent...</div>
             </div>
         </div>
 
@@ -264,6 +279,7 @@ let clovaState = {
     selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
 };
 let fallbackPollTimer = null;
+let clovaDraggingVol = false;
 
 function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -367,7 +383,7 @@ function renderSelectedDevice() {
             dashBtn.style.display = 'none';
         }
     }
-    if (d && typeof d.volume === 'number' && d.volume > 0) {
+    if (d && typeof d.volume === 'number' && d.volume >= 0 && !clovaDraggingVol) {
         document.getElementById('clovaVolSlider').value = d.volume;
         document.getElementById('volValueLabel').textContent = d.volume + '%';
     }
@@ -394,8 +410,8 @@ function renderUnclaimed() {
         </div>
     `).join('');
 }
-function appendLogEntry(entry) {
-    const box = document.getElementById('clovaLogBox');
+function appendLogToBox(boxId, entry) {
+    const box = document.getElementById(boxId);
     if (!box || !entry) return;
     const div = document.createElement('div');
     const lvl = String(entry.level || 'info').toLowerCase();
@@ -407,9 +423,23 @@ function appendLogEntry(entry) {
     while (box.children.length > 120) box.removeChild(box.firstChild);
     box.scrollTop = box.scrollHeight;
 }
-function clearClovaLogView() {
-    const box = document.getElementById('clovaLogBox');
-    if (box) box.innerHTML = '<div class="clova-log-line" style="color:#94a3b8;">[cleared] Tampilan log dibersihkan.</div>';
+function appendLogEntry(entry, explicitSource) {
+    if (!entry) return;
+    const src = explicitSource || entry.source || '';
+    const lvl = String(entry.level || '').toLowerCase();
+    if (src === 'control' || ['cmd', 'ack', 'sync', 'timeout', 'error'].includes(lvl)) {
+        appendLogToBox('clovaControlLogBox', entry);
+    } else {
+        appendLogToBox('clovaDeviceLogBox', entry);
+    }
+}
+function clearControlLogView() {
+    const box = document.getElementById('clovaControlLogBox');
+    if (box) box.innerHTML = '<div class="clova-log-line" style="color:#94a3b8;">[cleared] Log kontrol dibersihkan.</div>';
+}
+function clearDeviceLogView() {
+    const box = document.getElementById('clovaDeviceLogBox');
+    if (box) box.innerHTML = '<div class="clova-log-line" style="color:#94a3b8;">[cleared] Log sistem Clova dibersihkan.</div>';
 }
 function onSelectClovaDevice() {
     const sel = document.getElementById('clovaDeviceSelect');
@@ -438,10 +468,19 @@ async function fetchClovaLogs() {
         const r = await fetch('/api/clova/logs?mac=' + encodeURIComponent(d.mac), {credentials: 'same-origin'});
         const j = await r.json();
         updateReqId(j.request_id || r.headers.get('X-Request-ID'));
-        const box = document.getElementById('clovaLogBox');
-        if (box && Array.isArray(j.logs) && j.logs.length) {
-            box.innerHTML = '';
-            j.logs.forEach(appendLogEntry);
+        const ctrlBox = document.getElementById('clovaControlLogBox');
+        const devBox = document.getElementById('clovaDeviceLogBox');
+        if (Array.isArray(j.control_logs) && ctrlBox && j.control_logs.length) {
+            ctrlBox.innerHTML = '';
+            j.control_logs.forEach(e => appendLogToBox('clovaControlLogBox', e));
+        }
+        if (Array.isArray(j.device_logs) && devBox && j.device_logs.length) {
+            devBox.innerHTML = '';
+            j.device_logs.forEach(e => appendLogToBox('clovaDeviceLogBox', e));
+        } else if (Array.isArray(j.logs) && j.logs.length && !Array.isArray(j.device_logs)) {
+            if (ctrlBox) ctrlBox.innerHTML = '';
+            if (devBox) devBox.innerHTML = '';
+            j.logs.forEach(e => appendLogEntry(e));
         }
     } catch (e) {}
 }
@@ -493,6 +532,20 @@ function toggleClovaMute() {
 }
 function playClovaTest() {
     sendCommand({action: 'play_test'});
+}
+async function testClovaMic() {
+    const b = document.getElementById('micTestBadge');
+    if (b) { b.textContent = '⏳ merekam 1d...'; b.style.color = '#f59e0b'; }
+    const res = await sendCommand({action: 'test_mic'});
+    if (b) {
+        if (res && res.success && res.verified) {
+            b.textContent = `✓ ${res.ack_detail || 'mic ok'}`;
+            b.style.color = '#10b981';
+        } else {
+            b.textContent = `✗ ${(res && res.message) || 'mic gagal'}`;
+            b.style.color = '#ef4444';
+        }
+    }
 }
 function setClovaLed(color) {
     sendCommand({action: 'set_led', led: color});
@@ -652,13 +705,16 @@ function startClovaSSE() {
     es.addEventListener('clova_log', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
-            if (data.entry) appendLogEntry(data.entry);
+            if (data.entry) appendLogEntry(data.entry, data.source || data.entry.source);
         } catch (e) {}
     });
     es.addEventListener('clova_ack', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
-            appendLogEntry({timestamp: new Date().toISOString(), level: 'ack', request_id: data.request_id, message: `${data.action}: ${data.status} ${data.detail || ''}`});
+            if (data.action === 'set_volume' && data.status === 'ok') {
+                const ackEl = document.getElementById('volAckBadge');
+                if (ackEl) { ackEl.textContent = '✓ terverifikasi'; ackEl.style.color = '#10b981'; }
+            }
         } catch (e) {}
     });
     es.onerror = () => {

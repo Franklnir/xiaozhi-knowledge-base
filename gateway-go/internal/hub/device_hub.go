@@ -7,9 +7,10 @@ import (
 
 const maxClovaLogsPerDevice = 100
 
-// ClovaLogEntry represents a single bounded log line from a Clova ON+ speaker.
+// ClovaLogEntry represents a single bounded log line from a Clova ON+ speaker or control channel.
 type ClovaLogEntry struct {
 	Timestamp string `json:"timestamp"`
+	Source    string `json:"source,omitempty"` // "device" (one-way Clova->Web) or "control" (two-way CMD/ACK/SYNC)
 	Level     string `json:"level"`
 	Message   string `json:"message"`
 	RequestID string `json:"request_id,omitempty"`
@@ -83,18 +84,22 @@ func (d *ConnectedDevice) CommandChannel() <-chan []byte {
 
 // DeviceHub maintains in-memory tracking of all connected ESP32/Clova boards.
 type DeviceHub struct {
-	mu          sync.RWMutex
-	devices     map[string]*ConnectedDevice
-	clovaLogs   map[string][]ClovaLogEntry
-	pendingAcks map[string]chan ClovaAck
+	mu               sync.RWMutex
+	devices          map[string]*ConnectedDevice
+	clovaLogs        map[string][]ClovaLogEntry
+	clovaDeviceLogs  map[string][]ClovaLogEntry
+	clovaControlLogs map[string][]ClovaLogEntry
+	pendingAcks      map[string]chan ClovaAck
 }
 
 // NewDeviceHub creates a new DeviceHub.
 func NewDeviceHub() *DeviceHub {
 	return &DeviceHub{
-		devices:     make(map[string]*ConnectedDevice),
-		clovaLogs:   make(map[string][]ClovaLogEntry),
-		pendingAcks: make(map[string]chan ClovaAck),
+		devices:          make(map[string]*ConnectedDevice),
+		clovaLogs:        make(map[string][]ClovaLogEntry),
+		clovaDeviceLogs:  make(map[string][]ClovaLogEntry),
+		clovaControlLogs: make(map[string][]ClovaLogEntry),
+		pendingAcks:      make(map[string]chan ClovaAck),
 	}
 }
 
@@ -284,10 +289,24 @@ func (h *DeviceHub) ResolveClovaAck(reqID, mac string, ack ClovaAck) bool {
 	return false
 }
 
-// AppendClovaLog appends a bounded log line to the device's in-memory ring buffer.
+// AppendClovaLog appends a bounded log line, routing automatically to device (one-way) or control (two-way) buffers.
 func (h *DeviceHub) AppendClovaLog(mac, level, message, reqID string) ClovaLogEntry {
+	src := "device"
+	switch level {
+	case "cmd", "ack", "sync", "timeout", "error":
+		src = "control"
+	}
+	return h.AppendClovaLogWithSource(mac, src, level, message, reqID)
+}
+
+// AppendClovaLogWithSource appends a bounded log line to an explicit ring buffer ("device" or "control").
+func (h *DeviceHub) AppendClovaLogWithSource(mac, source, level, message, reqID string) ClovaLogEntry {
+	if source != "control" {
+		source = "device"
+	}
 	entry := ClovaLogEntry{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Source:    source,
 		Level:     level,
 		Message:   message,
 		RequestID: reqID,
@@ -297,12 +316,62 @@ func (h *DeviceHub) AppendClovaLog(mac, level, message, reqID string) ClovaLogEn
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	logs := append(h.clovaLogs[mac], entry)
-	if len(logs) > maxClovaLogsPerDevice {
-		logs = logs[len(logs)-maxClovaLogsPerDevice:]
+	if h.clovaDeviceLogs == nil {
+		h.clovaDeviceLogs = make(map[string][]ClovaLogEntry)
 	}
-	h.clovaLogs[mac] = logs
+	if h.clovaControlLogs == nil {
+		h.clovaControlLogs = make(map[string][]ClovaLogEntry)
+	}
+	combined := append(h.clovaLogs[mac], entry)
+	if len(combined) > maxClovaLogsPerDevice {
+		combined = combined[len(combined)-maxClovaLogsPerDevice:]
+	}
+	h.clovaLogs[mac] = combined
+
+	if source == "control" {
+		ctrl := append(h.clovaControlLogs[mac], entry)
+		if len(ctrl) > maxClovaLogsPerDevice {
+			ctrl = ctrl[len(ctrl)-maxClovaLogsPerDevice:]
+		}
+		h.clovaControlLogs[mac] = ctrl
+	} else {
+		dev := append(h.clovaDeviceLogs[mac], entry)
+		if len(dev) > maxClovaLogsPerDevice {
+			dev = dev[len(dev)-maxClovaLogsPerDevice:]
+		}
+		h.clovaDeviceLogs[mac] = dev
+	}
 	return entry
+}
+
+// GetClovaLogsSplitForOwner returns separate one-way device logs and two-way control logs for ownerID.
+func (h *DeviceHub) GetClovaLogsSplitForOwner(ownerID int64, targetMAC string) (deviceLogs, controlLogs []ClovaLogEntry, resolvedMAC string, ok bool) {
+	if ownerID <= 0 {
+		return nil, nil, "", false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	for _, dev := range h.devices {
+		if dev.OwnerID != ownerID || dev.Chip != "clova" {
+			continue
+		}
+		if targetMAC != "" && dev.MAC != targetMAC {
+			continue
+		}
+		resolvedMAC = dev.MAC
+		break
+	}
+	if resolvedMAC == "" {
+		return nil, nil, "", false
+	}
+	srcDev := h.clovaDeviceLogs[resolvedMAC]
+	deviceLogs = make([]ClovaLogEntry, len(srcDev))
+	copy(deviceLogs, srcDev)
+	srcCtrl := h.clovaControlLogs[resolvedMAC]
+	controlLogs = make([]ClovaLogEntry, len(srcCtrl))
+	copy(controlLogs, srcCtrl)
+	return deviceLogs, controlLogs, resolvedMAC, true
 }
 
 // GetClovaLogsForOwner returns buffered log entries only if the device belongs to ownerID.

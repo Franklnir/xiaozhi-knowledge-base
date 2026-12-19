@@ -103,6 +103,7 @@ func (h *ClovaHandler) HandleClovaLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	targetMAC := store.NormalizeMAC(r.URL.Query().Get("mac"))
 	logs, resolvedMAC, ok := h.deviceHub.GetClovaLogsForOwner(ownerID, targetMAC)
+	deviceLogs, controlLogs, _, _ := h.deviceHub.GetClovaLogsSplitForOwner(ownerID, targetMAC)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"success":    false,
@@ -112,10 +113,12 @@ func (h *ClovaHandler) HandleClovaLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":    true,
-		"request_id": reqID,
-		"mac":        resolvedMAC,
-		"logs":       logs,
+		"success":      true,
+		"request_id":   reqID,
+		"mac":          resolvedMAC,
+		"logs":         logs,
+		"device_logs":  deviceLogs,
+		"control_logs": controlLogs,
 	})
 }
 
@@ -201,6 +204,8 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		cmdObj["muted"] = *req.Muted
 	case "play_test":
 		// Plays short test prompt through softvol so user can verify volume immediately
+	case "test_mic":
+		// Captures short 1s mic sample in RAM and returns RMS dB + peak %
 	case "reboot":
 		if !req.Confirmed {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for reboot", "request_id": reqID})
@@ -295,11 +300,12 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	}
 
 	log.Printf("[%s] [CLOVA] Dispatched action=%s owner=%d mac=%s transport=%s", reqID, action, req.OwnerID, ownedDev.MAC, transport)
-	entry := h.deviceHub.AppendClovaLog(ownedDev.MAC, "cmd", fmt.Sprintf("→ %s dikirim (%s)", action, transport), reqID)
+	entry := h.deviceHub.AppendClovaLogWithSource(ownedDev.MAC, "control", "cmd", fmt.Sprintf("→ %s dikirim (%s)", action, transport), reqID)
 	if h.userEventHub != nil {
 		h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
-			"mac":   ownedDev.MAC,
-			"entry": entry,
+			"mac":    ownedDev.MAC,
+			"source": "control",
+			"entry":  entry,
 		})
 	}
 
@@ -350,11 +356,12 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	case <-time.After(6 * time.Second):
 		timeoutMsg := fmt.Sprintf("TIMEOUT: Clova tidak merespons konfirmasi %s dalam 6 detik", action)
 		log.Printf("[%s] [CLOVA] %s (owner=%d mac=%s)", reqID, timeoutMsg, req.OwnerID, ownedDev.MAC)
-		errEntry := h.deviceHub.AppendClovaLog(ownedDev.MAC, "timeout", timeoutMsg, reqID)
+		errEntry := h.deviceHub.AppendClovaLogWithSource(ownedDev.MAC, "control", "timeout", timeoutMsg, reqID)
 		if h.userEventHub != nil {
 			h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
-				"mac":   ownedDev.MAC,
-				"entry": errEntry,
+				"mac":    ownedDev.MAC,
+				"source": "control",
+				"entry":  errEntry,
 			})
 		}
 		writeJSON(w, http.StatusGatewayTimeout, map[string]any{

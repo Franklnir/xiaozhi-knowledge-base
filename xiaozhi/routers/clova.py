@@ -116,10 +116,17 @@ async def api_clova_logs(request: Request):
     mac = (request.query_params.get("mac") or "").strip()
     try:
         res = _gateway_get_clova_logs(user["id"], mac=mac, request_id=req_id)
-        return JSONResponse({"success": True, "request_id": req_id, "mac": res.get("mac", ""), "logs": res.get("logs") or []})
+        return JSONResponse({
+            "success": True,
+            "request_id": req_id,
+            "mac": res.get("mac", ""),
+            "logs": res.get("logs") or [],
+            "device_logs": res.get("device_logs") or [],
+            "control_logs": res.get("control_logs") or [],
+        })
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            return JSONResponse({"success": True, "request_id": req_id, "mac": mac, "logs": []})
+            return JSONResponse({"success": True, "request_id": req_id, "mac": mac, "logs": [], "device_logs": [], "control_logs": []})
         return JSONResponse(
             {"success": False, "request_id": req_id, "message": "Gagal mengambil log Clova ON+."},
             status_code=502,
@@ -183,7 +190,7 @@ async def api_clova_command(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "play_test", "reboot", "req_log", "ota"}:
+    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "play_test", "test_mic", "reboot", "req_log", "ota"}:
         return JSONResponse({"success": False, "request_id": req_id, "message": f"Perintah '{action}' tidak diizinkan."}, status_code=400)
 
     payload = {

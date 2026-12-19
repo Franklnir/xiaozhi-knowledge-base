@@ -182,6 +182,7 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 
 		var env struct {
 			Type      string              `json:"type"`
+			Source    string              `json:"source"`
 			RequestID string              `json:"request_id"`
 			Level     string              `json:"level"`
 			Message   string              `json:"message"`
@@ -208,6 +209,7 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 				}
 			}
 			tel.Transport = "mqtt-wss"
+			prev, hadPrev := h.deviceHub.FindOwnedClova(ownerID, normMAC)
 			updated := h.deviceHub.UpdateClovaTelemetry(ownerID, normMAC, cleanMAC, tel)
 			if h.userEventHub != nil {
 				h.userEventHub.Broadcast(ownerID, "clova_update", map[string]any{
@@ -215,6 +217,42 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					"online": true,
 					"device": updated,
 				})
+			}
+			// Emit concise [SYNC] event in two-way control log when visible state actually changes
+			if hadPrev {
+				var changes []string
+				if updated.Volume != prev.Volume {
+					changes = append(changes, fmt.Sprintf("volume=%d%%", updated.Volume))
+				}
+				if updated.LEDState != "" && updated.LEDState != prev.LEDState {
+					changes = append(changes, fmt.Sprintf("led=%s", updated.LEDState))
+				}
+				if updated.State != "" && updated.State != prev.State {
+					changes = append(changes, fmt.Sprintf("state=%s", updated.State))
+				}
+				if updated.Muted != prev.Muted {
+					if updated.Muted {
+						changes = append(changes, "muted=true")
+					} else {
+						changes = append(changes, "muted=false")
+					}
+				}
+				if len(changes) > 0 {
+					syncEntry := h.deviceHub.AppendClovaLogWithSource(
+						normMAC,
+						"control",
+						"sync",
+						"← SYNC "+strings.Join(changes, ", "),
+						env.RequestID,
+					)
+					if h.userEventHub != nil {
+						h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
+							"mac":    normMAC,
+							"source": "control",
+							"entry":  syncEntry,
+						})
+					}
+				}
 			}
 
 		case "log":
@@ -226,11 +264,16 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 			if len(msg) > 512 {
 				msg = msg[:512]
 			}
-			entry := h.deviceHub.AppendClovaLog(normMAC, lvl, msg, env.RequestID)
+			src := "device"
+			if strings.EqualFold(strings.TrimSpace(env.Source), "control") {
+				src = "control"
+			}
+			entry := h.deviceHub.AppendClovaLogWithSource(normMAC, src, lvl, msg, env.RequestID)
 			if h.userEventHub != nil {
 				h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
-					"mac":   normMAC,
-					"entry": entry,
+					"mac":    normMAC,
+					"source": src,
+					"entry":  entry,
 				})
 			}
 
@@ -246,16 +289,18 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 			if strings.EqualFold(env.Status, "error") || strings.EqualFold(env.Status, "fail") {
 				lvl = "error"
 			}
-			entry := h.deviceHub.AppendClovaLog(
+			entry := h.deviceHub.AppendClovaLogWithSource(
 				normMAC,
+				"control",
 				lvl,
-				fmt.Sprintf("%s: %s %s", env.Action, env.Status, env.Detail),
+				fmt.Sprintf("← ACK %s: %s %s", env.Action, env.Status, env.Detail),
 				env.RequestID,
 			)
 			if h.userEventHub != nil {
 				h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
-					"mac":   normMAC,
-					"entry": entry,
+					"mac":    normMAC,
+					"source": "control",
+					"entry":  entry,
 				})
 				h.userEventHub.Broadcast(ownerID, "clova_ack", map[string]any{
 					"mac":        normMAC,
