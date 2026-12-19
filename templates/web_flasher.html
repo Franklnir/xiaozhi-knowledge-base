@@ -3757,12 +3757,18 @@
         }
         if (step === 3) {
             if (currentSourceMode === 'preset') {
-                return (userAuthStatus.authorized && selectedFileBuffer !== null && selectedFileBuffer.length > 0);
+                const hasBuf = (currentPresetId === 'clova_on_plus')
+                    ? !!window.clovaFactoryBundle
+                    : (selectedFileBuffer !== null && selectedFileBuffer.length > 0);
+                return ((isCurrentPresetFree() || userAuthStatus.authorized) && hasBuf);
             }
             const off = offsetPreset ? (offsetPreset.value === 'custom' ? offsetInput.value : offsetPreset.value) : '0x0';
             return !!off;
         }
         if (step === 4) {
+            if (currentPresetId === 'clova_on_plus') {
+                return !!(window.isClovaWebUsbConnected && window.isClovaWebUsbConnected());
+            }
             return (esploader !== null && port !== null);
         }
         if (step === 5) {
@@ -3841,7 +3847,10 @@
                 }
 
                 // 2. BUFFER CHECK
-                if (!selectedFileBuffer || selectedFileBuffer.length === 0) {
+                const hasPresetBuffer = (currentPresetId === 'clova_on_plus')
+                    ? !!window.clovaFactoryBundle
+                    : !!(selectedFileBuffer && selectedFileBuffer.length > 0);
+                if (!hasPresetBuffer) {
                     showOverlayNotice(
                         'Firmware Belum Dimuat',
                         'Binary firmware resmi belum dimuat ke memori browser.<br><br>Silakan klik tombol <strong>"Muat Preset Ini ke Flasher"</strong> terlebih dahulu.',
@@ -3860,6 +3869,21 @@
             return true;
         }
         if (step === 4) {
+            if (currentPresetId === 'clova_on_plus') {
+                if (!(window.isClovaWebUsbConnected && window.isClovaWebUsbConnected())) {
+                    showOverlayNotice(
+                        'Clova ON+ Belum Terdeteksi',
+                        'Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu klik <strong>"Hubungkan Clova ON+ (WebUSB)"</strong>.',
+                        'warning',
+                        () => {
+                            const btn = document.getElementById('btnClovaConnect');
+                            if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    );
+                    return false;
+                }
+                return true;
+            }
             if (!esploader || !port) {
                 showOverlayNotice(
                     'Port COM Belum Terhubung',
@@ -3930,7 +3954,11 @@
                 || (presetObj && presetObj.offset)
                 || (typeof offsetInput !== 'undefined' && offsetInput ? offsetInput.value : '0x0')
                 || '0x0';
-            if (selectedFileBuffer && selectedFileBuffer.length > 0) {
+            if (currentPresetId === 'clova_on_plus' && window.clovaFactoryBundle && window.clovaFactoryBundle.manifest) {
+                bStatus.className = 'wizard-notice-banner wizard-notice-success';
+                const mb = ((window.clovaFactoryBundle.manifest.total_bytes || 0) / (1024*1024)).toFixed(1);
+                bStatus.innerHTML = `<span style="display:inline-flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Paket Clova ON+ siap di RAM (${mb} MB). Silakan lanjut ke Step 4!</span>`;
+            } else if (selectedFileBuffer && selectedFileBuffer.length > 0) {
                 bStatus.className = 'wizard-notice-banner wizard-notice-success';
                 const mb = (selectedFileBuffer.length / (1024*1024)).toFixed(2);
                 bStatus.innerHTML = `<span style="display:inline-flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Binary firmware siap di memori (${mb} MB, offset otomatis ${activeOffset}). Silakan lanjut ke Step 4!</span>`;
@@ -4355,6 +4383,10 @@
         }
         return clovaClient;
     }
+
+    window.isClovaWebUsbConnected = function () {
+        return !!(clovaClient && clovaClient.isConnected());
+    };
 
     function applyClovaConnectedUI(info) {
         const btnConn = document.getElementById('btnClovaConnect');
