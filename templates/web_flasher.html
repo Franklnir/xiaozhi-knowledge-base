@@ -1331,10 +1331,10 @@
                 <div class="app-card">
                     <div class="app-card-header">
                         <div>
-                            <h2 class="app-section-title" style="display:flex; align-items:center; gap:8px;">
+                            <h2 id="step4HeadingTitle" class="app-section-title" style="display:flex; align-items:center; gap:8px;">
                                 <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 8h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M12 16v6"/><path d="M8 2v2"/><path d="M16 2v2"/></svg> 4. Koneksi Hardware (COM)
                             </h2>
-                            <p class="app-section-subtitle">Sambungkan kabel USB ESP32 ke komputer dan hubungkan port serial.</p>
+                            <p id="step4HeadingSub" class="app-section-subtitle">Sambungkan kabel USB ESP32 ke komputer dan hubungkan port serial.</p>
                         </div>
                         <span class="app-chip app-chip-info" style="font-size:11px;">Step 4 / 5</span>
                     </div>
@@ -1359,34 +1359,29 @@
                     <!-- Clova ON+ WebUSB (Amlogic 1B8E:C003) Panel -->
                     <div id="clovaStep4Panel" style="display:none; margin-top:10px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-                            <div>
-                                <strong style="font-size:13.5px; color:var(--app-text);">Mode Clova ON+ WebUSB (Amlogic 1B8E:C003)</strong>
-                                <p style="font-size:11.5px; color:var(--app-muted); margin:3px 0 0;">Tahan tombol <strong>Mic Mute</strong> pada Clova ON+ sambil mencolok kabel USB-A ke PC/HP Android OTG.</p>
-                            </div>
-                            <span id="clovaUsbStatusBadge" class="app-chip app-chip-neutral" style="font-size:11px; font-weight:800;">Belum Terhubung</span>
+                            <strong style="font-size:13.5px; color:var(--app-text);">Status USB Clova ON+</strong>
+                            <span id="clovaUsbStatusBadge" class="app-chip app-chip-neutral" style="font-size:11.5px; font-weight:800;">Menunggu Perangkat</span>
+                        </div>
+                        <div id="clovaBootHintBox" style="margin-bottom:10px; padding:9px 12px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); font-size:12px; color:var(--app-text); line-height:1.45;">
+                            Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu klik <strong>Hubungkan</strong>.
                         </div>
                         <div style="display:flex; gap:10px; flex-wrap:wrap;">
                             <button type="button" id="btnClovaConnect" class="app-button app-button-primary" onclick="connectClovaWebUSB()" style="flex:1; justify-content:center; cursor:pointer; font-weight:850; padding:11px;">
                                 Hubungkan Clova ON+ (WebUSB)
                             </button>
                             <button type="button" id="btnClovaDisconnect" class="app-button app-button-danger" onclick="disconnectClovaWebUSB()" style="display:none; justify-content:center; cursor:pointer; font-weight:800; padding:11px;">
-                                Putuskan USB
+                                Putuskan
                             </button>
                         </div>
                         <div id="clovaChipInfoBox" class="flasher-chip-info-grid" style="display:none; margin-top:10px;">
-                            <div class="chip-info-item"><span>Perangkat USB:</span><span id="clovaUsbProduct">-</span></div>
-                            <div class="chip-info-item"><span>VID / PID:</span><span id="clovaUsbVidPid" style="font-family:monospace;">1B8E:C003</span></div>
-                            <div class="chip-info-item"><span>Identitas BootROM:</span><span id="clovaUsbIdentify" style="font-family:monospace;">-</span></div>
-                            <div class="chip-info-item"><span>Protokol:</span><span>Amlogic WorldCup WebUSB</span></div>
+                            <div class="chip-info-item"><span>Perangkat:</span><span id="clovaUsbProduct">-</span></div>
+                            <div class="chip-info-item"><span>USB ID:</span><span id="clovaUsbVidPid" style="font-family:monospace;">1B8E:C003</span></div>
+                            <div class="chip-info-item"><span>BootROM ID:</span><span id="clovaUsbIdentify" style="font-family:monospace;">-</span></div>
                         </div>
-                        <details style="margin-top:10px; font-size:12px; color:var(--app-muted);">
-                            <summary style="cursor:pointer; font-weight:750; color:var(--app-primary, #047857);">Panduan Driver WinUSB (1x Khusus Windows)</summary>
-                            <div style="margin-top:6px; padding:9px 11px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); line-height:1.5;">
-                                <ul style="margin:0; padding-left:18px; display:grid; gap:4px;">
-                                    <li><strong>macOS, Linux, ChromeOS, Android OTG:</strong> Langsung klik <em>Hubungkan Clova ON+ (WebUSB)</em> tanpa install driver.</li>
-                                    <li><strong>Windows 10/11 (cukup 1x per PC):</strong> Buka <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">Zadig</a> → <em>Options → List All Devices</em> → pilih <strong>GX-CHIP / WorldCup Device (1B8E:C003)</strong> → pilih <strong>WinUSB</strong> → klik <em>Install/Replace Driver</em>.</li>
-                                    <li>Jika speaker sudah memakai firmware Rust <code>clova-xiaozhi-rs</code>, kamu tidak perlu USB lagi—langsung lanjut ke Step 5 untuk unduh binary <strong>Web OTA (:8080)</strong>.</li>
-                                </ul>
+                        <details style="margin-top:10px; font-size:11.5px; color:var(--app-muted);">
+                            <summary style="cursor:pointer; font-weight:750; color:var(--app-primary, #047857);">Khusus Windows (1x): Driver WinUSB via Zadig</summary>
+                            <div style="margin-top:6px; padding:8px 10px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); line-height:1.45;">
+                                Buka <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">Zadig</a> &rarr; <em>Options &rarr; List All Devices</em> &rarr; pilih <strong>GX-CHIP / WorldCup Device (1B8E:C003)</strong> &rarr; <strong>WinUSB</strong> &rarr; <em>Install/Replace Driver</em>. (macOS/Linux/Android langsung pakai tanpa driver).
                             </div>
                         </details>
                     </div>
@@ -1422,7 +1417,7 @@
                     </div>
 
                     <!-- Flashing Options -->
-                    <div style="margin-top:12px; padding:10px 14px; background:var(--app-surface-muted); border:1px solid var(--app-border); border-radius:var(--app-radius);">
+                    <div id="esp32Step4Options" style="margin-top:12px; padding:10px 14px; background:var(--app-surface-muted); border:1px solid var(--app-border); border-radius:var(--app-radius);">
                         <div style="display:flex; flex-direction:column; gap:6px;">
                             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
                                 <input type="checkbox" id="chkAutoReset" checked style="accent-color:var(--app-accent, #059669);">
@@ -1467,10 +1462,10 @@
                 <div class="app-card">
                     <div class="app-card-header">
                         <div>
-                            <h2 class="app-section-title" style="display:flex; align-items:center; gap:8px;">
+                            <h2 id="step5HeadingTitle" class="app-section-title" style="display:flex; align-items:center; gap:8px;">
                                 <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> 5. Review &amp; Eksekusi Flash
                             </h2>
-                            <p class="app-section-subtitle">Periksa ringkasan konfigurasi sebelum menulis firmware ke ESP32.</p>
+                            <p id="step5HeadingSub" class="app-section-subtitle">Periksa ringkasan konfigurasi sebelum menulis firmware ke ESP32.</p>
                         </div>
                         <span class="app-chip app-chip-success" style="font-size:11px; font-weight:800;">Langkah Terakhir</span>
                     </div>
@@ -1503,20 +1498,21 @@
                         </div>
                     </div>
 
-                    <!-- Clova ON+ Flash-Only Action Panel (No Raw File Download) -->
-                    <div id="clovaStep5Panel" style="display:none; margin-top:14px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
-                        <strong style="font-size:13.5px; color:var(--app-text); display:block; margin-bottom:6px;">Flash Langsung Clova ON+ di RAM Browser (Flash-Only)</strong>
-                        <p style="font-size:12px; color:var(--app-muted); margin:0 0 12px; line-height:1.5;">
-                            Firmware Clova ON+ <strong>GRATIS untuk akun terdaftar</strong> dan berjalan <strong>100% Flash-Only di memori RAM browser</strong> via WebUSB (tanpa menyimpan file mentah ke disk).
-                        </p>
+                    <!-- Clova ON+ Full-Factory Flash-Only Panel -->
+                    <div id="clovaStep5Panel" style="display:none; margin-top:10px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
+                        <div class="flasher-chip-info-grid" style="margin-bottom:12px;">
+                            <div class="chip-info-item"><span>Paket:</span><span id="clovaStep5BundleState">Belum dimuat</span></div>
+                            <div class="chip-info-item"><span>Perangkat:</span><span id="clovaStep5UsbState">Menunggu Perangkat</span></div>
+                            <div class="chip-info-item"><span>Progres:</span><span id="clovaStep5MbText" style="font-family:monospace;">0.0 / 88.3 MB</span></div>
+                        </div>
+                        <div style="width:100%; height:10px; background:var(--app-border); border-radius:999px; overflow:hidden; margin-bottom:12px;">
+                            <div id="clovaStep5Bar" style="width:0%; height:100%; background:#10b981; transition:width 0.15s ease;"></div>
+                        </div>
                         <div style="display:grid; gap:10px;">
-                            <button type="button" id="btnClovaFlashRam" class="app-button app-button-success" onclick="startClovaWebUsbFlash()" style="width:100%; padding:13px; font-size:14px; font-weight:850; justify-content:center; cursor:pointer;">
-                                Mulai Flash Clova ON+ via WebUSB (Flash-Only)
+                            <button type="button" id="btnClovaFlashRam" class="app-button app-button-success" onclick="startClovaWebUsbFlash()" style="width:100%; padding:13px; font-size:14.5px; font-weight:850; justify-content:center; cursor:pointer;">
+                                Mulai Flash Clova ON+
                             </button>
-                            <div id="clovaTicketStatusBox" style="display:none; padding:10px 12px; border-radius:var(--app-radius); font-size:12px; line-height:1.5; background:var(--app-surface); border:1px solid var(--app-border);"></div>
-                            <div style="font-size:11.5px; color:var(--app-muted); line-height:1.5;">
-                                <strong>Pastikan:</strong> Clova ON+ sudah terhubung di Step 4 (BootROM <code>1B8E:C003</code>) dan binary firmware sudah dimuat ke memori browser di Step 3.
-                            </div>
+                            <div id="clovaTicketStatusBox" style="display:none; padding:10px 12px; border-radius:var(--app-radius); font-size:12.5px; line-height:1.45; background:var(--app-surface); border:1px solid var(--app-border);"></div>
                         </div>
                     </div>
 
@@ -2768,6 +2764,9 @@
     // Load Preset into Memory (FLASH ONLY, NO DOWNLOAD)
     window.loadOfficialPreset = async function() {
         const btn = document.getElementById('btnLoadPreset');
+        if (currentPresetId === 'clova_on_plus' && typeof window.loadClovaFactoryBundle === 'function') {
+            return await window.loadClovaFactoryBundle(btn);
+        }
         if (btn) {
             btn.disabled = true;
             btn.innerHTML = '⏳ Menyiapkan firmware ke memori...';
@@ -4339,11 +4338,16 @@
     restoreWizardState();
 
 </script>
-<script src="/static/js/amlogic-webusb.js"></script>
+<script src="/static/js/amlogic-webusb.js?v=2"></script>
 <script>
 (function () {
     'use strict';
     let clovaClient = null;
+    window.clovaFactoryBundle = null;
+
+    function fmtMB(bytes) {
+        return (bytes / 1048576).toFixed(1);
+    }
 
     function getSelectedFlashMode() {
         const sel = document.getElementById('userPresetSelect');
@@ -4355,16 +4359,78 @@
         return 'esp32_webserial';
     }
 
+    function setClovaUsbState(state, label) {
+        const badge = document.getElementById('clovaUsbStatusBadge');
+        const step5Usb = document.getElementById('clovaStep5UsbState');
+        const hint = document.getElementById('clovaBootHintBox');
+        if (badge) {
+            badge.textContent = label;
+            if (state === 'connected') badge.className = 'app-chip app-chip-success';
+            else if (state === 'error') badge.className = 'app-chip app-chip-danger';
+            else badge.className = 'app-chip app-chip-neutral';
+        }
+        if (step5Usb) step5Usb.textContent = label;
+        if (hint) {
+            if (state === 'error') {
+                hint.style.borderColor = '#ef4444';
+                hint.style.background = '#fef2f2';
+                hint.style.color = '#991b1b';
+            } else if (state === 'connected') {
+                hint.style.borderColor = '#10b981';
+                hint.style.background = '#ecfdf5';
+                hint.style.color = '#065f46';
+            } else {
+                hint.style.borderColor = 'var(--app-border)';
+                hint.style.background = 'var(--app-surface)';
+                hint.style.color = 'var(--app-text)';
+            }
+        }
+    }
+
     function syncClovaModeUI() {
         const isClova = getSelectedFlashMode() === 'clova_webusb';
         const esp4 = document.getElementById('esp32Step4Controls');
+        const esp4Opt = document.getElementById('esp32Step4Options');
+        const esp4Notice = document.getElementById('connNotice');
         const clova4 = document.getElementById('clovaStep4Panel');
+        const esp5Checklist = document.getElementById('reviewChecklist');
         const esp5 = document.getElementById('esp32Step5ActionWrap');
         const clova5 = document.getElementById('clovaStep5Panel');
+        const s4Title = document.getElementById('step4HeadingTitle');
+        const s4Sub = document.getElementById('step4HeadingSub');
+        const s5Sub = document.getElementById('step5HeadingSub');
+
         if (esp4) esp4.style.display = isClova ? 'none' : 'flex';
+        if (esp4Opt) esp4Opt.style.display = isClova ? 'none' : 'block';
+        if (esp4Notice) esp4Notice.style.display = isClova ? 'none' : 'block';
         if (clova4) clova4.style.display = isClova ? 'block' : 'none';
+        if (esp5Checklist) esp5Checklist.style.display = isClova ? 'none' : 'grid';
         if (esp5) esp5.style.display = isClova ? 'none' : 'block';
         if (clova5) clova5.style.display = isClova ? 'block' : 'none';
+
+        if (s4Title) {
+            s4Title.textContent = isClova ? '4. Hubungkan Clova ON+ (USB)' : '4. Koneksi Hardware (COM)';
+        }
+        if (s4Sub) {
+            s4Sub.textContent = isClova
+                ? 'Colok kabel USB sambil menahan tombol Boot / Mic Mute.'
+                : 'Sambungkan kabel USB ESP32 ke komputer dan hubungkan port serial.';
+        }
+        if (s5Sub) {
+            s5Sub.textContent = isClova
+                ? 'Klik mulai, tunggu transfer & reboot otomatis selesai.'
+                : 'Periksa ringkasan konfigurasi sebelum menulis firmware ke ESP32.';
+        }
+
+        const bundleStateEl = document.getElementById('clovaStep5BundleState');
+        if (bundleStateEl) {
+            if (window.clovaFactoryBundle && window.clovaFactoryBundle.manifest) {
+                const totMB = fmtMB(window.clovaFactoryBundle.manifest.total_bytes || 0);
+                bundleStateEl.textContent = 'Siap di RAM (' + totMB + ' MB)';
+            } else {
+                bundleStateEl.textContent = 'Belum dimuat';
+            }
+        }
     }
 
     function logClova(msg) {
@@ -4379,21 +4445,146 @@
         }
     }
 
+    function updateClovaProgress(sentBytes, totalBytes, label) {
+        const pct = totalBytes > 0 ? Math.min(100, Math.round((sentBytes / totalBytes) * 100)) : 0;
+        const mbStr = fmtMB(sentBytes) + ' / ' + fmtMB(totalBytes) + ' MB (' + pct + '%)';
+        const cBar = document.getElementById('clovaStep5Bar');
+        const cMb = document.getElementById('clovaStep5MbText');
+        const pBar = document.getElementById('progressBar');
+        const pPct = document.getElementById('progressPercent');
+        const pTxt = document.getElementById('progressStatusText');
+        if (cBar) cBar.style.width = pct + '%';
+        if (cMb) cMb.textContent = mbStr;
+        if (pBar) pBar.style.width = pct + '%';
+        if (pPct) pPct.textContent = pct + '%';
+        if (pTxt) pTxt.textContent = (label || 'Memproses') + ' • ' + mbStr;
+    }
+
+    async function fetchPartWithProgress(url, onChunk) {
+        const resp = await fetch(url, { credentials: 'same-origin' });
+        if (!resp.ok) {
+            if (resp.status === 401) {
+                window.location.href = '/login?next=/web-flasher';
+                throw new Error('Silakan masuk ke akun terlebih dahulu.');
+            }
+            const errJson = await resp.json().catch(() => ({}));
+            throw new Error(errJson.message || ('Gagal memuat paket (' + resp.status + ')'));
+        }
+        const total = parseInt(resp.headers.get('Content-Length') || '0', 10);
+        if (!resp.body || !resp.body.getReader) {
+            const ab = await resp.arrayBuffer();
+            if (onChunk) onChunk(ab.byteLength);
+            return new Uint8Array(ab);
+        }
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+            const step = await reader.read();
+            if (step.done) break;
+            if (step.value) {
+                chunks.push(step.value);
+                received += step.value.byteLength;
+                if (onChunk) onChunk(step.value.byteLength);
+            }
+        }
+        const out = new Uint8Array(received || total);
+        let offset = 0;
+        for (const c of chunks) {
+            out.set(c, offset);
+            offset += c.byteLength;
+        }
+        return out;
+    }
+
+    window.loadClovaFactoryBundle = async function (btn) {
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Memuat paket ke RAM (0.0 MB)...';
+        }
+        logClova('[CLOVA] Memuat paket Full Factory ke memori RAM browser...');
+        try {
+            const mResp = await fetch('/api/v1/flasher/clova/bundle/manifest', { credentials: 'same-origin' });
+            if (!mResp.ok) {
+                if (mResp.status === 401) {
+                    window.location.href = '/login?next=/web-flasher';
+                    throw new Error('Silakan masuk ke akun terlebih dahulu.');
+                }
+                const errJson = await mResp.json().catch(() => ({}));
+                throw new Error(errJson.message || ('Manifest error ' + mResp.status));
+            }
+            const manifest = await mResp.json();
+            const totalBytes = manifest.total_bytes || 0;
+            const partKeys = ['dtb', 'kernel', 'initrd', 'rootfs'];
+            const buffers = {};
+            let loadedBytes = 0;
+            let lastLoggedMB = 0;
+
+            for (const key of partKeys) {
+                buffers[key] = await fetchPartWithProgress('/api/v1/flasher/clova/bundle/' + key, function (delta) {
+                    loadedBytes += delta;
+                    const pct = totalBytes > 0 ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100)) : 0;
+                    if (btn) btn.textContent = 'Memuat ke RAM: ' + fmtMB(loadedBytes) + ' / ' + fmtMB(totalBytes) + ' MB (' + pct + '%)';
+                    updateClovaProgress(loadedBytes, totalBytes, 'Memuat ke RAM');
+                    const curMB = Math.floor(loadedBytes / (15 * 1048576));
+                    if (curMB > lastLoggedMB) {
+                        lastLoggedMB = curMB;
+                        logClova('[CLOVA] Dimuat ke RAM: ' + fmtMB(loadedBytes) + ' / ' + fmtMB(totalBytes) + ' MB');
+                    }
+                });
+            }
+
+            window.clovaFactoryBundle = { manifest: manifest, buffers: buffers };
+            // Mark wizard Step 3 buffer ready
+            if (typeof selectedFileBuffer !== 'undefined') {
+                selectedFileBuffer = 'CLOVA_FACTORY_BUNDLE_READY';
+            }
+            if (typeof loadedBufferMeta !== 'undefined') {
+                loadedBufferMeta = { presetId: 'clova_on_plus', version: manifest.version || 'v1.2.3', offset: 'WebUSB' };
+            }
+            const infoEl = document.getElementById('selectedFileInfo');
+            const nameEl = document.getElementById('selectedFileName');
+            const sizeEl = document.getElementById('selectedFileSize');
+            if (infoEl) infoEl.style.display = 'block';
+            if (nameEl) nameEl.textContent = 'Clova ON+ Full Factory (' + (manifest.version || 'v1.2.3') + ')';
+            if (sizeEl) sizeEl.textContent = fmtMB(totalBytes) + ' MB siap di RAM browser (Flash-Only)';
+
+            syncClovaModeUI();
+            if (typeof updateStepperUI === 'function') updateStepperUI();
+            if (typeof saveWizardState === 'function') saveWizardState();
+
+            logClova('[OK] Paket Clova ON+ siap di RAM (' + fmtMB(totalBytes) + ' MB). Lanjut ke Step 4.');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Siap di RAM (' + fmtMB(totalBytes) + ' MB) • Lanjut Step 4';
+            }
+            return true;
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : String(err);
+            logClova('[ERR] Gagal memuat paket Clova: ' + msg);
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Muat Preset Ini ke Flasher';
+            }
+            return false;
+        }
+    };
+
     window.connectClovaWebUSB = async function () {
         if (!window.AmlogicWebUSBClient) {
-            logClova('[ERR] Modul amlogic-webusb.js belum termuat.');
+            logClova('[ERR] Modul WebUSB belum termuat.');
             return;
         }
         if (!clovaClient) clovaClient = new window.AmlogicWebUSBClient(logClova);
         const btnConn = document.getElementById('btnClovaConnect');
         const btnDisc = document.getElementById('btnClovaDisconnect');
-        const badge = document.getElementById('clovaUsbStatusBadge');
         const box = document.getElementById('clovaChipInfoBox');
 
-        if (btnConn) { btnConn.disabled = true; btnConn.textContent = 'Menghubungkan WebUSB...'; }
+        setClovaUsbState('waiting', 'Menunggu Perangkat...');
+        if (btnConn) { btnConn.disabled = true; btnConn.textContent = 'Menunggu Perangkat...'; }
         try {
             const info = await clovaClient.connect();
-            if (badge) { badge.textContent = 'Terhubung (1B8E:C003)'; badge.className = 'app-chip app-chip-success'; }
+            setClovaUsbState('connected', 'Terdeteksi (1B8E:C003)');
             if (btnConn) btnConn.style.display = 'none';
             if (btnDisc) btnDisc.style.display = 'inline-flex';
             if (box) box.style.display = 'grid';
@@ -4403,26 +4594,25 @@
             if (elProd) elProd.textContent = info.productName;
             if (elVid) elVid.textContent = info.vendorId + ':' + info.productId;
             if (elId) elId.textContent = info.identifyHex;
+            if (typeof updateStepperUI === 'function') updateStepperUI();
         } catch (err) {
             const msg = (err && err.message) ? err.message : String(err);
-            logClova('[ERR] Clova WebUSB: ' + msg);
-            if (typeof window.showOverlayNotice === 'function') {
-                window.showOverlayNotice('Koneksi WebUSB Clova Gagal', msg, 'warning');
-            }
-            if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Hubungkan Clova ON+ (WebUSB)'; }
+            setClovaUsbState('error', 'Tidak Terdeteksi');
+            logClova('[USB] Tidak terdeteksi: ' + msg);
+            logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB, lalu klik Hubungkan.');
+            if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Coba Hubungkan Lagi'; }
         }
     };
 
     window.disconnectClovaWebUSB = async function () {
         if (clovaClient) {
             await clovaClient.disconnect();
-            logClova('[CLOVA-USB] Koneksi WebUSB Clova diputus.');
+            logClova('[USB] Koneksi USB diputus.');
         }
         const btnConn = document.getElementById('btnClovaConnect');
         const btnDisc = document.getElementById('btnClovaDisconnect');
-        const badge = document.getElementById('clovaUsbStatusBadge');
         const box = document.getElementById('clovaChipInfoBox');
-        if (badge) { badge.textContent = 'Belum Terhubung'; badge.className = 'app-chip app-chip-neutral'; }
+        setClovaUsbState('waiting', 'Menunggu Perangkat');
         if (btnConn) { btnConn.style.display = 'inline-flex'; btnConn.disabled = false; btnConn.textContent = 'Hubungkan Clova ON+ (WebUSB)'; }
         if (btnDisc) btnDisc.style.display = 'none';
         if (box) box.style.display = 'none';
@@ -4432,55 +4622,96 @@
         const btn = document.getElementById('btnClovaFlashRam');
         const statusBox = document.getElementById('clovaTicketStatusBox');
 
-        if (!selectedFileBuffer || selectedFileBuffer.length === 0) {
-            if (typeof window.showOverlayNotice === 'function') {
-                window.showOverlayNotice(
-                    'Firmware Belum Dimuat',
-                    'Silakan kembali ke Step 3 dan klik <strong>"Muat Preset Ini ke Flasher"</strong> terlebih dahulu agar binary siap di memori RAM browser.',
-                    'warning'
-                );
-            }
-            return;
-        }
-        if (!clovaClient || !clovaClient.device) {
-            if (typeof window.showOverlayNotice === 'function') {
-                window.showOverlayNotice(
-                    'Clova ON+ Belum Terhubung',
-                    'Silakan kembali ke Step 4 dan klik <strong>"Hubungkan Clova ON+ (WebUSB)"</strong> terlebih dahulu.',
-                    'warning'
-                );
-            }
-            return;
-        }
-
-        if (btn) { btn.disabled = true; btn.textContent = 'Mengirim Binary ke RAM Clova via WebUSB...'; }
-        logClova('[CLOVA-FLASH] Memulai transfer Flash-Only dari RAM browser (' + selectedFileBuffer.length.toLocaleString() + ' bytes)...');
-
-        try {
-            const payload = selectedFileBuffer instanceof Uint8Array ? selectedFileBuffer : new Uint8Array(selectedFileBuffer);
-            await clovaClient.writeLargeMem(0x01080000, payload, function (sent, total) {
-                const pct = Math.min(100, Math.round((sent / Math.max(1, total)) * 100));
-                const pBar = document.getElementById('progressBar');
-                const pPct = document.getElementById('progressPercent');
-                const pTxt = document.getElementById('progressStatusText');
-                if (pBar) pBar.style.width = pct + '%';
-                if (pPct) pPct.textContent = pct + '%';
-                if (pTxt) pTxt.textContent = 'Mengirim firmware Clova ON+ via WebUSB (' + pct + '%)...';
-            });
-            logClova('[CLOVA-FLASH] Transfer binary ke memori RAM Clova selesai (' + payload.length.toLocaleString() + ' bytes).');
+        if (!clovaClient || !clovaClient.isConnected()) {
+            setClovaUsbState('error', 'Tidak Terdeteksi');
             if (statusBox) {
                 statusBox.style.display = 'block';
-                statusBox.innerHTML = '<strong style="color:#059669;">Transfer WebUSB Selesai!</strong> Binary berhasil dikirim langsung dari RAM browser ke perangkat Clova ON+ (Flash-Only).';
+                statusBox.innerHTML = '<strong style="color:#dc2626;">Perangkat belum terdeteksi.</strong> Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu hubungkan di Step 4.';
+            }
+            return;
+        }
+
+        if (btn) { btn.disabled = true; btn.textContent = 'Menyiapkan...'; }
+        if (statusBox) statusBox.style.display = 'none';
+
+        try {
+            if (!window.clovaFactoryBundle) {
+                const ok = await window.loadClovaFactoryBundle(null);
+                if (!ok || !window.clovaFactoryBundle) {
+                    throw new Error('Paket firmware belum berhasil dimuat ke RAM.');
+                }
+            }
+
+            const bundle = window.clovaFactoryBundle;
+            const totalBytes = bundle.manifest.total_bytes || 0;
+            let lastLoggedMB = 0;
+
+            if (btn) btn.textContent = 'Mengirim ke Clova ON+ (0.0 / ' + fmtMB(totalBytes) + ' MB)...';
+            logClova('[FLASH] Memulai transfer Full Factory (' + fmtMB(totalBytes) + ' MB) via WebUSB...');
+
+            await clovaClient.flashFullFactory(bundle.manifest, bundle.buffers, function (ev) {
+                updateClovaProgress(ev.sentBytes, ev.totalBytes, ev.stageLabel);
+                if (btn) {
+                    if (ev.phase === 'boot_jump') {
+                        btn.textContent = 'Menjalankan Auto-Flasher...';
+                    } else {
+                        btn.textContent = 'Mengirim: ' + fmtMB(ev.sentBytes) + ' / ' + fmtMB(ev.totalBytes) + ' MB';
+                    }
+                }
+                const curMB = Math.floor(ev.sentBytes / (10 * 1048576));
+                if (curMB > lastLoggedMB && ev.sentBytes < ev.totalBytes) {
+                    lastLoggedMB = curMB;
+                    logClova('[FLASH] Terkirim: ' + fmtMB(ev.sentBytes) + ' / ' + fmtMB(ev.totalBytes) + ' MB');
+                }
+            });
+
+            // USB intentionally resets as Linux takes over NAND flashing
+            try { await clovaClient.disconnect(); } catch (_) {}
+            setClovaUsbState('waiting', 'Menulis NAND (Auto-Reboot)');
+
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#047857;">Transfer selesai!</strong> Clova ON+ sedang menulis sistem ke memori internal &amp; reboot otomatis. <strong>Jangan cabut daya.</strong>';
+            }
+
+            // 60-second automatic NAND write & reboot countdown
+            const waitSec = 60;
+            for (let s = waitSec; s > 0; s--) {
+                if (btn) btn.textContent = 'Menulis NAND & Reboot otomatis (' + s + ' dtk)...';
+                const pTxt = document.getElementById('progressStatusText');
+                const cMb = document.getElementById('clovaStep5MbText');
+                if (pTxt) pTxt.textContent = 'Menulis NAND & Reboot otomatis (' + s + ' dtk)...';
+                if (cMb) cMb.textContent = 'Auto-Flash NAND (' + s + ' dtk)';
+                await new Promise(r => setTimeout(r, 1000));
+            }
+
+            // Record completion
+            fetch('/api/v1/flasher/preset/clova_on_plus/flash-complete', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ version: bundle.manifest.version || 'v1.2.3-webusb' })
+            }).catch(() => {});
+
+            const cMb = document.getElementById('clovaStep5MbText');
+            if (cMb) cMb.textContent = 'Selesai (' + fmtMB(totalBytes) + ' MB)';
+            setClovaUsbState('connected', 'Selesai (Reboot ke Xiaozhi)');
+            logClova('[OK] Flash Clova ON+ selesai! Speaker akan menyala ke Xiaozhi Rust v1.2.3.');
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#059669;">Flash Selesai!</strong> Clova ON+ sudah reboot ke <strong>Xiaozhi Rust v1.2.3</strong>. Kamu boleh mencabut kabel USB.';
             }
         } catch (err) {
             const msg = (err && err.message) ? err.message : String(err);
-            logClova('[ERR] Flash WebUSB Clova gagal: ' + msg);
+            logClova('[ERR] Flash gagal: ' + msg);
+            logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB, lalu ulangi.');
+            setClovaUsbState('error', 'Tidak Terdeteksi / Terputus');
             if (statusBox) {
                 statusBox.style.display = 'block';
-                statusBox.innerHTML = '<strong style="color:#dc2626;">Flash WebUSB Gagal:</strong> ' + msg;
+                statusBox.innerHTML = '<strong style="color:#dc2626;">Flash Gagal:</strong> ' + msg + '<br>Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu ulangi.';
             }
         } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Mulai Flash Clova ON+ via WebUSB (Flash-Only)'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Mulai Flash Clova ON+'; }
         }
     };
 

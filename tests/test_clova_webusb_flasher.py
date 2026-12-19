@@ -313,3 +313,44 @@ def test_stale_v000_clova_auto_upgrades_and_serves_real_bundled_binary(tmp_path:
     assert len(raw_bytes) == 2363864
     assert raw_bytes[:4] == b"\x7fELF"
     assert hashlib.sha256(raw_bytes).hexdigest() == "1dfce008ed29eec0353f90b1f346503219a45ab1205613e9dbd332ebb8602671"
+
+
+def test_clova_webusb_full_factory_bundle_endpoints(clova_test_env, monkeypatch):
+    client = clova_test_env["client"]
+    regular_user = {"id": 502, "username": "normal_user", "role": "user"}
+
+    # 1. Anonymous user blocked (login required)
+    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: None)
+    r_anon = client.get("/api/v1/flasher/clova/bundle/manifest")
+    assert r_anon.status_code == 401
+    assert r_anon.json()["error_code"] == "LOGIN_REQUIRED"
+
+    # 2. Direct browser navigation blocked (Flash-Only)
+    monkeypatch.setattr(chat_router_mod, "get_current_user", lambda req: regular_user)
+    r_nav = client.get(
+        "/api/v1/flasher/clova/bundle/dtb",
+        headers={"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"},
+    )
+    assert r_nav.status_code == 403
+    assert r_nav.json()["error_code"] == "FLASH_ONLY_NO_DOWNLOAD"
+
+    # 3. Logged-in user gets full manifest
+    r_man = client.get("/api/v1/flasher/clova/bundle/manifest")
+    assert r_man.status_code == 200
+    man = r_man.json()
+    assert man["version"] == "v1.2.3-webusb"
+    assert set(man["parts"].keys()) == {"dtb", "kernel", "initrd", "rootfs"}
+    assert man["total_bytes"] > 80_000_000
+
+    # 4. Logged-in user can stream DTB into browser RAM (valid FDT magic 0xD00DFEED)
+    r_dtb = client.get("/api/v1/flasher/clova/bundle/dtb")
+    assert r_dtb.status_code == 200
+    assert r_dtb.content[:4] == b"\xd0\x0d\xfe\xed"
+    assert len(r_dtb.content) == man["parts"]["dtb"]["size_bytes"]
+    assert r_dtb.headers["X-Clova-Addr"] == "0x3800000"
+    assert r_dtb.headers["Content-Disposition"].startswith("inline;")
+
+    # 5. Unknown part returns 404
+    r_bad = client.get("/api/v1/flasher/clova/bundle/unknown")
+    assert r_bad.status_code == 404
+    assert r_bad.json()["error_code"] == "INVALID_BUNDLE_PART"

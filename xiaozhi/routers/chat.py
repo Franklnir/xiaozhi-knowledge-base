@@ -1293,6 +1293,191 @@ async def stream_preset_binary_api(request: Request, preset_id: str, version: Op
         )
 
 
+_CLOVA_WEBUSB_BUNDLE_DIR = (
+    Path(__file__).resolve().parents[1] / "protected_assets" / "firmware" / "clova_webusb"
+)
+_CLOVA_WEBUSB_ALLOWED_PARTS = frozenset({"manifest", "dtb", "kernel", "initrd", "rootfs"})
+
+
+@router.get("/api/v1/flasher/clova/bundle/{part}")
+async def stream_clova_webusb_bundle_part(request: Request, part: str):
+    """Stream Clova ON+ Full-Factory WebUSB bundle parts into browser RAM (Flash-Only)."""
+    req_id = resolve_request_id(request, prefix="req_clv")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    clean_part = str(part or "").strip().lower()
+
+    sec_fetch_dest = str(request.headers.get("sec-fetch-dest") or "").strip().lower()
+    sec_fetch_mode = str(request.headers.get("sec-fetch-mode") or "").strip().lower()
+    if sec_fetch_dest == "document" or sec_fetch_mode == "navigate":
+        return _flasher_error(
+            403,
+            "FLASH_ONLY_NO_DOWNLOAD",
+            "Paket firmware Clova ON+ hanya dapat dimuat langsung ke memori RAM Web Flasher (Flash-Only).",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    if not user:
+        return _flasher_error(
+            401,
+            "LOGIN_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu untuk menggunakan Web Flasher Clova ON+.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=None,
+            ip=client_ip,
+        )
+
+    if not is_user_authorized(user, "clova_on_plus"):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses ditolak untuk paket firmware Clova ON+.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    if clean_part not in _CLOVA_WEBUSB_ALLOWED_PARTS:
+        return _flasher_error(
+            404,
+            "INVALID_BUNDLE_PART",
+            "Bagian paket firmware Clova ON+ tidak ditemukan.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    manifest_path = _CLOVA_WEBUSB_BUNDLE_DIR / "manifest.json"
+    if not manifest_path.is_file():
+        return _flasher_error(
+            503,
+            "CLOVA_BUNDLE_UNAVAILABLE",
+            "Paket Full-Factory Clova ON+ belum tersedia di server.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    try:
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return _flasher_error(
+            500,
+            "CLOVA_MANIFEST_INVALID",
+            f"Manifest paket Clova ON+ rusak. ID Request: {req_id}",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+            detail=str(exc),
+        )
+
+    if clean_part == "manifest":
+        record_flasher_audit(
+            request_id=req_id,
+            action="clova_bundle_stream",
+            status_code=200,
+            preset_id="clova_on_plus",
+            version=str(manifest_data.get("version") or "v1.2.3-webusb"),
+            user=user,
+            ip=client_ip,
+            bytes_sent=manifest_path.stat().st_size,
+            detail="part=manifest",
+        )
+        return JSONResponse(
+            content=manifest_data,
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, private",
+                "X-Content-Type-Options": "nosniff",
+                "X-Request-ID": req_id,
+            },
+        )
+
+    part_meta = (manifest_data.get("parts") or {}).get(clean_part)
+    if not part_meta or not part_meta.get("filename"):
+        return _flasher_error(
+            404,
+            "INVALID_BUNDLE_PART",
+            f"Bagian '{clean_part}' tidak terdaftar di manifest Clova ON+.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    target_file = (_CLOVA_WEBUSB_BUNDLE_DIR / Path(str(part_meta["filename"])).name).resolve()
+    if _CLOVA_WEBUSB_BUNDLE_DIR.resolve() not in target_file.parents or not target_file.is_file():
+        return _flasher_error(
+            404,
+            "ARTIFACT_NOT_FOUND",
+            f"File komponen '{clean_part}' tidak ditemukan di server.",
+            req_id,
+            action="clova_bundle_stream",
+            preset_id="clova_on_plus",
+            version=clean_part,
+            user=user,
+            ip=client_ip,
+        )
+
+    file_size = target_file.stat().st_size
+    record_flasher_audit(
+        request_id=req_id,
+        action="clova_bundle_stream",
+        status_code=200,
+        preset_id="clova_on_plus",
+        version=str(manifest_data.get("version") or "v1.2.3-webusb"),
+        user=user,
+        ip=client_ip,
+        bytes_sent=file_size,
+        detail=f"part={clean_part} filename={target_file.name}",
+    )
+
+    def _file_chunk_iter():
+        with target_file.open("rb") as fh:
+            while True:
+                chunk = fh.read(262144)
+                if not chunk:
+                    break
+                yield chunk
+
+    return StreamingResponse(
+        _file_chunk_iter(),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f'inline; filename="{target_file.name}"',
+            "Content-Length": str(file_size),
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, private",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "X-Clova-Part": clean_part,
+            "X-Clova-Addr": hex(int(part_meta.get("addr", 0))),
+            "X-Firmware-SHA256": str(part_meta.get("sha256") or "")[:12],
+            "X-Request-ID": req_id,
+        },
+    )
+
+
 @router.get("/dokumentasi", response_class=HTMLResponse)
 async def documentation_page(request: Request):
     user = get_current_user(request)

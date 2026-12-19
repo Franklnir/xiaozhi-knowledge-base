@@ -1,0 +1,37 @@
+{
+  "version": "v1.2.3-webusb",
+  "ram_layout": {
+    "trampoline_addr": 17040384,
+    "kernel_addr": 18874368,
+    "dtb_addr": 58720256,
+    "initrd_addr": 59768832,
+    "payload_addr": 79691776
+  },
+  "parts": {
+    "dtb": {
+      "filename": "clova-128m-webusb.dtb",
+      "addr": 58720256,
+      "size_bytes": 38017,
+      "sha256": "21a94a5a4539534b3cd5879a47b62eb8dd0f8f734e3a88eea96aee38aaba4b87"
+    },
+    "kernel": {
+      "filename": "vmlinuz-6.12.32-current-meson64",
+      "addr": 18874368,
+      "size_bytes": 35561984,
+      "sha256": "7f1447e678b2a2f117e1da25e1307157a7ff4d43b934582fed6b6febb116e59c"
+    },
+    "initrd": {
+      "filename": "initrd-clova-autoflash.cpio.gz",
+      "addr": 59768832,
+      "size_bytes": 5451281,
+      "sha256": "e16352e332348e05bc95d75e1742afb8098f455914cb62a18d187ba343990fb9"
+    },
+    "rootfs": {
+      "filename": "clova-rootfs-v123.bin",
+      "addr": 79691776,
+      "size_bytes": 51570044,
+      "sha256": "fc2ea4070501dae0057c242fa1c8627aac01ef1e7f9909d39c8f90850e3a44c2"
+    }
+  },
+  "total_bytes": 92621326
+}
