@@ -117,6 +117,74 @@ func (h *DeviceHub) ListByOwner(ownerID int64, chipFilter string) []ConnectedDev
 	return out
 }
 
+// ListUnclaimed returns shallow copies of connected devices with OwnerID == 0.
+func (h *DeviceHub) ListUnclaimed(chipFilter string) []ConnectedDevice {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []ConnectedDevice
+	for _, dev := range h.devices {
+		if dev.OwnerID != 0 {
+			continue
+		}
+		if chipFilter != "" && dev.Chip != chipFilter {
+			continue
+		}
+		cp := *dev
+		cp.cmdCh = nil
+		out = append(out, cp)
+	}
+	return out
+}
+
+// ClaimUnclaimedForOwner binds an unclaimed connected device to ownerID.
+// Status values: "claimed", "already_yours", "already_owned", "none", "ambiguous", "invalid_owner".
+func (h *DeviceHub) ClaimUnclaimedForOwner(ownerID int64, targetMAC, chipFilter string) (ConnectedDevice, string, int) {
+	if ownerID <= 0 {
+		return ConnectedDevice{}, "invalid_owner", 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if targetMAC != "" {
+		dev, ok := h.devices[targetMAC]
+		if !ok || (chipFilter != "" && dev.Chip != chipFilter) {
+			return ConnectedDevice{}, "none", 0
+		}
+		if dev.OwnerID == ownerID {
+			cp := *dev
+			cp.cmdCh = nil
+			return cp, "already_yours", 1
+		}
+		if dev.OwnerID != 0 {
+			return ConnectedDevice{}, "already_owned", 0
+		}
+		dev.OwnerID = ownerID
+		cp := *dev
+		cp.cmdCh = nil
+		return cp, "claimed", 1
+	}
+
+	var unclaimed []*ConnectedDevice
+	for _, dev := range h.devices {
+		if chipFilter != "" && dev.Chip != chipFilter {
+			continue
+		}
+		if dev.OwnerID == 0 {
+			unclaimed = append(unclaimed, dev)
+		}
+	}
+	if len(unclaimed) == 0 {
+		return ConnectedDevice{}, "none", 0
+	}
+	if len(unclaimed) > 1 {
+		return ConnectedDevice{}, "ambiguous", len(unclaimed)
+	}
+	unclaimed[0].OwnerID = ownerID
+	cp := *unclaimed[0]
+	cp.cmdCh = nil
+	return cp, "claimed", 1
+}
+
 // EnqueueCommandForOwner safely queues a command payload for a connected device owned by ownerID.
 // Returns (targetMAC, true) if queued, or ("", false) if no matching device is connected.
 func (h *DeviceHub) EnqueueCommandForOwner(ownerID int64, targetMAC, chipFilter string, payload []byte) (string, bool) {

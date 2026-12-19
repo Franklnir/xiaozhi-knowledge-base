@@ -84,3 +84,51 @@ func TestClovaHandlerAuthAndTenantIsolation(t *testing.T) {
 		t.Fatal("expected reset_wifi command queued on device channel")
 	}
 }
+
+func TestClovaClaimUnclaimedSafety(t *testing.T) {
+	cfg := &config.Config{InternalAPIKey: "test-secret-key"}
+	dh := hub.NewDeviceHub()
+	h := NewClovaHandler(cfg, dh)
+
+	// 1. Register two unclaimed Clova devices -> ambiguous (409)
+	dh.Register(&hub.ConnectedDevice{MAC: "C0:84:7D:00:C8:20", Chip: "clova", OwnerID: 0})
+	dh.Register(&hub.ConnectedDevice{MAC: "C0:84:7D:00:C8:21", Chip: "clova", OwnerID: 0})
+
+	recAmb := httptest.NewRecorder()
+	reqAmb := httptest.NewRequest(http.MethodPost, "/api/internal/clova/claim", bytes.NewBufferString(`{"owner_id":42,"confirmed":true}`))
+	reqAmb.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaClaim(recAmb, reqAmb)
+	if recAmb.Code != http.StatusConflict || !strings.Contains(recAmb.Body.String(), "ambiguous") {
+		t.Fatalf("expected 409 ambiguous with 2 unclaimed devices, got %d %s", recAmb.Code, recAmb.Body.String())
+	}
+
+	// Remove second device -> only 1 unclaimed left
+	dh.Unregister("C0:84:7D:00:C8:21")
+
+	// 2. Unconfirmed claim -> 400
+	recNoConf := httptest.NewRecorder()
+	reqNoConf := httptest.NewRequest(http.MethodPost, "/api/internal/clova/claim", bytes.NewBufferString(`{"owner_id":42,"confirmed":false}`))
+	reqNoConf.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaClaim(recNoConf, reqNoConf)
+	if recNoConf.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unconfirmed claim, got %d", recNoConf.Code)
+	}
+
+	// 3. Valid claim by owner 42 -> 200
+	recOK := httptest.NewRecorder()
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/internal/clova/claim", bytes.NewBufferString(`{"owner_id":42,"confirmed":true}`))
+	reqOK.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaClaim(recOK, reqOK)
+	if recOK.Code != http.StatusOK || !strings.Contains(recOK.Body.String(), "C0:84:7D:00:C8:20") {
+		t.Fatalf("expected 200 claimed for owner 42, got %d %s", recOK.Code, recOK.Body.String())
+	}
+
+	// 4. Other owner cannot steal already-owned device -> 409
+	recSteal := httptest.NewRecorder()
+	reqSteal := httptest.NewRequest(http.MethodPost, "/api/internal/clova/claim", bytes.NewBufferString(`{"owner_id":99,"mac":"C0:84:7D:00:C8:20","confirmed":true}`))
+	reqSteal.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaClaim(recSteal, reqSteal)
+	if recSteal.Code != http.StatusConflict || !strings.Contains(recSteal.Body.String(), "already_owned") {
+		t.Fatalf("expected 409 already_owned for owner 99, got %d %s", recSteal.Code, recSteal.Body.String())
+	}
+}

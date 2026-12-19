@@ -103,3 +103,75 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		"action":  req.Action,
 	})
 }
+
+// HandleClovaUnclaimed handles GET /api/internal/clova/unclaimed
+func (h *ClovaHandler) HandleClovaUnclaimed(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizeInternal(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized"})
+		return
+	}
+	devices := h.deviceHub.ListUnclaimed("clova")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"count":   len(devices),
+		"devices": devices,
+	})
+}
+
+// HandleClovaClaim handles POST /api/internal/clova/claim
+// Body: {"owner_id": 123, "mac": "", "confirmed": true}
+func (h *ClovaHandler) HandleClovaClaim(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizeInternal(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized"})
+		return
+	}
+	var req struct {
+		OwnerID   int64  `json:"owner_id"`
+		MAC       string `json:"mac"`
+		Confirmed bool   `json:"confirmed"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json"})
+		return
+	}
+	if req.OwnerID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "valid owner_id is required"})
+		return
+	}
+	if !req.Confirmed {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required"})
+		return
+	}
+
+	targetMAC := store.NormalizeMAC(req.MAC)
+	dev, status, count := h.deviceHub.ClaimUnclaimedForOwner(req.OwnerID, targetMAC, "clova")
+	switch status {
+	case "claimed", "already_yours":
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"status":  status,
+			"mac":     dev.MAC,
+			"lan_ip":  dev.LANIP,
+			"ssid":    dev.SSID,
+		})
+	case "ambiguous":
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"success": false,
+			"status":  status,
+			"count":   count,
+			"error":   "multiple unclaimed clova devices online",
+		})
+	case "already_owned":
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"success": false,
+			"status":  status,
+			"error":   "device already owned by another account",
+		})
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"success": false,
+			"status":  "none",
+			"error":   "no unclaimed clova device connected",
+		})
+	}
+}

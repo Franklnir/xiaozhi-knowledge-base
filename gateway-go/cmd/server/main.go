@@ -98,6 +98,8 @@ func main() {
 	r.Get("/api/internal/device/stats", sseHandler.HandleDeviceStats)
 	r.Get("/api/internal/clova/status", clovaHandler.HandleClovaStatus)
 	r.Post("/api/internal/clova/command", clovaHandler.HandleClovaCommand)
+	r.Get("/api/internal/clova/unclaimed", clovaHandler.HandleClovaUnclaimed)
+	r.Post("/api/internal/clova/claim", clovaHandler.HandleClovaClaim)
 
 	// Admin Server-Sent Events (SSE) Stream & Internal Broadcast
 	r.Get("/admin/api/logs/stream", sseHandler.HandleLogsStream)
