@@ -969,8 +969,8 @@
                     <div class="stepper-icon" id="stepperIcon5">5</div>
                 </div>
                 <div class="stepper-meta">
-                    <span class="stepper-step-num">STEP 5</span>
-                    <span class="stepper-title">Review &amp; Flash</span>
+                    <span class="stepper-step-num" id="stepperStepNum5">STEP 5</span>
+                    <span class="stepper-title" id="stepperTitle5">Review &amp; Flash</span>
                 </div>
             </div>
         </div>
@@ -1002,7 +1002,7 @@
                             </h2>
                             <p class="app-section-subtitle">Pilih metode firmware yang ingin Anda gunakan.</p>
                         </div>
-                        <span class="app-chip app-chip-info" style="font-size:11px;">Step 1 / 5</span>
+                        <span id="panel1StepBadge" class="app-chip app-chip-info" style="font-size:11px;">Step 1 / 5</span>
                     </div>
 
                     <div style="display:grid; gap:12px; margin-top:8px;">
@@ -1062,7 +1062,7 @@
                             </h2>
                             <p class="app-section-subtitle" id="panel2SubtitleText">Tentukan jenis microcontroller ESP32 Anda.</p>
                         </div>
-                        <span class="app-chip app-chip-info" style="font-size:11px;">Step 2 / 5</span>
+                        <span id="panel2StepBadge" class="app-chip app-chip-info" style="font-size:11px;">Step 2 / 5</span>
                     </div>
 
                     <!-- 2A: Preset View: Pilih Varian Board -->
@@ -1176,7 +1176,7 @@
                             </h2>
                             <p class="app-section-subtitle" id="panel3SubtitleText">Siapkan binary firmware resmi ke memori browser.</p>
                         </div>
-                        <span class="app-chip app-chip-info" style="font-size:11px;">Step 3 / 5</span>
+                        <span id="panel3StepBadge" class="app-chip app-chip-info" style="font-size:11px;">Step 3 / 5</span>
                     </div>
 
                     <!-- 3A: Preset Version & License Box -->
@@ -1318,7 +1318,7 @@
                             <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> <span>Kembali</span>
                         </button>
                         <button type="button" id="btnNextToStep4" class="app-button app-button-primary" onclick="goToStep(4)" style="font-weight:850; padding:9px 20px; font-size:12.5px; cursor:pointer;">
-                            <span>Lanjut ke Step 4</span> <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                            <span id="btnNextToStep4Text">Lanjut ke Step 4</span> <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
                         </button>
                     </div>
                 </div>
@@ -1498,22 +1498,46 @@
                         </div>
                     </div>
 
-                    <!-- Clova ON+ Full-Factory Flash-Only Panel -->
+                    <!-- Clova ON+ Full-Factory Instant Auto-Flash Panel (Skip Step 4) -->
                     <div id="clovaStep5Panel" style="display:none; margin-top:10px; padding:14px; background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                            <strong style="font-size:13.5px; color:var(--app-text);">Mode Deteksi &amp; Auto-Flash Cepat (1B8E:C003)</strong>
+                            <span id="clovaStep5AutoBadge" class="app-chip app-chip-info" style="font-size:11.5px; font-weight:800;">Siaga Auto-Flash Aktif</span>
+                        </div>
+                        <div id="clovaStep5HintBox" style="margin-bottom:12px; padding:10px 12px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); font-size:12px; color:var(--app-text); line-height:1.5;">
+                            <strong>Langsung Deteksi &rarr; Langsung Flash:</strong><br>
+                            &bull; <strong>Sudah pernah izin USB?</strong> Cukup cabut-colok kabel USB Clova &rarr; terdeteksi langsung flash otomatis.<br>
+                            &bull; <strong>Baru pertama kali?</strong> Klik <strong>Izinkan USB &amp; Auto-Flash</strong> dulu (biarkan popup Chrome terbuka) &rarr; cabut-colok Clova &rarr; klik <code>Clova ON C003</code> &rarr; <strong>Connect</strong> (flash langsung jalan otomatis).
+                        </div>
                         <div class="flasher-chip-info-grid" style="margin-bottom:12px;">
                             <div class="chip-info-item"><span>Paket:</span><span id="clovaStep5BundleState">Belum dimuat</span></div>
-                            <div class="chip-info-item"><span>Perangkat:</span><span id="clovaStep5UsbState">Menunggu Perangkat</span></div>
+                            <div class="chip-info-item"><span>Perangkat:</span><span id="clovaStep5UsbState">Siaga Auto-Tangkap</span></div>
+                            <div class="chip-info-item"><span>BootROM ID:</span><span id="clovaStep5Identify" style="font-family:monospace;">-</span></div>
                             <div class="chip-info-item"><span>Progres:</span><span id="clovaStep5MbText" style="font-family:monospace;">0.0 / 88.3 MB</span></div>
                         </div>
                         <div style="width:100%; height:10px; background:var(--app-border); border-radius:999px; overflow:hidden; margin-bottom:12px;">
                             <div id="clovaStep5Bar" style="width:0%; height:100%; background:#10b981; transition:width 0.15s ease;"></div>
                         </div>
                         <div style="display:grid; gap:10px;">
-                            <button type="button" id="btnClovaFlashRam" class="app-button app-button-success" onclick="startClovaWebUsbFlash()" style="width:100%; padding:13px; font-size:14.5px; font-weight:850; justify-content:center; cursor:pointer;">
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <button type="button" id="btnClovaQuickConnect" class="app-button app-button-primary" onclick="connectClovaAndAutoFlash()" style="flex:1; min-width:210px; padding:12px 14px; font-size:13.5px; font-weight:850; justify-content:center; cursor:pointer;">
+                                    Izinkan USB &amp; Auto-Flash (1B8E:C003)
+                                </button>
+                                <button type="button" id="btnClovaToggleArm" class="app-button app-button-secondary" onclick="toggleClovaAutoFlashArm()" style="padding:12px 14px; font-size:12.5px; font-weight:800; justify-content:center; cursor:pointer;">
+                                    Jeda Siaga
+                                </button>
+                            </div>
+                            <button type="button" id="btnClovaFlashRam" class="app-button app-button-success" onclick="startClovaWebUsbFlash()" style="display:none; width:100%; padding:13px; font-size:14.5px; font-weight:850; justify-content:center; cursor:pointer;">
                                 Mulai Flash Clova ON+
                             </button>
                             <div id="clovaTicketStatusBox" style="display:none; padding:10px 12px; border-radius:var(--app-radius); font-size:12.5px; line-height:1.45; background:var(--app-surface); border:1px solid var(--app-border);"></div>
                         </div>
+                        <details style="margin-top:10px; font-size:11.5px; color:var(--app-muted);">
+                            <summary style="cursor:pointer; font-weight:750; color:var(--app-primary, #047857);">Khusus Windows (1x): Driver WinUSB via Zadig</summary>
+                            <div style="margin-top:6px; padding:8px 10px; background:var(--app-surface); border:1px solid var(--app-border); border-radius:var(--app-radius); line-height:1.45;">
+                                Buka <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">Zadig</a> &rarr; <em>Options &rarr; List All Devices</em> &rarr; pilih <strong>GX-CHIP / WorldCup Device (1B8E:C003)</strong> &rarr; <strong>WinUSB</strong> &rarr; <em>Install/Replace Driver</em>. (macOS/Linux/Android langsung pakai tanpa driver).
+                            </div>
+                        </details>
                     </div>
 
                     <!-- Flash Action Button -->
@@ -3747,7 +3771,21 @@
         showOverlayNotice(title || t, msg, type);
     }
 
+    function isClovaPresetMode() {
+        if (currentSourceMode !== 'preset') return false;
+        if (currentPresetId === 'clova_on_plus') return true;
+        const sel = document.getElementById('userPresetSelect');
+        if (sel) {
+            const opt = sel.options[sel.selectedIndex];
+            const mode = (opt && opt.dataset && opt.dataset.flashmode) ? opt.dataset.flashmode : '';
+            const val = (sel.value || '').toLowerCase();
+            if (mode === 'clova_webusb' || val.includes('clova')) return true;
+        }
+        return false;
+    }
+
     function isStepCompleted(step) {
+        const clovaMode = isClovaPresetMode();
         if (step === 1) {
             return (currentSourceMode === 'preset' || currentSourceMode === 'custom');
         }
@@ -3757,7 +3795,7 @@
         }
         if (step === 3) {
             if (currentSourceMode === 'preset') {
-                const hasBuf = (currentPresetId === 'clova_on_plus')
+                const hasBuf = clovaMode
                     ? !!window.clovaFactoryBundle
                     : (selectedFileBuffer !== null && selectedFileBuffer.length > 0);
                 return ((isCurrentPresetFree() || userAuthStatus.authorized) && hasBuf);
@@ -3766,8 +3804,8 @@
             return !!off;
         }
         if (step === 4) {
-            if (currentPresetId === 'clova_on_plus') {
-                return !!(window.isClovaWebUsbConnected && window.isClovaWebUsbConnected());
+            if (clovaMode) {
+                return !!window.clovaFactoryBundle;
             }
             return (esploader !== null && port !== null);
         }
@@ -3869,19 +3907,8 @@
             return true;
         }
         if (step === 4) {
-            if (currentPresetId === 'clova_on_plus') {
-                if (!(window.isClovaWebUsbConnected && window.isClovaWebUsbConnected())) {
-                    showOverlayNotice(
-                        'Clova ON+ Belum Terdeteksi',
-                        'Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu klik <strong>"Hubungkan Clova ON+ (WebUSB)"</strong>.',
-                        'warning',
-                        () => {
-                            const btn = document.getElementById('btnClovaConnect');
-                            if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }
-                    );
-                    return false;
-                }
+            if (isClovaPresetMode()) {
+                // Step 4 dilewati khusus preset Clova ON+ (langsung Deteksi & Auto-Flash)
                 return true;
             }
             if (!esploader || !port) {
@@ -3902,11 +3929,34 @@
     }
 
     function updateStepperUI() {
-        // Dynamic stepper titles based on source mode
+        const clovaMode = isClovaPresetMode();
+        const totalSteps = clovaMode ? 4 : 5;
+
+        // Dynamic stepper titles based on source mode & Clova 4-step fast flow
         const t2 = document.getElementById('stepperTitle2');
         const t3 = document.getElementById('stepperTitle3');
         if (t2) t2.textContent = (currentSourceMode === 'preset') ? 'Varian Board' : 'Unggah File';
         if (t3) t3.textContent = (currentSourceMode === 'preset') ? 'Versi & Muat' : 'Alamat Offset';
+
+        const step4Item = document.getElementById('stepperStep4');
+        const line4 = document.getElementById('stepperLine4');
+        if (step4Item) step4Item.style.display = clovaMode ? 'none' : '';
+        if (line4) line4.style.display = clovaMode ? 'none' : '';
+
+        const step5Num = document.getElementById('stepperStepNum5');
+        const step5Title = document.getElementById('stepperTitle5');
+        if (step5Num) step5Num.textContent = clovaMode ? 'STEP 4' : 'STEP 5';
+        if (step5Title) step5Title.textContent = clovaMode ? 'Deteksi & Auto-Flash' : 'Review & Flash';
+
+        const p1Badge = document.getElementById('panel1StepBadge');
+        const p2Badge = document.getElementById('panel2StepBadge');
+        const p3Badge = document.getElementById('panel3StepBadge');
+        if (p1Badge) p1Badge.textContent = `Step 1 / ${totalSteps}`;
+        if (p2Badge) p2Badge.textContent = `Step 2 / ${totalSteps}`;
+        if (p3Badge) p3Badge.textContent = `Step 3 / ${totalSteps}`;
+
+        const btnNext4Text = document.getElementById('btnNextToStep4Text');
+        if (btnNext4Text) btnNext4Text.textContent = clovaMode ? 'Lanjut ke Auto-Flash' : 'Lanjut ke Step 4';
 
         for (let s = 1; s <= 5; s++) {
             const item = document.getElementById('stepperStep' + s);
@@ -3928,11 +3978,11 @@
                 item.classList.add('is-pending');
             }
 
-            // Set icon: checkmark if completed, else step number
+            // Set icon: checkmark if completed, else step number (Step 5 displays as 4 in Clova mode)
             if (isDone) {
                 icon.innerHTML = '<svg class="app-icon" style="width:14px;height:14px;color:#10b981;" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
             } else {
-                icon.textContent = s;
+                icon.textContent = (clovaMode && s === 5) ? 4 : s;
             }
 
             // Connecting lines
@@ -3954,10 +4004,10 @@
                 || (presetObj && presetObj.offset)
                 || (typeof offsetInput !== 'undefined' && offsetInput ? offsetInput.value : '0x0')
                 || '0x0';
-            if (currentPresetId === 'clova_on_plus' && window.clovaFactoryBundle && window.clovaFactoryBundle.manifest) {
+            if (clovaMode && window.clovaFactoryBundle && window.clovaFactoryBundle.manifest) {
                 bStatus.className = 'wizard-notice-banner wizard-notice-success';
                 const mb = ((window.clovaFactoryBundle.manifest.total_bytes || 0) / (1024*1024)).toFixed(1);
-                bStatus.innerHTML = `<span style="display:inline-flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Paket Clova ON+ siap di RAM (${mb} MB). Silakan lanjut ke Step 4!</span>`;
+                bStatus.innerHTML = `<span style="display:inline-flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Paket Clova ON+ siap di RAM (${mb} MB). Langsung masuk Deteksi &amp; Auto-Flash!</span>`;
             } else if (selectedFileBuffer && selectedFileBuffer.length > 0) {
                 bStatus.className = 'wizard-notice-banner wizard-notice-success';
                 const mb = (selectedFileBuffer.length / (1024*1024)).toFixed(2);
@@ -3987,6 +4037,11 @@
         if (targetStep < 1) targetStep = 1;
         if (targetStep > 5) targetStep = 5;
 
+        const clovaMode = isClovaPresetMode();
+        if (clovaMode && targetStep === 4) {
+            targetStep = (currentWizardStep >= 5) ? 3 : 5;
+        }
+
         // Anti-bounce debounce: prevent rapid duplicate calls within 200ms
         const now = Date.now();
         if (now - lastStepNavTime < 200 && targetStep === currentWizardStep) {
@@ -3996,6 +4051,7 @@
 
         if (validate && targetStep > currentWizardStep) {
             for (let s = currentWizardStep; s < targetStep; s++) {
+                if (clovaMode && s === 4) continue;
                 if (!validateStep(s)) {
                     return;
                 }
@@ -4018,18 +4074,26 @@
 
         if (targetStep === 5) {
             renderReviewChecklist();
+            if (clovaMode && typeof window.onEnterClovaAutoFlashStep === 'function') {
+                window.onEnterClovaAutoFlashStep();
+            }
+        } else if (typeof window.onLeaveClovaAutoFlashStep === 'function') {
+            window.onLeaveClovaAutoFlashStep();
         }
 
         updateStepperUI();
+        if (typeof window.syncClovaModeUI === 'function') window.syncClovaModeUI();
         saveWizardState();
     }
 
     function nextWizardStep() {
-        goToStep(currentWizardStep + 1, true);
+        const next = (isClovaPresetMode() && currentWizardStep === 3) ? 5 : (currentWizardStep + 1);
+        goToStep(next, true);
     }
 
     function prevWizardStep() {
-        goToStep(currentWizardStep - 1, false);
+        const prev = (isClovaPresetMode() && currentWizardStep === 5) ? 3 : (currentWizardStep - 1);
+        goToStep(prev, false);
     }
 
     function selectSourceMode(mode) {
@@ -4099,6 +4163,7 @@
         }
 
         updateStepperUI();
+        if (typeof window.syncClovaModeUI === 'function') window.syncClovaModeUI();
         if (save) saveWizardState();
     }
 
@@ -4306,8 +4371,14 @@
                 showOverlayNotice('Sesi Dipulihkan', 'Sesi Anda dipulihkan. Demi keamanan browser, silakan pilih kembali file binary (.bin) Anda.', 'info');
             }
 
-            // For Step 4 or 5: Web Serial ports are closed on page reload by browser security
-            if (targetStep >= 4 && !port) {
+            // For Step 4 or 5:
+            // - Clova preset skips Step 4 and stores bundle in browser RAM (reset on reload -> return to Step 3)
+            // - ESP32 / Custom: Web Serial ports are closed on page reload by browser security
+            if (isClovaPresetMode()) {
+                if (targetStep >= 4 && !window.clovaFactoryBundle) {
+                    targetStep = 3;
+                }
+            } else if (targetStep >= 4 && !port) {
                 targetStep = 4;
                 showOverlayNotice('Sesi Dipulihkan', 'Sesi Anda dipulihkan. Silakan hubungkan kembali port COM ESP32 Anda untuk melanjutkan.', 'info');
             }
@@ -4328,6 +4399,13 @@
     window._realSelectSourceMode = selectSourceMode;
     window._realSelectPreset = selectPreset;
     window._realShowOverlayNotice = showOverlayNotice;
+    window.isClovaPresetMode = isClovaPresetMode;
+    window.getCurrentWizardStep = () => currentWizardStep;
+    window.setClovaFlashCompleted = (done) => { isFlashCompleted = !!done; updateStepperUI(); };
+    window.setClovaLoadedBufferMeta = (meta) => {
+        selectedFileBuffer = 'CLOVA_FACTORY_BUNDLE_READY';
+        loadedBufferMeta = meta;
+    };
     window.showOverlayNotice = showOverlayNotice;
     window.closeOverlayNotice = closeOverlayNotice;
     window.goToStep = goToStep;
@@ -4366,11 +4444,13 @@
     restoreWizardState();
 
 </script>
-<script src="/static/js/amlogic-webusb.js?v=4"></script>
+<script src="/static/js/amlogic-webusb.js?v=5"></script>
 <script>
 (function () {
     'use strict';
     let clovaClient = null;
+    let clovaFlashing = false;
+    let clovaAutoFlashArmed = true;
     window.clovaFactoryBundle = null;
 
     function fmtMB(bytes) {
@@ -4384,11 +4464,73 @@
         return clovaClient;
     }
 
+    function isClovaActive() {
+        if (typeof window.isClovaPresetMode === 'function') {
+            return !!window.isClovaPresetMode();
+        }
+        return getSelectedFlashMode() === 'clova_webusb';
+    }
+
     window.isClovaWebUsbConnected = function () {
         return !!(clovaClient && clovaClient.isConnected());
     };
 
-    function applyClovaConnectedUI(info) {
+    function updateClovaArmUI() {
+        const badge = document.getElementById('clovaStep5AutoBadge');
+        const toggleBtn = document.getElementById('btnClovaToggleArm');
+        const manualBtn = document.getElementById('btnClovaFlashRam');
+        const quickBtn = document.getElementById('btnClovaQuickConnect');
+
+        if (badge) {
+            if (clovaFlashing) {
+                badge.textContent = 'Sedang Flash...';
+                badge.className = 'app-chip app-chip-warning';
+            } else if (clovaAutoFlashArmed) {
+                badge.textContent = 'Siaga Auto-Flash Aktif';
+                badge.className = 'app-chip app-chip-success';
+            } else {
+                badge.textContent = 'Auto-Flash Dijeda';
+                badge.className = 'app-chip app-chip-neutral';
+            }
+        }
+        if (toggleBtn) {
+            toggleBtn.disabled = clovaFlashing;
+            toggleBtn.textContent = clovaAutoFlashArmed ? 'Jeda Siaga' : 'Aktifkan Siaga';
+        }
+        if (quickBtn) {
+            quickBtn.disabled = clovaFlashing;
+            if (!clovaFlashing) {
+                quickBtn.textContent = clovaAutoFlashArmed
+                    ? 'Izinkan USB & Auto-Flash (1B8E:C003)'
+                    : 'Hubungkan USB Clova (1B8E:C003)';
+            }
+        }
+        if (manualBtn) {
+            // Tampilkan tombol manual hanya saat siaga dijeda & perangkat sudah terhubung (atau sedang flash)
+            const connected = !!(clovaClient && clovaClient.isConnected());
+            manualBtn.style.display = (clovaFlashing || (!clovaAutoFlashArmed && connected)) ? 'inline-flex' : 'none';
+        }
+    }
+
+    function triggerClovaAutoFlashIfReady(source) {
+        if (!isClovaActive()) return false;
+        if (!clovaAutoFlashArmed || clovaFlashing) return false;
+        if (!window.clovaFactoryBundle) return false;
+        if (!clovaClient || !clovaClient.isConnected()) return false;
+
+        // Pastikan sedang berada di panel Auto-Flash (Step 5) sebelum langsung menembak flash
+        const curStep = (typeof window.getCurrentWizardStep === 'function') ? window.getCurrentWizardStep() : 5;
+        if (curStep !== 5) {
+            if (typeof window.goToStep === 'function') {
+                window.goToStep(5, false);
+            }
+        }
+        logClova('[AUTO-FLASH] Clova ON+ (1B8E:C003) terdeteksi (' + (source || 'usb') + ') — langsung memulai flash tanpa jeda!');
+        window.startClovaWebUsbFlash();
+        return true;
+    }
+
+    function applyClovaConnectedUI(info, source) {
         const btnConn = document.getElementById('btnClovaConnect');
         const btnDisc = document.getElementById('btnClovaDisconnect');
         const box = document.getElementById('clovaChipInfoBox');
@@ -4399,21 +4541,30 @@
         const elProd = document.getElementById('clovaUsbProduct');
         const elVid = document.getElementById('clovaUsbVidPid');
         const elId = document.getElementById('clovaUsbIdentify');
+        const elStep5Id = document.getElementById('clovaStep5Identify');
         if (elProd) elProd.textContent = info.productName;
         if (elVid) elVid.textContent = info.vendorId + ':' + info.productId;
         if (elId) elId.textContent = info.identifyHex;
+        if (elStep5Id) elStep5Id.textContent = info.identifyHex || '-';
         if (typeof updateStepperUI === 'function') updateStepperUI();
+        updateClovaArmUI();
+
+        // Langsung tembak flash begitu USB Clova tertangkap dan paket sudah di RAM
+        triggerClovaAutoFlashIfReady(source || 'auto-grab');
     }
 
     function applyClovaDisconnectedUI(reason) {
         const btnConn = document.getElementById('btnClovaConnect');
         const btnDisc = document.getElementById('btnClovaDisconnect');
         const box = document.getElementById('clovaChipInfoBox');
-        const label = reason === 'timeout' ? 'Terputus (Auto-Tangkap Siaga)' : 'Menunggu Perangkat (Auto-Tangkap)';
+        const elStep5Id = document.getElementById('clovaStep5Identify');
+        const label = reason === 'timeout' ? 'Terputus (Siaga Auto-Tangkap)' : 'Menunggu Perangkat (Auto-Tangkap)';
         setClovaUsbState('waiting', label);
         if (btnConn) { btnConn.style.display = 'inline-flex'; btnConn.disabled = false; btnConn.textContent = 'Hubungkan / Izin USB Clova ON+'; }
         if (btnDisc) btnDisc.style.display = 'none';
         if (box) box.style.display = 'none';
+        if (elStep5Id) elStep5Id.textContent = '-';
+        updateClovaArmUI();
     }
 
     function getSelectedFlashMode() {
@@ -4430,6 +4581,7 @@
         const badge = document.getElementById('clovaUsbStatusBadge');
         const step5Usb = document.getElementById('clovaStep5UsbState');
         const hint = document.getElementById('clovaBootHintBox');
+        const step5Hint = document.getElementById('clovaStep5HintBox');
         if (badge) {
             badge.textContent = label;
             if (state === 'connected') badge.className = 'app-chip app-chip-success';
@@ -4437,25 +4589,26 @@
             else badge.className = 'app-chip app-chip-neutral';
         }
         if (step5Usb) step5Usb.textContent = label;
-        if (hint) {
+        [hint, step5Hint].forEach(function (box) {
+            if (!box) return;
             if (state === 'error') {
-                hint.style.borderColor = '#ef4444';
-                hint.style.background = '#fef2f2';
-                hint.style.color = '#991b1b';
+                box.style.borderColor = '#ef4444';
+                box.style.background = '#fef2f2';
+                box.style.color = '#991b1b';
             } else if (state === 'connected') {
-                hint.style.borderColor = '#10b981';
-                hint.style.background = '#ecfdf5';
-                hint.style.color = '#065f46';
+                box.style.borderColor = '#10b981';
+                box.style.background = '#ecfdf5';
+                box.style.color = '#065f46';
             } else {
-                hint.style.borderColor = 'var(--app-border)';
-                hint.style.background = 'var(--app-surface)';
-                hint.style.color = 'var(--app-text)';
+                box.style.borderColor = 'var(--app-border)';
+                box.style.background = 'var(--app-surface)';
+                box.style.color = 'var(--app-text)';
             }
-        }
+        });
     }
 
     function syncClovaModeUI() {
-        const isClova = getSelectedFlashMode() === 'clova_webusb';
+        const isClova = isClovaActive();
         const esp4 = document.getElementById('esp32Step4Controls');
         const esp4Opt = document.getElementById('esp32Step4Options');
         const esp4Notice = document.getElementById('connNotice');
@@ -4465,6 +4618,7 @@
         const clova5 = document.getElementById('clovaStep5Panel');
         const s4Title = document.getElementById('step4HeadingTitle');
         const s4Sub = document.getElementById('step4HeadingSub');
+        const s5Title = document.getElementById('step5HeadingTitle');
         const s5Sub = document.getElementById('step5HeadingSub');
 
         if (esp4) esp4.style.display = isClova ? 'none' : 'flex';
@@ -4483,9 +4637,14 @@
                 ? 'Colok kabel USB sambil menahan tombol Boot / Mic Mute.'
                 : 'Sambungkan kabel USB ESP32 ke komputer dan hubungkan port serial.';
         }
+        if (s5Title) {
+            s5Title.innerHTML = isClova
+                ? '<svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> 4. Deteksi &amp; Auto-Flash Clova ON+'
+                : '<svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> 5. Review &amp; Eksekusi Flash';
+        }
         if (s5Sub) {
             s5Sub.textContent = isClova
-                ? 'Klik mulai, tunggu transfer & reboot otomatis selesai.'
+                ? 'Colok kabel USB Clova ON+ — begitu 1B8E:C003 terdeteksi, flash langsung berjalan otomatis tanpa jeda.'
                 : 'Periksa ringkasan konfigurasi sebelum menulis firmware ke ESP32.';
         }
 
@@ -4501,16 +4660,66 @@
 
         const client = ensureClovaClient();
         if (client) {
-            if (isClova) {
+            if (isClova && !clovaFlashing) {
                 client.startAutoWatch(
-                    function (info) { applyClovaConnectedUI(info); },
+                    function (info) { applyClovaConnectedUI(info, 'auto-grab'); },
                     function (reason) { applyClovaDisconnectedUI(reason); }
                 );
-            } else {
+            } else if (!isClova) {
                 client.stopAutoWatch();
             }
         }
+        updateClovaArmUI();
     }
+    window.syncClovaModeUI = syncClovaModeUI;
+
+    window.onEnterClovaAutoFlashStep = function () {
+        if (!isClovaActive()) return;
+        const client = ensureClovaClient();
+        if (!clovaFlashing) {
+            clovaAutoFlashArmed = true;
+            updateClovaArmUI();
+        }
+        if (client && !clovaFlashing) {
+            client.startAutoWatch(
+                function (info) { applyClovaConnectedUI(info, 'auto-grab'); },
+                function (reason) { applyClovaDisconnectedUI(reason); }
+            );
+            if (client.isConnected()) {
+                triggerClovaAutoFlashIfReady('already-connected');
+            } else {
+                client.tryAutoGrab();
+            }
+        }
+    };
+
+    window.onLeaveClovaAutoFlashStep = function () {
+        // Tetap aman saat pindah step
+        updateClovaArmUI();
+    };
+
+    window.toggleClovaAutoFlashArm = function () {
+        if (clovaFlashing) return;
+        clovaAutoFlashArmed = !clovaAutoFlashArmed;
+        updateClovaArmUI();
+        if (clovaAutoFlashArmed) {
+            logClova('[AUTO-FLASH] Siaga diaktifkan — colok Clova ON+ untuk langsung flash otomatis.');
+            const client = ensureClovaClient();
+            if (client) {
+                client.startAutoWatch(
+                    function (info) { applyClovaConnectedUI(info, 'auto-grab'); },
+                    function (reason) { applyClovaDisconnectedUI(reason); }
+                );
+                if (client.isConnected()) {
+                    triggerClovaAutoFlashIfReady('re-armed');
+                } else {
+                    client.tryAutoGrab();
+                }
+            }
+        } else {
+            logClova('[AUTO-FLASH] Siaga auto-flash dijeda.');
+        }
+    };
 
     function logClova(msg) {
         if (typeof window.logToConsole === 'function') {
@@ -4614,12 +4823,10 @@
             }
 
             window.clovaFactoryBundle = { manifest: manifest, buffers: buffers };
-            // Mark wizard Step 3 buffer ready
-            if (typeof selectedFileBuffer !== 'undefined') {
-                selectedFileBuffer = 'CLOVA_FACTORY_BUNDLE_READY';
-            }
-            if (typeof loadedBufferMeta !== 'undefined') {
-                loadedBufferMeta = { presetId: 'clova_on_plus', version: manifest.version || 'v1.2.3', offset: 'WebUSB' };
+            // Mark wizard Step 3 buffer ready (including module-scoped wizard state)
+            const meta = { presetId: 'clova_on_plus', version: manifest.version || 'v1.2.3', offset: 'WebUSB' };
+            if (typeof window.setClovaLoadedBufferMeta === 'function') {
+                window.setClovaLoadedBufferMeta(meta);
             }
             const infoEl = document.getElementById('selectedFileInfo');
             const nameEl = document.getElementById('selectedFileName');
@@ -4628,14 +4835,20 @@
             if (nameEl) nameEl.textContent = 'Clova ON+ Full Factory (' + (manifest.version || 'v1.2.3') + ')';
             if (sizeEl) sizeEl.textContent = fmtMB(totalBytes) + ' MB siap di RAM browser (Flash-Only)';
 
+            clovaAutoFlashArmed = true;
             syncClovaModeUI();
             if (typeof updateStepperUI === 'function') updateStepperUI();
             if (typeof saveWizardState === 'function') saveWizardState();
 
-            logClova('[OK] Paket Clova ON+ siap di RAM (' + fmtMB(totalBytes) + ' MB). Lanjut ke Step 4.');
+            logClova('[OK] Paket Clova ON+ siap di RAM (' + fmtMB(totalBytes) + ' MB). Langsung masuk Mode Deteksi & Auto-Flash...');
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = 'Siap di RAM (' + fmtMB(totalBytes) + ' MB) • Lanjut Step 4';
+                btn.textContent = 'Siap di RAM (' + fmtMB(totalBytes) + ' MB) • Siaga Auto-Flash';
+            }
+
+            // Skip Step 4: langsung lompat ke panel Deteksi & Auto-Flash (Step 5)
+            if (typeof window.goToStep === 'function') {
+                window.goToStep(5, false);
             }
             return true;
         } catch (err) {
@@ -4649,68 +4862,82 @@
         }
     };
 
-    window.connectClovaWebUSB = async function () {
+    window.connectClovaAndAutoFlash = async function () {
         const client = ensureClovaClient();
         if (!client) {
             logClova('[ERR] Modul WebUSB belum termuat.');
             return;
         }
+        if (clovaFlashing) return;
+
+        clovaAutoFlashArmed = true;
+        updateClovaArmUI();
         client.startAutoWatch(
-            function (info) { applyClovaConnectedUI(info); },
+            function (info) { applyClovaConnectedUI(info, 'auto-grab'); },
             function (reason) { applyClovaDisconnectedUI(reason); }
         );
-        const btnConn = document.getElementById('btnClovaConnect');
 
-        setClovaUsbState('waiting', 'Menunggu Perangkat...');
-        if (btnConn) { btnConn.disabled = true; btnConn.textContent = 'Menunggu Perangkat...'; }
+        const quickBtn = document.getElementById('btnClovaQuickConnect');
+        const statusBox = document.getElementById('clovaTicketStatusBox');
+        if (statusBox) statusBox.style.display = 'none';
+        setClovaUsbState('waiting', 'Menunggu Pilihan USB...');
+        if (quickBtn) {
+            quickBtn.disabled = true;
+            quickBtn.textContent = 'Pilih Clova ON C003 di popup Chrome...';
+        }
         try {
             const info = await client.connect();
-            applyClovaConnectedUI(info);
+            applyClovaConnectedUI(info, 'picker');
         } catch (err) {
             const msg = (err && err.message) ? err.message : String(err);
-            if (err && err.code === 'PAIRED_REPLUG') {
-                setClovaUsbState('waiting', 'Izin Tersimpan • Siaga Auto-Tangkap');
-                logClova('[USB] ' + msg);
-                if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Auto-Tangkap Aktif (Colok Ulang USB)'; }
-            } else {
-                setClovaUsbState('error', 'Tidak Terdeteksi');
-                logClova('[USB] Tidak terdeteksi: ' + msg);
-                logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB.');
-                if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Coba Hubungkan Lagi'; }
+            setClovaUsbState('error', 'Belum Terdeteksi (Siaga Aktif)');
+            logClova('[USB] Belum terdeteksi: ' + msg);
+            logClova('[TIP] Biarkan popup Chrome terbuka -> cabut-colok kabel USB Clova -> klik Clova ON C003 -> Connect.');
+            if (statusBox) {
+                statusBox.style.display = 'block';
+                statusBox.innerHTML = '<strong style="color:#d97706;">Perangkat belum terpilih:</strong> ' + msg + '<br>Mode <strong>Auto-Tangkap tetap siaga</strong> — jika sudah pernah diizinkan, cukup cabut-colok kabel USB Clova.';
             }
+        } finally {
+            updateClovaArmUI();
         }
     };
+
+    window.connectClovaWebUSB = window.connectClovaAndAutoFlash;
 
     window.disconnectClovaWebUSB = async function () {
         if (clovaClient) {
             await clovaClient.disconnect();
             logClova('[USB] Koneksi USB diputus.');
         }
-        const btnConn = document.getElementById('btnClovaConnect');
-        const btnDisc = document.getElementById('btnClovaDisconnect');
-        const box = document.getElementById('clovaChipInfoBox');
-        setClovaUsbState('waiting', 'Menunggu Perangkat');
-        if (btnConn) { btnConn.style.display = 'inline-flex'; btnConn.disabled = false; btnConn.textContent = 'Hubungkan Clova ON+ (WebUSB)'; }
-        if (btnDisc) btnDisc.style.display = 'none';
-        if (box) box.style.display = 'none';
+        applyClovaDisconnectedUI('manual');
     };
 
     window.startClovaWebUsbFlash = async function () {
+        if (clovaFlashing) return;
         const btn = document.getElementById('btnClovaFlashRam');
+        const quickBtn = document.getElementById('btnClovaQuickConnect');
         const statusBox = document.getElementById('clovaTicketStatusBox');
 
         if (!clovaClient || !clovaClient.isConnected()) {
-            setClovaUsbState('error', 'Tidak Terdeteksi');
+            setClovaUsbState('waiting', 'Menunggu Perangkat (Auto-Tangkap)');
             if (statusBox) {
                 statusBox.style.display = 'block';
-                statusBox.innerHTML = '<strong style="color:#dc2626;">Perangkat belum terdeteksi.</strong> Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu hubungkan di Step 4.';
+                statusBox.innerHTML = '<strong style="color:#d97706;">Menunggu Clova ON+ (1B8E:C003).</strong> Cabut-colok kabel USB Clova atau klik <strong>"Izinkan USB &amp; Auto-Flash"</strong>.';
             }
             return;
         }
 
-        if (btn) { btn.disabled = true; btn.textContent = 'Menyiapkan...'; }
+        // Kunci status sinkron sebelum await pertama untuk mencegah double-trigger
+        clovaFlashing = true;
+        clovaClient.stopKeepAlive();
+        clovaClient.stopAutoWatch();
+        updateClovaArmUI();
+
+        if (btn) { btn.style.display = 'inline-flex'; btn.disabled = true; btn.textContent = 'Menyiapkan transfer cepat...'; }
+        if (quickBtn) { quickBtn.disabled = true; quickBtn.textContent = 'Sedang Flash Clova ON+...'; }
         if (statusBox) statusBox.style.display = 'none';
 
+        let flashSucceeded = false;
         try {
             if (!window.clovaFactoryBundle) {
                 const ok = await window.loadClovaFactoryBundle(null);
@@ -4742,6 +4969,10 @@
                 }
             });
 
+            flashSucceeded = true;
+            // Matikan siaga auto-flash setelah transfer sukses agar tidak mengulang flash otomatis saat speaker reboot
+            clovaAutoFlashArmed = false;
+
             // USB intentionally resets as Linux takes over NAND flashing
             try { await clovaClient.disconnect(); } catch (_) {}
             setClovaUsbState('waiting', 'Menulis NAND (Auto-Reboot)');
@@ -4770,25 +5001,44 @@
                 body: JSON.stringify({ version: bundle.manifest.version || 'v1.2.3-webusb' })
             }).catch(() => {});
 
+            if (typeof window.setClovaFlashCompleted === 'function') {
+                window.setClovaFlashCompleted(true);
+            }
+
             const cMb = document.getElementById('clovaStep5MbText');
             if (cMb) cMb.textContent = 'Selesai (' + fmtMB(totalBytes) + ' MB)';
             setClovaUsbState('connected', 'Selesai (Reboot ke Xiaozhi)');
             logClova('[OK] Flash Clova ON+ selesai! Speaker akan menyala ke Xiaozhi Rust v1.2.3.');
             if (statusBox) {
                 statusBox.style.display = 'block';
-                statusBox.innerHTML = '<strong style="color:#059669;">Flash Selesai!</strong> Clova ON+ sudah reboot ke <strong>Xiaozhi Rust v1.2.3</strong>. Kamu boleh mencabut kabel USB.';
+                statusBox.innerHTML = '<strong style="color:#059669;">Flash Selesai!</strong> Clova ON+ sudah reboot ke <strong>Xiaozhi Rust v1.2.3</strong>. Kamu boleh mencabut kabel USB (klik <em>Aktifkan Siaga</em> jika ingin flash unit lain).';
             }
         } catch (err) {
             const msg = (err && err.message) ? err.message : String(err);
             logClova('[ERR] Flash gagal: ' + msg);
-            logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB, lalu ulangi.');
-            setClovaUsbState('error', 'Tidak Terdeteksi / Terputus');
+            logClova('[TIP] Siaga Auto-Flash tetap aktif: cukup cabut-colok kabel USB Clova untuk langsung mengulang flash.');
+            // Tutup handle USB yang rusak agar auto-grab hanya memicu ulang saat perangkat benar-benar muncul kembali
+            try { await clovaClient.disconnect(); } catch (_) {}
+            setClovaUsbState('error', 'Terputus • Siaga Ulang Otomatis');
             if (statusBox) {
                 statusBox.style.display = 'block';
-                statusBox.innerHTML = '<strong style="color:#dc2626;">Flash Gagal:</strong> ' + msg + '<br>Cabut kabel USB &rarr; tahan tombol <strong>Boot / Mic Mute</strong> &rarr; colok kabel USB, lalu ulangi.';
+                statusBox.innerHTML = '<strong style="color:#dc2626;">Flash Terputus:</strong> ' + msg + '<br><strong>Mode Auto-Flash masih SIAGA:</strong> cukup cabut-colok kabel USB Clova (1B8E:C003), flash akan langsung berjalan lagi otomatis.';
             }
         } finally {
+            clovaFlashing = false;
             if (btn) { btn.disabled = false; btn.textContent = 'Mulai Flash Clova ON+'; }
+            if (!flashSucceeded && isClovaActive() && clovaAutoFlashArmed && clovaClient) {
+                // Jeda singkat 600ms sebelum auto-watch hidup kembali agar port sempat settle
+                setTimeout(function () {
+                    if (!clovaFlashing && isClovaActive() && clovaAutoFlashArmed && clovaClient) {
+                        clovaClient.startAutoWatch(
+                            function (info) { applyClovaConnectedUI(info, 'auto-retry'); },
+                            function (reason) { applyClovaDisconnectedUI(reason); }
+                        );
+                    }
+                }, 600);
+            }
+            updateClovaArmUI();
         }
     };
 
@@ -4797,12 +5047,19 @@
         window.onUserPresetChange = async function (presetId, preferredVersion) {
             const result = await origOnChange.apply(this, arguments);
             syncClovaModeUI();
+            if (typeof updateStepperUI === 'function') updateStepperUI();
             return result;
         };
     }
     const selEl = document.getElementById('userPresetSelect');
-    if (selEl) selEl.addEventListener('change', syncClovaModeUI);
-    setTimeout(syncClovaModeUI, 120);
+    if (selEl) selEl.addEventListener('change', function () {
+        syncClovaModeUI();
+        if (typeof updateStepperUI === 'function') updateStepperUI();
+    });
+    setTimeout(function () {
+        syncClovaModeUI();
+        if (typeof updateStepperUI === 'function') updateStepperUI();
+    }, 120);
 })();
 </script>
 {% endblock %}

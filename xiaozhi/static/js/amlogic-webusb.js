@@ -203,7 +203,7 @@
                 if (!this.isConnected() && !this._busy && !this._connecting) {
                     this.tryAutoGrab();
                 }
-            }, 250);
+            }, 80);
         }
 
         stopAutoWatch() {
@@ -233,7 +233,7 @@
                         this._onDisconnected('timeout');
                     }
                 }
-            }, 1500);
+            }, 800);
         }
 
         stopKeepAlive() {
@@ -246,6 +246,24 @@
         async connect() {
             if (!AmlogicWebUSBClient.isSupported()) {
                 throw new Error('Browser tidak mendukung WebUSB. Gunakan Google Chrome atau Microsoft Edge terbaru.');
+            }
+
+            // 0. Already open and alive
+            if (this.isConnected()) {
+                try {
+                    const ident = await this.identify();
+                    this.chipIdentifyHex = ident.hex;
+                    return {
+                        productName: this.device.productName || 'Clova ON+ (Amlogic A113D)',
+                        manufacturerName: this.device.manufacturerName || 'Amlogic',
+                        vendorId: '0x' + this.device.vendorId.toString(16).toUpperCase().padStart(4, '0'),
+                        productId: '0x' + this.device.productId.toString(16).toUpperCase().padStart(4, '0'),
+                        identifyHex: ident.hex,
+                        isUboot: ident.compactHex.startsWith('00070010')
+                    };
+                } catch (_) {
+                    await this.disconnect().catch(() => {});
+                }
             }
 
             // 1. Instant grab if already paired & plugged in right now
