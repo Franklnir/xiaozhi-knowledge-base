@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/hub"
@@ -143,14 +144,23 @@ func TestClovaWhitelistRequestIDAndLogsIsolation(t *testing.T) {
 	})
 	h := NewClovaHandler(cfg, dh)
 
-	// 1. Valid set_volume with X-Request-ID
+	// 1. Valid set_volume with X-Request-ID + bidirectional ACK verification
 	recVol := httptest.NewRecorder()
 	reqVol := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_volume","volume":75}`))
 	reqVol.Header.Set("X-Internal-Key", "test-secret-key")
 	reqVol.Header.Set("X-Request-ID", "req-clova-test-01")
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		dh.ResolveClovaAck("req-clova-test-01", "C0:84:7D:00:C8:20", hub.ClovaAck{
+			RequestID: "req-clova-test-01",
+			Action:    "set_volume",
+			Status:    "ok",
+			Detail:    "volume=75%",
+		})
+	}()
 	h.HandleClovaCommand(recVol, reqVol)
-	if recVol.Code != http.StatusOK || !strings.Contains(recVol.Body.String(), `"request_id":"req-clova-test-01"`) {
-		t.Fatalf("expected 200 with request_id, got %d %s", recVol.Code, recVol.Body.String())
+	if recVol.Code != http.StatusOK || !strings.Contains(recVol.Body.String(), `"request_id":"req-clova-test-01"`) || !strings.Contains(recVol.Body.String(), `"verified":true`) {
+		t.Fatalf("expected 200 verified with request_id, got %d %s", recVol.Code, recVol.Body.String())
 	}
 
 	// 2. Out-of-range volume -> 400
@@ -162,9 +172,9 @@ func TestClovaWhitelistRequestIDAndLogsIsolation(t *testing.T) {
 		t.Fatalf("expected 400 for volume 150, got %d", recBadVol.Code)
 	}
 
-	// 3. Valid 5-band EQ
+	// 3. Valid 5-band EQ (fire-and-forget when wait_ack=false)
 	recEQ := httptest.NewRecorder()
-	reqEQ := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_eq","eq":[2,1,0,-1,3]}`))
+	reqEQ := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_eq","eq":[2,1,0,-1,3],"wait_ack":false}`))
 	reqEQ.Header.Set("X-Internal-Key", "test-secret-key")
 	h.HandleClovaCommand(recEQ, reqEQ)
 	if recEQ.Code != http.StatusOK {

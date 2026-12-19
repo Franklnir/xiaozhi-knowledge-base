@@ -15,6 +15,15 @@ type ClovaLogEntry struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
+// ClovaAck represents a bidirectional verification response from a Clova ON+ speaker.
+type ClovaAck struct {
+	RequestID string `json:"request_id"`
+	Action    string `json:"action"`
+	Status    string `json:"status"` // "ok", "error", "downloading"
+	Detail    string `json:"detail"`
+	MAC       string `json:"mac,omitempty"`
+}
+
 // ClovaTelemetry carries runtime health/audio metrics matching the local :8080 dashboard.
 type ClovaTelemetry struct {
 	LANIP          string `json:"lan_ip,omitempty"`
@@ -31,6 +40,8 @@ type ClovaTelemetry struct {
 	Volume         int    `json:"volume,omitempty"`
 	EQ             []int  `json:"eq,omitempty"`
 	LEDState       string `json:"led_state,omitempty"`
+	State          string `json:"state,omitempty"`
+	Muted          *bool  `json:"muted,omitempty"`
 	Transport      string `json:"transport,omitempty"`
 }
 
@@ -57,8 +68,11 @@ type ConnectedDevice struct {
 	Volume         int       `json:"volume,omitempty"`
 	EQ             []int     `json:"eq,omitempty"`
 	LEDState       string    `json:"led_state,omitempty"`
+	State          string    `json:"state,omitempty"`
+	Muted          bool      `json:"muted,omitempty"`
 	Transport      string    `json:"transport,omitempty"`
 	StatusAt       time.Time `json:"status_at,omitempty"`
+	LastAckAt      time.Time `json:"last_ack_at,omitempty"`
 	cmdCh          chan []byte
 }
 
@@ -69,16 +83,18 @@ func (d *ConnectedDevice) CommandChannel() <-chan []byte {
 
 // DeviceHub maintains in-memory tracking of all connected ESP32/Clova boards.
 type DeviceHub struct {
-	mu        sync.RWMutex
-	devices   map[string]*ConnectedDevice
-	clovaLogs map[string][]ClovaLogEntry
+	mu          sync.RWMutex
+	devices     map[string]*ConnectedDevice
+	clovaLogs   map[string][]ClovaLogEntry
+	pendingAcks map[string]chan ClovaAck
 }
 
 // NewDeviceHub creates a new DeviceHub.
 func NewDeviceHub() *DeviceHub {
 	return &DeviceHub{
-		devices:   make(map[string]*ConnectedDevice),
-		clovaLogs: make(map[string][]ClovaLogEntry),
+		devices:     make(map[string]*ConnectedDevice),
+		clovaLogs:   make(map[string][]ClovaLogEntry),
+		pendingAcks: make(map[string]chan ClovaAck),
 	}
 }
 
@@ -203,6 +219,12 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	if t.LEDState != "" {
 		dev.LEDState = t.LEDState
 	}
+	if t.State != "" {
+		dev.State = t.State
+	}
+	if t.Muted != nil {
+		dev.Muted = *t.Muted
+	}
 	if t.Transport != "" {
 		dev.Transport = t.Transport
 	}
@@ -212,6 +234,54 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	cp := *dev
 	cp.cmdCh = nil
 	return cp
+}
+
+// RegisterClovaAck creates a waiter channel for a bidirectional command ACK keyed by request_id.
+func (h *DeviceHub) RegisterClovaAck(reqID string) <-chan ClovaAck {
+	ch := make(chan ClovaAck, 1)
+	if reqID == "" {
+		return ch
+	}
+	h.mu.Lock()
+	if h.pendingAcks == nil {
+		h.pendingAcks = make(map[string]chan ClovaAck)
+	}
+	h.pendingAcks[reqID] = ch
+	h.mu.Unlock()
+	return ch
+}
+
+// CancelClovaAck removes a pending ACK waiter.
+func (h *DeviceHub) CancelClovaAck(reqID string) {
+	if reqID == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(h.pendingAcks, reqID)
+	h.mu.Unlock()
+}
+
+// ResolveClovaAck delivers a device ACK to any waiting HTTP command caller and records LastAckAt.
+func (h *DeviceHub) ResolveClovaAck(reqID, mac string, ack ClovaAck) bool {
+	h.mu.Lock()
+	if dev, ok := h.devices[mac]; ok {
+		dev.LastAckAt = time.Now()
+	}
+	ch, ok := h.pendingAcks[reqID]
+	if ok {
+		delete(h.pendingAcks, reqID)
+	}
+	h.mu.Unlock()
+	if ok {
+		ack.RequestID = reqID
+		ack.MAC = mac
+		select {
+		case ch <- ack:
+		default:
+		}
+		return true
+	}
+	return false
 }
 
 // AppendClovaLog appends a bounded log line to the device's in-memory ring buffer.

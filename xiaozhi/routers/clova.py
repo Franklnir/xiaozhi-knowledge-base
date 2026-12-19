@@ -183,7 +183,7 @@ async def api_clova_command(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"reset_wifi", "set_volume", "set_eq", "req_log", "ota"}:
+    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "play_test", "reboot", "req_log", "ota"}:
         return JSONResponse({"success": False, "request_id": req_id, "message": f"Perintah '{action}' tidak diizinkan."}, status_code=400)
 
     payload = {
@@ -204,6 +204,15 @@ async def api_clova_command(request: Request):
             payload["eq"] = [int(v) for v in eq]
         except (TypeError, ValueError):
             return JSONResponse({"success": False, "request_id": req_id, "message": "Nilai band EQ harus angka bulat."}, status_code=400)
+    elif action == "set_led":
+        led = str(body.get("led") or "").strip().lower()
+        if led not in {"green", "blue", "purple", "magenta", "yellow", "red", "cyan", "white", "off"}:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Warna LED tidak didukung."}, status_code=400)
+        payload["led"] = led
+    elif action == "set_mute":
+        if "muted" not in body:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Status mute wajib dikirim."}, status_code=400)
+        payload["muted"] = bool(body.get("muted"))
     elif action == "req_log":
         try:
             payload["lines"] = int(body.get("lines") or 50)
@@ -216,18 +225,34 @@ async def api_clova_command(request: Request):
 
     try:
         res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+        verified = bool(res.get("verified"))
+        ack_detail = str(res.get("ack_detail") or "")
+        rtt_ms = res.get("rtt_ms")
+        msg = f"Terverifikasi Clova: {ack_detail}" if (verified and ack_detail) else f"Perintah '{action}' berhasil diverifikasi Clova."
+        if rtt_ms is not None:
+            msg += f" ({rtt_ms} ms)"
         return JSONResponse({
             "success": bool(res.get("success")),
+            "verified": verified,
+            "ack_status": res.get("ack_status", ""),
+            "ack_detail": ack_detail,
+            "rtt_ms": rtt_ms,
             "request_id": req_id,
             "mac": res.get("mac", ""),
             "action": action,
             "transport": res.get("transport", ""),
-            "message": f"Perintah '{action}' berhasil dikirim ke Clova ON+.",
+            "message": msg,
         })
     except urllib.error.HTTPError as exc:
         detail = _extract_gateway_error(exc, f"Gagal menjalankan perintah '{action}'.")
-        status_code = exc.code if exc.code in (400, 404, 409) else 502
-        return JSONResponse({"success": False, "request_id": req_id, "message": detail}, status_code=status_code)
+        status_code = exc.code if exc.code in (400, 404, 409, 504) else 502
+        return JSONResponse({
+            "success": False,
+            "verified": False,
+            "ack_status": "timeout" if exc.code == 504 else "error",
+            "request_id": req_id,
+            "message": detail,
+        }, status_code=status_code)
     except Exception as exc:
         logger.warning("[%s] clova command(%s) error: %s", req_id, action, exc)
         return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)

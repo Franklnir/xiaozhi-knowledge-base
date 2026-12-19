@@ -13,6 +13,14 @@
 .clova-eq-band input[type="range"] { width: 100%; margin: 6px 0; }
 .clova-log-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.55; max-height: 240px; overflow-y: auto; border: 1px solid var(--app-border); }
 .clova-log-line { margin-bottom: 4px; word-break: break-word; }
+.clova-log-line.is-ack { color: #34d399; }
+.clova-log-line.is-cmd { color: #60a5fa; }
+.clova-log-line.is-error, .clova-log-line.is-timeout { color: #f87171; font-weight: 600; }
+.clova-led-grid { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.clova-led-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--app-border); background: var(--app-surface-muted); color: var(--app-text); cursor: pointer; }
+.clova-led-btn.is-active { border-color: #10b981; box-shadow: 0 0 0 2px rgba(16,185,129,0.22); }
+.clova-led-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; border: 1px solid rgba(0,0,0,0.2); }
+.clova-preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .clova-token-once { border: 2px dashed #10b981; background: rgba(16,185,129,0.08); border-radius: 10px; padding: 12px; margin: 12px 0; }
 .clova-token-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--app-border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; }
 .clova-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; border: 1px solid var(--app-border); background: var(--app-surface-muted); }
@@ -75,6 +83,8 @@
                 <div class="clova-kv-label">IP DHCP</div><div><code id="statIp">-</code></div>
                 <div class="clova-kv-label">Wi-Fi SSID</div><div id="statSsid">-</div>
                 <div class="clova-kv-label">Sinyal (RSSI)</div><div id="statRssi">-</div>
+                <div class="clova-kv-label">Status Suara</div><div><span id="statActivityBadge" class="clova-pill">Offline</span></div>
+                <div class="clova-kv-label">LED Saat Ini</div><div><span id="statLedBadge" class="clova-pill">-</span></div>
                 <div class="clova-kv-label">Firmware</div><div id="statFw">-</div>
                 <div class="clova-kv-label">Uptime</div><div id="statUptime">-</div>
             </div>
@@ -94,22 +104,39 @@
 
             <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
                 <a id="btnLocalDash" href="#" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;text-decoration:none;display:none;">Buka Dashboard Lokal</a>
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="rebootClova()">Restart Speaker</button>
                 <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi()">Reset Wi-Fi ke Hotspot</button>
             </div>
         </div>
     </div>
 
-    <!-- Card 2: Audio & 5-Band Equalizer (ala :8080) -->
+    <!-- Card 2: Audio, LED & 5-Band Equalizer (ala :8080, Dua Arah Verified) -->
     <div class="app-card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Audio &amp; Equalizer 5-Band</h2>
-            <span class="clova-pill">Volume: <strong id="volValueLabel">70%</strong></span>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Audio, Speaker &amp; LED (Dua Arah)</h2>
+            <span class="clova-pill">Volume: <strong id="volValueLabel">70%</strong> <span id="volAckBadge" style="margin-left:4px;font-size:10.5px;"></span></span>
         </div>
 
         <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Master Volume (0 - 100%)</label>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
             <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;" oninput="document.getElementById('volValueLabel').textContent=this.value+'%'">
             <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set Volume</button>
+        </div>
+        <div class="clova-preset-row" style="margin-bottom:12px;">
+            {% for pv in [25, 50, 75, 100] %}
+            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="setClovaVolumeQuick({{ pv }})">{{ pv }}%</button>
+            {% endfor %}
+            <button type="button" id="btnMuteToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaMute()">Mute</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="playClovaTest()">Test Suara</button>
+        </div>
+
+        <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px;">Kontrol Lampu LED</label>
+        <div class="clova-led-grid" style="margin-bottom:12px;">
+            {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('off','Mati','#334155')] %}
+            <button type="button" class="clova-led-btn" data-led="{{ cname }}" onclick="setClovaLed('{{ cname }}')">
+                <span class="clova-led-dot" style="background:{{ hex }};"></span>{{ label }}
+            </button>
+            {% endfor %}
         </div>
 
         <label style="display:block;font-size:12.5px;font-weight:700;">5-Band Equalizer (-12 dB s/d +12 dB)</label>
@@ -124,7 +151,10 @@
         </div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="sendClovaEq()">Terapkan EQ</button>
-            <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="resetEqFlat()">Reset Flat (0 dB)</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([0,0,0,0,0])">Flat</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([6,3,0,-1,-2])">Bass</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([-2,1,5,3,0])">Vokal</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([-4,-2,0,-2,-5])">Malam</button>
         </div>
     </div>
 </div>
@@ -197,8 +227,11 @@
     <div class="app-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:15.5px;font-weight:800;">Live Log &amp; Request Trace</h2>
-                <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
+                <h2 style="margin:0;font-size:15.5px;font-weight:800;">Log Clova (Dua Arah Real-Time)</h2>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
+                    <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="clearClovaLogView()">Bersihkan</button>
+                </div>
             </div>
             <div id="clovaLogBox" class="clova-log-box">
                 <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu log dari Clova ON+ (on-demand agar hemat RAM)...</div>
@@ -298,6 +331,30 @@ function renderSelectedDevice() {
     document.getElementById('statFw').textContent = d ? (d.fw_version || '-') : '-';
     document.getElementById('statUptime').textContent = d ? fmtUptime(d.uptime_sec) : '-';
     document.getElementById('clovaTransportBadge').textContent = d ? (d.transport || 'ws').toUpperCase() : 'OFFLINE';
+
+    const actBadge = document.getElementById('statActivityBadge');
+    if (actBadge) {
+        const st = d ? (d.state || (d.muted ? 'muted' : 'idle')) : 'offline';
+        const labels = {idle:'Idle', listening:'Listening', speaking:'Speaking', thinking:'Thinking', muted:'Muted', offline:'Offline'};
+        const colors = {idle:'#10b981', listening:'#3b82f6', speaking:'#a855f7', thinking:'#f59e0b', muted:'#ef4444', offline:'var(--app-text-muted)'};
+        actBadge.textContent = labels[st] || st;
+        actBadge.style.color = colors[st] || 'var(--app-text)';
+    }
+    const ledBadge = document.getElementById('statLedBadge');
+    if (ledBadge) {
+        const l = d && d.led_state ? d.led_state : '-';
+        ledBadge.textContent = l.toUpperCase();
+        document.querySelectorAll('.clova-led-btn').forEach(btn => {
+            btn.classList.toggle('is-active', btn.dataset.led === l || (btn.dataset.led === 'purple' && l === 'magenta'));
+        });
+    }
+    const muteBtn = document.getElementById('btnMuteToggle');
+    if (muteBtn) {
+        const isMuted = !!(d && d.muted);
+        muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
+        muteBtn.style.borderColor = isMuted ? '#ef4444' : '';
+        muteBtn.style.color = isMuted ? '#ef4444' : '';
+    }
     setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
     setMeter('statStorageBar', 'statStorageText', d ? d.storage_used_mb : 0, d ? d.storage_total_mb : 0);
 
@@ -341,13 +398,18 @@ function appendLogEntry(entry) {
     const box = document.getElementById('clovaLogBox');
     if (!box || !entry) return;
     const div = document.createElement('div');
-    div.className = 'clova-log-line';
+    const lvl = String(entry.level || 'info').toLowerCase();
+    div.className = 'clova-log-line is-' + lvl;
     const ts = entry.timestamp ? entry.timestamp.replace('T', ' ').slice(0, 19) : '';
     const rid = entry.request_id ? ` [${entry.request_id}]` : '';
-    div.textContent = `[${ts}] [${String(entry.level || 'info').toUpperCase()}]${rid} ${entry.message || ''}`;
+    div.textContent = `[${ts}] [${lvl.toUpperCase()}]${rid} ${entry.message || ''}`;
     box.appendChild(div);
-    while (box.children.length > 100) box.removeChild(box.firstChild);
+    while (box.children.length > 120) box.removeChild(box.firstChild);
     box.scrollTop = box.scrollHeight;
+}
+function clearClovaLogView() {
+    const box = document.getElementById('clovaLogBox');
+    if (box) box.innerHTML = '<div class="clova-log-line" style="color:#94a3b8;">[cleared] Tampilan log dibersihkan.</div>';
 }
 function onSelectClovaDevice() {
     const sel = document.getElementById('clovaDeviceSelect');
@@ -404,20 +466,58 @@ async function sendCommand(payload) {
         setMsg('Gagal menghubungi server.', false);
     }
 }
-function sendClovaVolume() {
+async function sendClovaVolume() {
     const vol = parseInt(document.getElementById('clovaVolSlider').value, 10);
-    sendCommand({action: 'set_volume', volume: vol});
+    const ackEl = document.getElementById('volAckBadge');
+    if (ackEl) { ackEl.textContent = '⏳ menunggu...'; ackEl.style.color = '#f59e0b'; }
+    const res = await sendCommand({action: 'set_volume', volume: vol});
+    if (ackEl) {
+        if (res && res.success && res.verified) {
+            ackEl.textContent = `✓ terverifikasi${res.rtt_ms != null ? ' ' + res.rtt_ms + 'ms' : ''}`;
+            ackEl.style.color = '#10b981';
+        } else {
+            ackEl.textContent = '✗ gagal/timeout';
+            ackEl.style.color = '#ef4444';
+        }
+    }
+}
+function setClovaVolumeQuick(vol) {
+    document.getElementById('clovaVolSlider').value = vol;
+    document.getElementById('volValueLabel').textContent = vol + '%';
+    sendClovaVolume();
+}
+function toggleClovaMute() {
+    const d = activeDevice();
+    const nextMuted = !(d && d.muted);
+    sendCommand({action: 'set_mute', muted: nextMuted});
+}
+function playClovaTest() {
+    sendCommand({action: 'play_test'});
+}
+function setClovaLed(color) {
+    sendCommand({action: 'set_led', led: color});
 }
 function sendClovaEq() {
     const eq = [0,1,2,3,4].map(i => parseInt(document.getElementById('eqBand' + i).value, 10));
     sendCommand({action: 'set_eq', eq});
 }
-function resetEqFlat() {
-    [0,1,2,3,4].forEach(i => {
-        document.getElementById('eqBand' + i).value = 0;
-        document.getElementById('eqVal' + i).textContent = '0 dB';
+function applyEqPreset(vals) {
+    vals.forEach((v, i) => {
+        const inp = document.getElementById('eqBand' + i);
+        const lbl = document.getElementById('eqVal' + i);
+        if (inp) inp.value = v;
+        if (lbl) lbl.textContent = (v > 0 ? '+' : '') + v + ' dB';
     });
     sendClovaEq();
+}
+function resetEqFlat() {
+    applyEqPreset([0,0,0,0,0]);
+}
+function rebootClova() {
+    const d = activeDevice();
+    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    if (!confirm('Restart speaker Clova ON+ ' + d.mac + '?')) return;
+    sendCommand({action: 'reboot', confirmed: true});
 }
 function requestClovaLogs() {
     sendCommand({action: 'req_log', lines: 50});

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/hub"
@@ -133,10 +134,13 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		Confirmed bool   `json:"confirmed"`
 		Volume    *int   `json:"volume,omitempty"`
 		EQ        []int  `json:"eq,omitempty"`
+		LED       string `json:"led,omitempty"`
+		Muted     *bool  `json:"muted,omitempty"`
 		Lines     int    `json:"lines,omitempty"`
 		Component string `json:"component,omitempty"`
 		URL       string `json:"url,omitempty"`
 		SHA256    string `json:"sha256,omitempty"`
+		WaitAck   *bool  `json:"wait_ack,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json", "request_id": reqID})
@@ -178,6 +182,30 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			}
 		}
 		cmdObj["eq"] = req.EQ
+	case "set_led":
+		color := strings.ToLower(strings.TrimSpace(req.LED))
+		allowed := map[string]bool{
+			"green": true, "blue": true, "purple": true, "magenta": true,
+			"yellow": true, "red": true, "cyan": true, "white": true, "off": true,
+		}
+		if !allowed[color] {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "unsupported led color", "request_id": reqID})
+			return
+		}
+		cmdObj["led"] = color
+	case "set_mute":
+		if req.Muted == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "muted boolean is required", "request_id": reqID})
+			return
+		}
+		cmdObj["muted"] = *req.Muted
+	case "play_test":
+		// Plays short test prompt through softvol so user can verify volume immediately
+	case "reboot":
+		if !req.Confirmed {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for reboot", "request_id": reqID})
+			return
+		}
 	case "req_log":
 		lines := req.Lines
 		if lines <= 0 {
@@ -226,6 +254,17 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	waitAck := true
+	if req.WaitAck != nil {
+		waitAck = *req.WaitAck
+	}
+	var ackCh <-chan hub.ClovaAck
+	if waitAck && reqID != "" {
+		ackCh = h.deviceHub.RegisterClovaAck(reqID)
+		defer h.deviceHub.CancelClovaAck(reqID)
+	}
+
+	startedAt := time.Now()
 	payload, _ := json.Marshal(cmdObj)
 	transport := ""
 	sent := false
@@ -248,6 +287,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	if !sent {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"success":    false,
+			"verified":   false,
 			"error":      "failed to dispatch command to clova device",
 			"request_id": reqID,
 		})
@@ -255,7 +295,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	}
 
 	log.Printf("[%s] [CLOVA] Dispatched action=%s owner=%d mac=%s transport=%s", reqID, action, req.OwnerID, ownedDev.MAC, transport)
-	entry := h.deviceHub.AppendClovaLog(ownedDev.MAC, "cmd", fmt.Sprintf("Perintah %s dikirim (%s)", action, transport), reqID)
+	entry := h.deviceHub.AppendClovaLog(ownedDev.MAC, "cmd", fmt.Sprintf("→ %s dikirim (%s)", action, transport), reqID)
 	if h.userEventHub != nil {
 		h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
 			"mac":   ownedDev.MAC,
@@ -263,13 +303,72 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"success":    true,
-		"request_id": reqID,
-		"mac":        ownedDev.MAC,
-		"action":     action,
-		"transport":  transport,
-	})
+	if !waitAck || ackCh == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":    true,
+			"verified":   false,
+			"ack_status": "sent",
+			"request_id": reqID,
+			"mac":        ownedDev.MAC,
+			"action":     action,
+			"transport":  transport,
+		})
+		return
+	}
+
+	select {
+	case ack := <-ackCh:
+		rttMs := time.Since(startedAt).Milliseconds()
+		status := strings.ToLower(strings.TrimSpace(ack.Status))
+		if status == "ok" || status == "downloading" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":    true,
+				"verified":   true,
+				"ack_status": status,
+				"ack_detail": ack.Detail,
+				"rtt_ms":     rttMs,
+				"request_id": reqID,
+				"mac":        ownedDev.MAC,
+				"action":     action,
+				"transport":  transport,
+			})
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"success":    false,
+			"verified":   false,
+			"ack_status": status,
+			"ack_detail": ack.Detail,
+			"rtt_ms":     rttMs,
+			"error":      fmt.Sprintf("Clova menolak/gagal menjalankan %s: %s", action, ack.Detail),
+			"request_id": reqID,
+			"mac":        ownedDev.MAC,
+			"action":     action,
+			"transport":  transport,
+		})
+		return
+	case <-time.After(6 * time.Second):
+		timeoutMsg := fmt.Sprintf("TIMEOUT: Clova tidak merespons konfirmasi %s dalam 6 detik", action)
+		log.Printf("[%s] [CLOVA] %s (owner=%d mac=%s)", reqID, timeoutMsg, req.OwnerID, ownedDev.MAC)
+		errEntry := h.deviceHub.AppendClovaLog(ownedDev.MAC, "timeout", timeoutMsg, reqID)
+		if h.userEventHub != nil {
+			h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
+				"mac":   ownedDev.MAC,
+				"entry": errEntry,
+			})
+		}
+		writeJSON(w, http.StatusGatewayTimeout, map[string]any{
+			"success":    false,
+			"verified":   false,
+			"ack_status": "timeout",
+			"error":      timeoutMsg,
+			"request_id": reqID,
+			"mac":        ownedDev.MAC,
+			"action":     action,
+			"transport":  transport,
+		})
+		return
+	}
 }
 
 // HandleClovaUnclaimed handles GET /api/internal/clova/unclaimed

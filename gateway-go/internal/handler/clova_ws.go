@@ -235,9 +235,20 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 			}
 
 		case "ack":
+			h.deviceHub.ResolveClovaAck(env.RequestID, normMAC, hub.ClovaAck{
+				RequestID: env.RequestID,
+				Action:    env.Action,
+				Status:    env.Status,
+				Detail:    env.Detail,
+				MAC:       normMAC,
+			})
+			lvl := "ack"
+			if strings.EqualFold(env.Status, "error") || strings.EqualFold(env.Status, "fail") {
+				lvl = "error"
+			}
 			entry := h.deviceHub.AppendClovaLog(
 				normMAC,
-				"ack",
+				lvl,
 				fmt.Sprintf("%s: %s %s", env.Action, env.Status, env.Detail),
 				env.RequestID,
 			)

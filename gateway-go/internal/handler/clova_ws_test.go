@@ -112,24 +112,30 @@ func TestHandleClovaMQTTWS_AuthAndRealtimeRoundTrip(t *testing.T) {
 		t.Fatalf("expected telemetry registered under owner 42, got %+v", devs)
 	}
 
-	// Dispatch set_volume command via internal API
+	// Dispatch set_volume command asynchronously so Clova can send real bidirectional ACK back
 	cmdBody, _ := json.Marshal(map[string]any{
 		"owner_id": 42,
 		"mac":      "C0:84:7D:00:C8:20",
 		"action":   "set_volume",
 		"volume":   80,
 	})
-	cmdReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/clova/command", bytes.NewReader(cmdBody))
-	cmdReq.Header.Set("X-Internal-Key", "secret-key")
-	cmdReq.Header.Set("X-Request-ID", "req-e2e-vol")
-	cmdResp, err := http.DefaultClient.Do(cmdReq)
-	if err != nil {
-		t.Fatalf("command http: %v", err)
+	type cmdResult struct {
+		code int
+		err  error
 	}
-	cmdResp.Body.Close()
-	if cmdResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on command dispatch, got %d", cmdResp.StatusCode)
-	}
+	resCh := make(chan cmdResult, 1)
+	go func() {
+		cmdReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/internal/clova/command", bytes.NewReader(cmdBody))
+		cmdReq.Header.Set("X-Internal-Key", "secret-key")
+		cmdReq.Header.Set("X-Request-ID", "req-e2e-vol")
+		cmdResp, err := http.DefaultClient.Do(cmdReq)
+		if err != nil {
+			resCh <- cmdResult{err: err}
+			return
+		}
+		defer cmdResp.Body.Close()
+		resCh <- cmdResult{code: cmdResp.StatusCode}
+	}()
 
 	// Clova receives the command over WSS
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -149,6 +155,14 @@ func TestHandleClovaMQTTWS_AuthAndRealtimeRoundTrip(t *testing.T) {
 		"status":     "ok",
 		"detail":     "volume=80%",
 	})
+
+	res := <-resCh
+	if res.err != nil {
+		t.Fatalf("command http: %v", res.err)
+	}
+	if res.code != http.StatusOK {
+		t.Fatalf("expected 200 verified on command dispatch, got %d", res.code)
+	}
 	time.Sleep(50 * time.Millisecond)
 	logs, _, ok := dh.GetClovaLogsForOwner(42, "C0:84:7D:00:C8:20")
 	if !ok || len(logs) == 0 {

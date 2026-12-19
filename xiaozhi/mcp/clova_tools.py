@@ -52,7 +52,7 @@ def _gateway_send_clova_payload(owner_id: int, payload: dict, request_id: str = 
     body_obj["owner_id"] = int(owner_id)
     body = json.dumps(body_obj).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
