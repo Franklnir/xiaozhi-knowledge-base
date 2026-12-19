@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -186,6 +187,42 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 					continue
 				}
 
+				// Handle Clova ON+ runtime telemetry report (in-memory only, validated)
+				if strings.Contains(lower, "clova_status") {
+					var clovaReport struct {
+						Type         string `json:"type"`
+						LANIP        string `json:"lan_ip"`
+						SSID         string `json:"ssid"`
+						DashboardURL string `json:"dashboard_url"`
+						Hostname     string `json:"hostname"`
+						Version      string `json:"version"`
+					}
+					if err := json.Unmarshal(msg, &clovaReport); err == nil && clovaReport.Type == "clova_status" {
+						lanIP := strings.TrimSpace(clovaReport.LANIP)
+						if parsed := net.ParseIP(lanIP); parsed == nil || parsed.To4() == nil {
+							lanIP = ""
+						}
+						ssid := strings.TrimSpace(clovaReport.SSID)
+						if len(ssid) > 64 {
+							ssid = ssid[:64]
+						}
+						hostname := strings.TrimSpace(clovaReport.Hostname)
+						if len(hostname) > 64 {
+							hostname = hostname[:64]
+						}
+						fwVer := strings.TrimSpace(clovaReport.Version)
+						if len(fwVer) > 32 {
+							fwVer = fwVer[:32]
+						}
+						dashURL := ""
+						if lanIP != "" {
+							dashURL = "http://" + lanIP + "/"
+						}
+						h.devHub.UpdateClovaStatus(normMAC, lanIP, ssid, dashURL, hostname, fwVer)
+						continue
+					}
+				}
+
 				// Check if payload is status report from ESP32
 				if strings.Contains(lower, "status") {
 					var statusReport struct {
@@ -229,6 +266,12 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 			})
 			log.Printf("[WS-DEVICE] ESP32 Disconnected: MAC=%s", normMAC)
 			return
+
+		case cmdPayload := <-dev.CommandChannel():
+			if err := safeWriteMessage(websocket.TextMessage, cmdPayload); err != nil {
+				log.Printf("[WS-DEVICE] Failed to send Clova command to %s: %v", normMAC, err)
+				return
+			}
 
 		case <-pingTicker.C:
 			// Send WebSocket Ping to maintain connection through firewalls/proxies

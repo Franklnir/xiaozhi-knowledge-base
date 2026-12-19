@@ -63,6 +63,7 @@ func main() {
 	streamHandler := handler.NewAudioStreamHandler(cfg, deviceStore, audioStore)
 	sseHandler := handler.NewSSEHandler(cfg, sseHub, userEventHub, deviceHub)
 	wsHandler := handler.NewWSDeviceHandler(cfg, deviceStore, audioStore, sseHub, deviceHub)
+	clovaHandler := handler.NewClovaHandler(cfg, deviceHub)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
 	researchService := research.NewService()
@@ -95,6 +96,8 @@ func main() {
 	})
 	r.Get("/api/internal/status", sseHandler.HandleSystemStatus)
 	r.Get("/api/internal/device/stats", sseHandler.HandleDeviceStats)
+	r.Get("/api/internal/clova/status", clovaHandler.HandleClovaStatus)
+	r.Post("/api/internal/clova/command", clovaHandler.HandleClovaCommand)
 
 	// Admin Server-Sent Events (SSE) Stream & Internal Broadcast
 	r.Get("/admin/api/logs/stream", sseHandler.HandleLogsStream)

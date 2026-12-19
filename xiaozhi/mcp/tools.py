@@ -1684,3 +1684,6 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
 
     from xiaozhi.mcp.learning_tools import register_learning_tools
     register_learning_tools(mcp_server, store, record_mcp_tool_history)
+
+    from xiaozhi.mcp.clova_tools import register_clova_tools
+    register_clova_tools(mcp_server, store, record_mcp_tool_history)
