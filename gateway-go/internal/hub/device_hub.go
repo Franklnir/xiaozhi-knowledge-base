@@ -5,22 +5,61 @@ import (
 	"time"
 )
 
-// ConnectedDevice represents an active ESP32 or Clova ON+ board WebSocket connection.
+const maxClovaLogsPerDevice = 100
+
+// ClovaLogEntry represents a single bounded log line from a Clova ON+ speaker.
+type ClovaLogEntry struct {
+	Timestamp string `json:"timestamp"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// ClovaTelemetry carries runtime health/audio metrics matching the local :8080 dashboard.
+type ClovaTelemetry struct {
+	LANIP          string `json:"lan_ip,omitempty"`
+	SSID           string `json:"ssid,omitempty"`
+	DashboardURL   string `json:"dashboard_url,omitempty"`
+	Hostname       string `json:"hostname,omitempty"`
+	FWVersion      string `json:"fw_version,omitempty"`
+	RAMUsedMB      int    `json:"ram_used_mb,omitempty"`
+	RAMTotalMB     int    `json:"ram_total_mb,omitempty"`
+	StorageUsedMB  int    `json:"storage_used_mb,omitempty"`
+	StorageTotalMB int    `json:"storage_total_mb,omitempty"`
+	RSSI           int    `json:"rssi,omitempty"`
+	UptimeSec      int64  `json:"uptime_sec,omitempty"`
+	Volume         int    `json:"volume,omitempty"`
+	EQ             []int  `json:"eq,omitempty"`
+	LEDState       string `json:"led_state,omitempty"`
+	Transport      string `json:"transport,omitempty"`
+}
+
+// ConnectedDevice represents an active ESP32 or Clova ON+ board connection.
 type ConnectedDevice struct {
-	MAC          string    `json:"mac"`
-	CleanMAC     string    `json:"clean_mac"`
-	IP           string    `json:"ip"`
-	Chip         string    `json:"chip"`
-	OwnerID      int64     `json:"owner_id"`
-	ConnectedAt  time.Time `json:"connected_at"`
-	LastPing     time.Time `json:"last_ping"`
-	LANIP        string    `json:"lan_ip,omitempty"`
-	SSID         string    `json:"ssid,omitempty"`
-	DashboardURL string    `json:"dashboard_url,omitempty"`
-	Hostname     string    `json:"hostname,omitempty"`
-	FWVersion    string    `json:"fw_version,omitempty"`
-	StatusAt     time.Time `json:"status_at,omitempty"`
-	cmdCh        chan []byte
+	MAC            string    `json:"mac"`
+	CleanMAC       string    `json:"clean_mac"`
+	IP             string    `json:"ip"`
+	Chip           string    `json:"chip"`
+	OwnerID        int64     `json:"owner_id"`
+	ConnectedAt    time.Time `json:"connected_at"`
+	LastPing       time.Time `json:"last_ping"`
+	LANIP          string    `json:"lan_ip,omitempty"`
+	SSID           string    `json:"ssid,omitempty"`
+	DashboardURL   string    `json:"dashboard_url,omitempty"`
+	Hostname       string    `json:"hostname,omitempty"`
+	FWVersion      string    `json:"fw_version,omitempty"`
+	RAMUsedMB      int       `json:"ram_used_mb,omitempty"`
+	RAMTotalMB     int       `json:"ram_total_mb,omitempty"`
+	StorageUsedMB  int       `json:"storage_used_mb,omitempty"`
+	StorageTotalMB int       `json:"storage_total_mb,omitempty"`
+	RSSI           int       `json:"rssi,omitempty"`
+	UptimeSec      int64     `json:"uptime_sec,omitempty"`
+	Volume         int       `json:"volume,omitempty"`
+	EQ             []int     `json:"eq,omitempty"`
+	LEDState       string    `json:"led_state,omitempty"`
+	Transport      string    `json:"transport,omitempty"`
+	StatusAt       time.Time `json:"status_at,omitempty"`
+	cmdCh          chan []byte
 }
 
 // CommandChannel returns the device's buffered outbound command channel.
@@ -30,14 +69,16 @@ func (d *ConnectedDevice) CommandChannel() <-chan []byte {
 
 // DeviceHub maintains in-memory tracking of all connected ESP32/Clova boards.
 type DeviceHub struct {
-	mu      sync.RWMutex
-	devices map[string]*ConnectedDevice
+	mu        sync.RWMutex
+	devices   map[string]*ConnectedDevice
+	clovaLogs map[string][]ClovaLogEntry
 }
 
 // NewDeviceHub creates a new DeviceHub.
 func NewDeviceHub() *DeviceHub {
 	return &DeviceHub{
-		devices: make(map[string]*ConnectedDevice),
+		devices:   make(map[string]*ConnectedDevice),
+		clovaLogs: make(map[string][]ClovaLogEntry),
 	}
 }
 
@@ -48,6 +89,9 @@ func (h *DeviceHub) Register(dev *ConnectedDevice) {
 	}
 	if dev.cmdCh == nil {
 		dev.cmdCh = make(chan []byte, 8)
+	}
+	if dev.Transport == "" {
+		dev.Transport = "ws"
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -92,6 +136,152 @@ func (h *DeviceHub) UpdateClovaStatus(mac, lanIP, ssid, dashboardURL, hostname, 
 		dev.StatusAt = time.Now()
 		dev.LastPing = dev.StatusAt
 	}
+}
+
+// UpdateClovaTelemetry updates (or upserts via MQTT) rich :8080-style telemetry for a Clova device.
+func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t ClovaTelemetry) ConnectedDevice {
+	if mac == "" {
+		return ConnectedDevice{}
+	}
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	dev, ok := h.devices[mac]
+	if !ok {
+		dev = &ConnectedDevice{
+			MAC:         mac,
+			CleanMAC:    cleanMAC,
+			Chip:        "clova",
+			OwnerID:     ownerID,
+			ConnectedAt: now,
+			Transport:   "mqtt",
+		}
+		h.devices[mac] = dev
+	} else if dev.OwnerID == 0 && ownerID > 0 {
+		dev.OwnerID = ownerID
+	}
+
+	if t.LANIP != "" {
+		dev.LANIP = t.LANIP
+		dev.DashboardURL = "http://" + t.LANIP + "/"
+	}
+	if t.DashboardURL != "" {
+		dev.DashboardURL = t.DashboardURL
+	}
+	if t.SSID != "" {
+		dev.SSID = t.SSID
+	}
+	if t.Hostname != "" {
+		dev.Hostname = t.Hostname
+	}
+	if t.FWVersion != "" {
+		dev.FWVersion = t.FWVersion
+	}
+	if t.RAMTotalMB > 0 {
+		dev.RAMUsedMB = t.RAMUsedMB
+		dev.RAMTotalMB = t.RAMTotalMB
+	}
+	if t.StorageTotalMB > 0 {
+		dev.StorageUsedMB = t.StorageUsedMB
+		dev.StorageTotalMB = t.StorageTotalMB
+	}
+	if t.RSSI != 0 {
+		dev.RSSI = t.RSSI
+	}
+	if t.UptimeSec > 0 {
+		dev.UptimeSec = t.UptimeSec
+	}
+	if t.Volume >= 0 && t.Volume <= 100 {
+		dev.Volume = t.Volume
+	}
+	if len(t.EQ) == 5 {
+		eqCopy := make([]int, 5)
+		copy(eqCopy, t.EQ)
+		dev.EQ = eqCopy
+	}
+	if t.LEDState != "" {
+		dev.LEDState = t.LEDState
+	}
+	if t.Transport != "" {
+		dev.Transport = t.Transport
+	}
+	dev.StatusAt = now
+	dev.LastPing = now
+
+	cp := *dev
+	cp.cmdCh = nil
+	return cp
+}
+
+// AppendClovaLog appends a bounded log line to the device's in-memory ring buffer.
+func (h *DeviceHub) AppendClovaLog(mac, level, message, reqID string) ClovaLogEntry {
+	entry := ClovaLogEntry{
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Level:     level,
+		Message:   message,
+		RequestID: reqID,
+	}
+	if mac == "" {
+		return entry
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	logs := append(h.clovaLogs[mac], entry)
+	if len(logs) > maxClovaLogsPerDevice {
+		logs = logs[len(logs)-maxClovaLogsPerDevice:]
+	}
+	h.clovaLogs[mac] = logs
+	return entry
+}
+
+// GetClovaLogsForOwner returns buffered log entries only if the device belongs to ownerID.
+func (h *DeviceHub) GetClovaLogsForOwner(ownerID int64, targetMAC string) ([]ClovaLogEntry, string, bool) {
+	if ownerID <= 0 {
+		return nil, "", false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	var resolvedMAC string
+	for _, dev := range h.devices {
+		if dev.OwnerID != ownerID || dev.Chip != "clova" {
+			continue
+		}
+		if targetMAC != "" && dev.MAC != targetMAC {
+			continue
+		}
+		resolvedMAC = dev.MAC
+		break
+	}
+	if resolvedMAC == "" {
+		return nil, "", false
+	}
+	src := h.clovaLogs[resolvedMAC]
+	out := make([]ClovaLogEntry, len(src))
+	copy(out, src)
+	return out, resolvedMAC, true
+}
+
+// FindOwnedClova verifies that targetMAC (or sole connected Clova) belongs to ownerID.
+func (h *DeviceHub) FindOwnedClova(ownerID int64, targetMAC string) (ConnectedDevice, bool) {
+	if ownerID <= 0 {
+		return ConnectedDevice{}, false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, dev := range h.devices {
+		if dev.OwnerID != ownerID || dev.Chip != "clova" {
+			continue
+		}
+		if targetMAC != "" && dev.MAC != targetMAC {
+			continue
+		}
+		cp := *dev
+		cp.cmdCh = nil
+		return cp, true
+	}
+	return ConnectedDevice{}, false
 }
 
 // ListByOwner returns shallow copies of connected devices owned by ownerID.

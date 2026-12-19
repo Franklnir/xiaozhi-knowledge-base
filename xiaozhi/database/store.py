@@ -56,10 +56,11 @@ from xiaozhi.database.hf_tokens import HFTokenMixin
 
 from xiaozhi.database.hf_entitlements import HFEntitlementsMixin
 from xiaozhi.database.hf_site_settings import HFSiteSettingsMixin
+from xiaozhi.database.clova_tokens import HFClovaTokenMixin
 
 logger = logging.getLogger("xiaozhi.store")
 
-class HFJsonStore(HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConversationMixin, HFAccountMixin, HFMaterialsMixin, HFDeviceMixin, HFRelayMixin):
+class HFJsonStore(HFClovaTokenMixin, HFSiteSettingsMixin, HFEntitlementsMixin, HFTokenMixin, HFConversationMixin, HFAccountMixin, HFMaterialsMixin, HFDeviceMixin, HFRelayMixin):
     def __init__(self) -> None:
         self.token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACEHUB_API_TOKEN")
         self.repo_id = os.getenv("HF_DATASET_REPO")

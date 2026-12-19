@@ -1,16 +1,41 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="app-page-header" style="margin-bottom:18px;">
+<style>
+.clova-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.clova-meter-track { width: 100%; height: 8px; border-radius: 999px; background: var(--app-surface-muted); overflow: hidden; border: 1px solid var(--app-border); margin-top: 4px; }
+.clova-meter-fill { height: 100%; border-radius: 999px; background: #10b981; transition: width 0.25s ease; }
+.clova-meter-fill.is-warn { background: #f59e0b; }
+.clova-meter-fill.is-high { background: #ef4444; }
+.clova-kv { display: grid; grid-template-columns: 118px 1fr; gap: 6px 10px; font-size: 13px; align-items: center; }
+.clova-kv-label { color: var(--app-text-muted); font-weight: 700; }
+.clova-eq-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+.clova-eq-band { border: 1px solid var(--app-border); border-radius: 10px; padding: 8px 6px; text-align: center; background: var(--app-surface-muted); }
+.clova-eq-band input[type="range"] { width: 100%; margin: 6px 0; }
+.clova-log-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.55; max-height: 240px; overflow-y: auto; border: 1px solid var(--app-border); }
+.clova-log-line { margin-bottom: 4px; word-break: break-word; }
+.clova-token-once { border: 2px dashed #10b981; background: rgba(16,185,129,0.08); border-radius: 10px; padding: 12px; margin: 12px 0; }
+.clova-token-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--app-border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; }
+.clova-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; border: 1px solid var(--app-border); background: var(--app-surface-muted); }
+</style>
+
+<div class="app-page-header" style="margin-bottom:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <div>
-        <h1 class="app-page-title" style="display:flex;align-items:center;gap:10px;margin:0;">
+        <h1 class="app-page-title" style="display:flex;align-items:center;gap:10px;margin:0;flex-wrap:wrap;">
             <span>Clova ON+</span>
             <span id="clovaLiveBadge" class="app-badge {% if clova_devices %}app-badge-success{% else %}app-badge-muted{% endif %}">
                 {% if clova_devices %}Online ({{ clova_devices|length }}){% else %}Offline{% endif %}
             </span>
+            <span id="clovaSseBadge" class="clova-pill">SSE: Menghubungkan...</span>
         </h1>
         <p class="app-page-subtitle" style="margin:6px 0 0;color:var(--app-text-muted);font-size:13.5px;">
-            Pantau status, IP DHCP, klaim speaker, dan reset Wi-Fi Clova ON+ langsung dari {{ cloud_server_url }}.
+            Dashboard remote ala <code>:8080</code> via MQTT + SSE, dengan generator 1 baris link MQTT dan pelacakan <code>Request ID</code>.
         </p>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="clova-pill" title="Request ID terakhir untuk pelacakan error">
+            Req ID: <code id="clovaLastReqId">{{ request_id }}</code>
+        </span>
+        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="refreshClovaStatus()">Refresh</button>
     </div>
 </div>
 
@@ -20,150 +45,398 @@
 </div>
 {% endif %}
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;margin-bottom:16px;">
-    <!-- Card 1: Status Perangkat Terhubung -->
-    <div class="app-card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Speaker Terhubung</h2>
-            <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="refreshClovaStatus()">Refresh</button>
-        </div>
-        <div id="clovaDeviceList">
+<!-- Device Selector (untuk user dengan 1 atau banyak Clova ON+) -->
+<div class="app-card" style="padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong style="font-size:13px;">Perangkat Aktif:</strong>
+        <select id="clovaDeviceSelect" class="app-input" style="min-width:230px;padding:6px 10px;font-size:13px;" onchange="onSelectClovaDevice()">
             {% if clova_devices %}
                 {% for d in clova_devices %}
-                <div style="border:1px solid var(--app-border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.6;">
-                    <div><strong>MAC:</strong> <code>{{ d.mac }}</code></div>
-                    <div><strong>IP DHCP:</strong> <code>{{ d.lan_ip or 'belum dilaporkan' }}</code></div>
-                    <div><strong>Wi-Fi SSID:</strong> {{ d.ssid or '-' }}</div>
-                    <div><strong>Firmware:</strong> {{ d.fw_version or '-' }}</div>
-                    {% if d.dashboard_url %}
-                    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-                        <a href="{{ d.dashboard_url }}" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;text-decoration:none;">Buka Dashboard Lokal</a>
-                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('{{ d.mac }}')">Reset Wi-Fi</button>
+                <option value="{{ d.mac }}">{{ d.mac }} {% if d.lan_ip %}({{ d.lan_ip }}){% endif %}</option>
+                {% endfor %}
+            {% else %}
+                <option value="">Belum ada Clova ON+ online</option>
+            {% endif %}
+        </select>
+    </div>
+    <div id="clovaActionMsg" style="font-size:12.5px;color:var(--app-text-muted);font-weight:600;"></div>
+</div>
+
+<div class="clova-grid">
+    <!-- Card 1: Status & Resource Monitor (ala :8080) -->
+    <div class="app-card" style="padding:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Status &amp; Resource (:8080)</h2>
+            <span id="clovaTransportBadge" class="clova-pill">-</span>
+        </div>
+        <div id="clovaStatusPanel">
+            <div class="clova-kv">
+                <div class="clova-kv-label">MAC Address</div><div><code id="statMac">-</code></div>
+                <div class="clova-kv-label">IP DHCP</div><div><code id="statIp">-</code></div>
+                <div class="clova-kv-label">Wi-Fi SSID</div><div id="statSsid">-</div>
+                <div class="clova-kv-label">Sinyal (RSSI)</div><div id="statRssi">-</div>
+                <div class="clova-kv-label">Firmware</div><div id="statFw">-</div>
+                <div class="clova-kv-label">Uptime</div><div id="statUptime">-</div>
+            </div>
+
+            <div style="margin-top:14px;">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
+                    <span>RAM</span><span id="statRamText">-</span>
+                </div>
+                <div class="clova-meter-track"><div id="statRamBar" class="clova-meter-fill" style="width:0%;"></div></div>
+            </div>
+            <div style="margin-top:10px;">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
+                    <span>Storage</span><span id="statStorageText">-</span>
+                </div>
+                <div class="clova-meter-track"><div id="statStorageBar" class="clova-meter-fill" style="width:0%;"></div></div>
+            </div>
+
+            <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+                <a id="btnLocalDash" href="#" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;text-decoration:none;display:none;">Buka Dashboard Lokal</a>
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi()">Reset Wi-Fi ke Hotspot</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Card 2: Audio & 5-Band Equalizer (ala :8080) -->
+    <div class="app-card" style="padding:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Audio &amp; Equalizer 5-Band</h2>
+            <span class="clova-pill">Volume: <strong id="volValueLabel">70%</strong></span>
+        </div>
+
+        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Master Volume (0 - 100%)</label>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+            <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;" oninput="document.getElementById('volValueLabel').textContent=this.value+'%'">
+            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set Volume</button>
+        </div>
+
+        <label style="display:block;font-size:12.5px;font-weight:700;">5-Band Equalizer (-12 dB s/d +12 dB)</label>
+        <div class="clova-eq-grid">
+            {% for idx, freq in [(0,'60Hz'),(1,'230Hz'),(2,'910Hz'),(3,'3.6kHz'),(4,'14kHz')] %}
+            <div class="clova-eq-band">
+                <div style="font-size:11px;font-weight:800;">{{ freq }}</div>
+                <input id="eqBand{{ idx }}" type="range" min="-12" max="12" value="0" oninput="document.getElementById('eqVal{{ idx }}').textContent=(this.value>0?'+':'')+this.value+' dB'">
+                <div id="eqVal{{ idx }}" style="font-size:11px;color:var(--app-text-muted);">0 dB</div>
+            </div>
+            {% endfor %}
+        </div>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="sendClovaEq()">Terapkan EQ</button>
+            <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="resetEqFlat()">Reset Flat (0 dB)</button>
+        </div>
+    </div>
+</div>
+
+<div class="clova-grid">
+    <!-- Card 3: Generator Link MQTT 1 Baris (Aman SHA-256) & Klaim Speaker -->
+    <div class="app-card" style="padding:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Link MQTT 1 Baris (Portal 192.168.4.1)</h2>
+            <span class="clova-pill" style="color:#059669;">SHA-256 + ACL</span>
+        </div>
+        <p style="margin:0 0 10px;font-size:12.5px;color:var(--app-text-muted);line-height:1.5;">
+            Buat 1 baris link MQTT over WSS untuk ditempel ke portal offline <code>http://192.168.4.1</code> saat setup Wi-Fi. Database hanya menyimpan hash SHA-256 dan terkunci pada topik <code>clova/&lt;owner_id&gt;/#</code>.
+        </p>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <input id="mqttTokenLabel" type="text" class="app-input" placeholder="Label speaker (misal: Clova Kamar)" maxlength="60" style="flex:1;min-width:170px;font-size:12.5px;padding:7px 10px;">
+            <button type="button" class="app-button app-button-primary" style="font-size:12.5px;padding:7px 14px;" onclick="generateMqttToken()">Generate Link MQTT</button>
+        </div>
+
+        <div id="mqttOnceBox" class="clova-token-once" style="display:none;">
+            <div style="font-size:12px;font-weight:800;color:#059669;margin-bottom:6px;">
+                Salin sekarang — link ini hanya tampil sekali dan tidak disimpan dalam bentuk plaintext:
+            </div>
+            <div style="display:flex;gap:8px;">
+                <input id="mqttOnceUrl" type="text" readonly class="app-input" style="flex:1;font-family:monospace;font-size:12px;padding:7px 10px;">
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="copyMqttOnce()">Salin 1 Baris</button>
+            </div>
+        </div>
+
+        <div id="mqttTokenList" style="margin-top:10px;">
+            {% if clova_mqtt_tokens %}
+                {% for t in clova_mqtt_tokens %}
+                <div class="clova-token-row">
+                    <div>
+                        <strong>{{ t.label }}</strong>
+                        <span class="app-badge {% if t.is_active %}app-badge-success{% else %}app-badge-muted{% endif %}" style="margin-left:6px;font-size:10px;">
+                            {% if t.is_active %}Aktif{% else %}Dicabut{% endif %}
+                        </span><br>
+                        <code>{{ t.token_prefix }}...</code> &middot; <span style="color:var(--app-text-muted);">{{ t.topic_prefix }}/#</span>
                     </div>
-                    {% else %}
-                    <div style="margin-top:8px;">
-                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('{{ d.mac }}')">Reset Wi-Fi</button>
-                    </div>
+                    {% if t.is_active %}
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;border-color:#ef4444;color:#ef4444;" onclick="revokeMqttToken({{ t.id }})">Cabut</button>
                     {% endif %}
                 </div>
                 {% endfor %}
             {% else %}
-                <p style="margin:0;color:var(--app-text-muted);font-size:13px;">
-                    Belum ada Clova ON+ yang terhubung ke akun ini. Pastikan speaker sudah menyala dengan firmware terbaru dan <code>Cloud Server URL</code> mengarah ke <code>{{ cloud_server_url }}</code>.
-                </p>
+                <p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova. Klik <strong>Generate Link MQTT</strong> untuk membuat.</p>
             {% endif %}
         </div>
-    </div>
 
-    <!-- Card 2: Klaim Speaker Baru & Cloud URL -->
-    <div class="app-card" style="padding:18px;">
-        <h2 style="margin:0 0 12px;font-size:15.5px;font-weight:800;">Sambungkan Clova ON+</h2>
-        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Cloud Server URL (tempel di dashboard lokal Clova)</label>
-        <div style="display:flex;gap:8px;margin-bottom:14px;">
-            <input id="clovaCloudUrlInput" type="text" readonly value="{{ cloud_server_url }}" style="flex:1;padding:8px 10px;border:1px solid var(--app-border);border-radius:8px;background:var(--app-surface-muted);font-family:monospace;font-size:12.5px;color:var(--app-text);">
-            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:8px 12px;" onclick="copyCloudUrl()">Copy</button>
-        </div>
-
-        <div id="clovaUnclaimedBox">
-            {% if clova_unclaimed %}
-                {% for u in clova_unclaimed %}
-                <div style="border:1px dashed var(--app-border-strong);border-radius:10px;padding:12px;margin-bottom:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                    <div>
-                        <strong>Clova baru terdeteksi</strong><br>
-                        <code>{{ u.mac }}</code>{% if u.lan_ip %} &middot; <code>{{ u.lan_ip }}</code>{% endif %}
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--app-border);">
+            <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Klaim Clova Baru Online</div>
+            <div id="clovaUnclaimedBox">
+                {% if clova_unclaimed %}
+                    {% for u in clova_unclaimed %}
+                    <div class="clova-token-row" style="border-style:dashed;">
+                        <div><strong>Clova baru</strong><br><code>{{ u.mac }}</code>{% if u.lan_ip %} &middot; <code>{{ u.lan_ip }}</code>{% endif %}</div>
+                        <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('{{ u.mac }}')">Klaim ke Akun</button>
                     </div>
-                    <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('{{ u.mac }}')">Klaim ke Akun</button>
-                </div>
-                {% endfor %}
-            {% else %}
-                <p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">
-                    Tidak ada speaker Clova baru yang menunggu diklaim saat ini. Anda juga bisa bilang ke XiaoZhi: <em>"Sambungkan MAC Clova ke akun saya"</em>.
-                </p>
-            {% endif %}
+                    {% endfor %}
+                {% else %}
+                    <p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>
+                {% endif %}
+            </div>
         </div>
-        <div id="clovaActionMsg" style="margin-top:10px;font-size:12.5px;color:var(--app-text-muted);"></div>
     </div>
-</div>
 
-<!-- Card 3: Persiapan Tahap B (MQTT 1 Baris + OTA Komponen) -->
-<div class="app-card" style="padding:18px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <h2 style="margin:0;font-size:15.5px;font-weight:800;">Tahap Berikutnya: MQTT 1 Baris &amp; OTA Komponen</h2>
-        <span class="app-badge app-badge-muted">Segera</span>
+    <!-- Card 4: Live Log & Request Trace + OTA Komponen -->
+    <div class="app-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
+        <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <h2 style="margin:0;font-size:15.5px;font-weight:800;">Live Log &amp; Request Trace</h2>
+                <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
+            </div>
+            <div id="clovaLogBox" class="clova-log-box">
+                <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu log dari Clova ON+ (on-demand agar hemat RAM)...</div>
+            </div>
+        </div>
+
+        <div style="padding-top:12px;border-top:1px solid var(--app-border);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <h2 style="margin:0;font-size:15px;font-weight:800;">Update Komponen OTA (~2,3 MB)</h2>
+                <span class="clova-pill">HTTPS + SHA-256</span>
+            </div>
+            <div style="display:grid;gap:8px;">
+                <select id="otaComponent" class="app-input" style="font-size:12.5px;padding:7px 10px;">
+                    <option value="clova-xiaozhi-rs">clova-xiaozhi-rs (Binary Utama ~2,36 MB)</option>
+                    <option value="clova-agent">clova-agent (Agen MQTT &amp; Tombol Power 3x)</option>
+                </select>
+                <input id="otaUrl" type="url" class="app-input" placeholder="https://xiaozhiscig.biz.id/downloads/clova-xiaozhi-rs.bin" style="font-size:12.5px;padding:7px 10px;">
+                <input id="otaSha256" type="text" class="app-input" placeholder="SHA-256 checksum (64 karakter hex)" maxlength="64" style="font-family:monospace;font-size:12px;padding:7px 10px;">
+                <button type="button" class="app-button" style="font-size:12.5px;padding:8px 12px;border-color:#f59e0b;color:#d97706;font-weight:800;" onclick="sendClovaOta()">Kirim Perintah OTA ke Clova</button>
+            </div>
+        </div>
     </div>
-    <p style="margin:0 0 8px;font-size:13px;color:var(--app-text-muted);">
-        Di menu ini akan ditambahkan generator <strong>1 baris link MQTT over WSS</strong> (<code>wss://xiaozhiscig.biz.id/mqtt?token=clv_...</code>) untuk ditempel sekali di portal hotspot offline <code>192.168.4.1</code>, lengkap dengan pemantauan <strong>RAM, storage, log</strong>, tombol power 3&times; reset Wi-Fi, dan <strong>OTA komponen ringan</strong> (<code>clova-xiaozhi-rs</code> ~2,3 MB).
-    </p>
 </div>
 
 <script>
+const SSE_STREAM_TOKEN = {{ sse_stream_token|tojson }};
+let clovaState = {
+    devices: {{ clova_devices|tojson }},
+    unclaimed: {{ clova_unclaimed|tojson }},
+    selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
+};
+let fallbackPollTimer = null;
+
 function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function setMsg(txt, ok) {
+function updateReqId(rid) {
+    if (!rid) return;
+    const el = document.getElementById('clovaLastReqId');
+    if (el) el.textContent = rid;
+}
+function setMsg(txt, ok, rid) {
+    updateReqId(rid);
     const el = document.getElementById('clovaActionMsg');
     if (!el) return;
-    el.textContent = txt || '';
+    const suffix = rid ? ` [${rid}]` : '';
+    el.textContent = (txt || '') + suffix;
     el.style.color = ok === false ? '#ef4444' : ok === true ? '#10b981' : 'var(--app-text-muted)';
 }
-function copyCloudUrl() {
-    const inp = document.getElementById('clovaCloudUrlInput');
-    if (!inp) return;
-    navigator.clipboard.writeText(inp.value).then(() => setMsg('Cloud Server URL disalin.', true)).catch(() => {
-        inp.select();
-        document.execCommand('copy');
-        setMsg('Cloud Server URL disalin.', true);
-    });
+function fmtUptime(sec) {
+    sec = Number(sec || 0);
+    if (!sec) return '-';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return h > 0 ? `${h}j ${m}m` : `${m}m ${sec % 60}d`;
 }
-function renderClova(data) {
+function setMeter(barId, textId, used, total) {
+    const bar = document.getElementById(barId);
+    const txt = document.getElementById(textId);
+    if (!total || total <= 0) {
+        if (txt) txt.textContent = 'Belum dilaporkan';
+        if (bar) { bar.style.width = '0%'; bar.className = 'clova-meter-fill'; }
+        return;
+    }
+    const pct = Math.min(100, Math.max(0, Math.round((used / total) * 100)));
+    if (txt) txt.textContent = `${used} / ${total} MB (${pct}%)`;
+    if (bar) {
+        bar.style.width = pct + '%';
+        bar.className = 'clova-meter-fill' + (pct >= 85 ? ' is-high' : pct >= 70 ? ' is-warn' : '');
+    }
+}
+function activeDevice() {
+    if (!clovaState.devices.length) return null;
+    return clovaState.devices.find(d => d.mac === clovaState.selectedMac) || clovaState.devices[0];
+}
+function renderSelectedDevice() {
+    const d = activeDevice();
     const badge = document.getElementById('clovaLiveBadge');
-    const list = document.getElementById('clovaDeviceList');
-    const unBox = document.getElementById('clovaUnclaimedBox');
-    const devs = data.devices || [];
-    const unclaimed = data.unclaimed || [];
     if (badge) {
-        badge.textContent = devs.length ? `Online (${devs.length})` : 'Offline';
-        badge.className = 'app-badge ' + (devs.length ? 'app-badge-success' : 'app-badge-muted');
+        badge.textContent = clovaState.devices.length ? `Online (${clovaState.devices.length})` : 'Offline';
+        badge.className = 'app-badge ' + (clovaState.devices.length ? 'app-badge-success' : 'app-badge-muted');
     }
-    if (list) {
-        if (!devs.length) {
-            list.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:13px;">Belum ada Clova ON+ yang terhubung ke akun ini.</p>`;
+    const sel = document.getElementById('clovaDeviceSelect');
+    if (sel) {
+        if (!clovaState.devices.length) {
+            sel.innerHTML = '<option value="">Belum ada Clova ON+ online</option>';
         } else {
-            list.innerHTML = devs.map(d => {
-                const dashBtn = d.dashboard_url
-                    ? `<a href="${escapeHtml(d.dashboard_url)}" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;text-decoration:none;">Buka Dashboard Lokal</a>`
-                    : '';
-                return `<div style="border:1px solid var(--app-border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.6;">
-                    <div><strong>MAC:</strong> <code>${escapeHtml(d.mac)}</code></div>
-                    <div><strong>IP DHCP:</strong> <code>${escapeHtml(d.lan_ip || 'belum dilaporkan')}</code></div>
-                    <div><strong>Wi-Fi SSID:</strong> ${escapeHtml(d.ssid || '-')}</div>
-                    <div><strong>Firmware:</strong> ${escapeHtml(d.fw_version || '-')}</div>
-                    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-                        ${dashBtn}
-                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('${escapeHtml(d.mac)}')">Reset Wi-Fi</button>
-                    </div>
-                </div>`;
-            }).join('');
+            sel.innerHTML = clovaState.devices.map(item =>
+                `<option value="${escapeHtml(item.mac)}" ${item.mac === (d && d.mac) ? 'selected' : ''}>${escapeHtml(item.mac)}${item.lan_ip ? ' (' + escapeHtml(item.lan_ip) + ')' : ''}</option>`
+            ).join('');
         }
     }
-    if (unBox) {
-        if (!unclaimed.length) {
-            unBox.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada speaker Clova baru yang menunggu diklaim saat ini. Anda juga bisa bilang ke XiaoZhi: <em>"Sambungkan MAC Clova ke akun saya"</em>.</p>`;
+    document.getElementById('statMac').textContent = d ? d.mac : '-';
+    document.getElementById('statIp').textContent = d ? (d.lan_ip || 'belum dilaporkan') : '-';
+    document.getElementById('statSsid').textContent = d ? (d.ssid || '-') : '-';
+    document.getElementById('statRssi').textContent = (d && d.rssi) ? `${d.rssi} dBm` : '-';
+    document.getElementById('statFw').textContent = d ? (d.fw_version || '-') : '-';
+    document.getElementById('statUptime').textContent = d ? fmtUptime(d.uptime_sec) : '-';
+    document.getElementById('clovaTransportBadge').textContent = d ? (d.transport || 'ws').toUpperCase() : 'OFFLINE';
+    setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
+    setMeter('statStorageBar', 'statStorageText', d ? d.storage_used_mb : 0, d ? d.storage_total_mb : 0);
+
+    const dashBtn = document.getElementById('btnLocalDash');
+    if (dashBtn) {
+        if (d && d.dashboard_url) {
+            dashBtn.href = d.dashboard_url;
+            dashBtn.style.display = 'inline-flex';
         } else {
-            unBox.innerHTML = unclaimed.map(u => `<div style="border:1px dashed var(--app-border-strong);border-radius:10px;padding:12px;margin-bottom:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div><strong>Clova baru terdeteksi</strong><br><code>${escapeHtml(u.mac)}</code>${u.lan_ip ? ' &middot; <code>' + escapeHtml(u.lan_ip) + '</code>' : ''}</div>
-                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('${escapeHtml(u.mac)}')">Klaim ke Akun</button>
-            </div>`).join('');
+            dashBtn.style.display = 'none';
         }
     }
+    if (d && typeof d.volume === 'number' && d.volume > 0) {
+        document.getElementById('clovaVolSlider').value = d.volume;
+        document.getElementById('volValueLabel').textContent = d.volume + '%';
+    }
+    if (d && Array.isArray(d.eq) && d.eq.length === 5) {
+        d.eq.forEach((v, i) => {
+            const inp = document.getElementById('eqBand' + i);
+            const lbl = document.getElementById('eqVal' + i);
+            if (inp) inp.value = v;
+            if (lbl) lbl.textContent = (v > 0 ? '+' : '') + v + ' dB';
+        });
+    }
+}
+function renderUnclaimed() {
+    const unBox = document.getElementById('clovaUnclaimedBox');
+    if (!unBox) return;
+    if (!clovaState.unclaimed.length) {
+        unBox.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>`;
+        return;
+    }
+    unBox.innerHTML = clovaState.unclaimed.map(u => `
+        <div class="clova-token-row" style="border-style:dashed;">
+            <div><strong>Clova baru</strong><br><code>${escapeHtml(u.mac)}</code>${u.lan_ip ? ' &middot; <code>' + escapeHtml(u.lan_ip) + '</code>' : ''}</div>
+            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('${escapeHtml(u.mac)}')">Klaim ke Akun</button>
+        </div>
+    `).join('');
+}
+function appendLogEntry(entry) {
+    const box = document.getElementById('clovaLogBox');
+    if (!box || !entry) return;
+    const div = document.createElement('div');
+    div.className = 'clova-log-line';
+    const ts = entry.timestamp ? entry.timestamp.replace('T', ' ').slice(0, 19) : '';
+    const rid = entry.request_id ? ` [${entry.request_id}]` : '';
+    div.textContent = `[${ts}] [${String(entry.level || 'info').toUpperCase()}]${rid} ${entry.message || ''}`;
+    box.appendChild(div);
+    while (box.children.length > 100) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+}
+function onSelectClovaDevice() {
+    const sel = document.getElementById('clovaDeviceSelect');
+    clovaState.selectedMac = sel ? sel.value : '';
+    renderSelectedDevice();
+    fetchClovaLogs();
 }
 async function refreshClovaStatus() {
     try {
         const r = await fetch('/api/clova/status', {credentials: 'same-origin'});
-        if (!r.ok) return;
         const j = await r.json();
-        renderClova(j);
+        updateReqId(j.request_id || r.headers.get('X-Request-ID'));
+        if (j.success) {
+            clovaState.devices = j.devices || [];
+            clovaState.unclaimed = j.unclaimed || [];
+            if (!clovaState.selectedMac && clovaState.devices[0]) clovaState.selectedMac = clovaState.devices[0].mac;
+            renderSelectedDevice();
+            renderUnclaimed();
+        }
     } catch (e) {}
+}
+async function fetchClovaLogs() {
+    const d = activeDevice();
+    if (!d) return;
+    try {
+        const r = await fetch('/api/clova/logs?mac=' + encodeURIComponent(d.mac), {credentials: 'same-origin'});
+        const j = await r.json();
+        updateReqId(j.request_id || r.headers.get('X-Request-ID'));
+        const box = document.getElementById('clovaLogBox');
+        if (box && Array.isArray(j.logs) && j.logs.length) {
+            box.innerHTML = '';
+            j.logs.forEach(appendLogEntry);
+        }
+    } catch (e) {}
+}
+async function sendCommand(payload) {
+    const d = activeDevice();
+    if (!d) {
+        setMsg('Belum ada Clova ON+ yang online.', false);
+        return;
+    }
+    payload.mac = d.mac;
+    try {
+        const r = await fetch('/api/clova/command', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify(payload)
+        });
+        const j = await r.json();
+        setMsg(j.message || (j.success ? 'Perintah terkirim.' : 'Perintah gagal.'), !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        return j;
+    } catch (e) {
+        setMsg('Gagal menghubungi server.', false);
+    }
+}
+function sendClovaVolume() {
+    const vol = parseInt(document.getElementById('clovaVolSlider').value, 10);
+    sendCommand({action: 'set_volume', volume: vol});
+}
+function sendClovaEq() {
+    const eq = [0,1,2,3,4].map(i => parseInt(document.getElementById('eqBand' + i).value, 10));
+    sendCommand({action: 'set_eq', eq});
+}
+function resetEqFlat() {
+    [0,1,2,3,4].forEach(i => {
+        document.getElementById('eqBand' + i).value = 0;
+        document.getElementById('eqVal' + i).textContent = '0 dB';
+    });
+    sendClovaEq();
+}
+function requestClovaLogs() {
+    sendCommand({action: 'req_log', lines: 50});
+    setTimeout(fetchClovaLogs, 800);
+}
+function resetClovaWifi() {
+    const d = activeDevice();
+    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    if (!confirm('Reset Wi-Fi Clova ' + d.mac + ' ke hotspot Clova-Xiaozhi-Setup (tanpa password, lampu ungu)?')) return;
+    sendCommand({action: 'reset_wifi', confirmed: true});
+}
+function sendClovaOta() {
+    const component = document.getElementById('otaComponent').value;
+    const url = document.getElementById('otaUrl').value.trim();
+    const sha256 = document.getElementById('otaSha256').value.trim();
+    if (!url.startsWith('https://')) return setMsg('URL OTA wajib memakai https://', false);
+    if (!/^[a-fA-F0-9]{64}$/.test(sha256)) return setMsg('SHA-256 harus 64 karakter hex.', false);
+    if (!confirm(`Kirim update OTA komponen ${component} ke Clova ON+?`)) return;
+    sendCommand({action: 'ota', confirmed: true, component, url, sha256});
 }
 async function claimClova(mac) {
     setMsg('Menyambungkan Clova...', null);
@@ -175,28 +448,128 @@ async function claimClova(mac) {
             body: JSON.stringify({mac})
         });
         const j = await r.json();
-        setMsg(j.message || (j.success ? 'Berhasil diklaim.' : 'Gagal mengklaim.'), !!j.success);
+        setMsg(j.message || (j.success ? 'Berhasil diklaim.' : 'Gagal mengklaim.'), !!j.success, j.request_id || r.headers.get('X-Request-ID'));
         refreshClovaStatus();
     } catch (e) {
         setMsg('Gagal menghubungi server.', false);
     }
 }
-async function resetClovaWifi(mac) {
-    if (!confirm('Reset Wi-Fi Clova ' + mac + ' ke hotspot Clova-Xiaozhi-Setup (tanpa password, lampu ungu)?')) return;
-    setMsg('Mengirim perintah reset Wi-Fi...', null);
+async function refreshMqttTokens() {
     try {
-        const r = await fetch('/api/clova/reset-wifi', {
+        const r = await fetch('/api/clova/mqtt-tokens', {credentials: 'same-origin'});
+        const j = await r.json();
+        updateReqId(j.request_id || r.headers.get('X-Request-ID'));
+        const list = document.getElementById('mqttTokenList');
+        if (!list) return;
+        const tokens = j.tokens || [];
+        if (!tokens.length) {
+            list.innerHTML = '<p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova.</p>';
+            return;
+        }
+        list.innerHTML = tokens.map(t => `
+            <div class="clova-token-row">
+                <div>
+                    <strong>${escapeHtml(t.label)}</strong>
+                    <span class="app-badge ${t.is_active ? 'app-badge-success' : 'app-badge-muted'}" style="margin-left:6px;font-size:10px;">${t.is_active ? 'Aktif' : 'Dicabut'}</span><br>
+                    <code>${escapeHtml(t.token_prefix)}...</code> &middot; <span style="color:var(--app-text-muted);">${escapeHtml(t.topic_prefix)}/#</span>
+                </div>
+                ${t.is_active ? `<button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;border-color:#ef4444;color:#ef4444;" onclick="revokeMqttToken(${t.id})">Cabut</button>` : ''}
+            </div>
+        `).join('');
+    } catch (e) {}
+}
+async function generateMqttToken() {
+    const label = (document.getElementById('mqttTokenLabel').value || 'Clova ON+').trim();
+    const d = activeDevice();
+    setMsg('Membuat link MQTT 1 baris...', null);
+    try {
+        const r = await fetch('/api/clova/mqtt-tokens', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             credentials: 'same-origin',
-            body: JSON.stringify({mac})
+            body: JSON.stringify({label, mac: d ? d.mac : ''})
         });
         const j = await r.json();
-        setMsg(j.message || (j.success ? 'Perintah terkirim.' : 'Gagal reset Wi-Fi.'), !!j.success);
+        setMsg(j.message || 'Link MQTT dibuat.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        if (j.success && j.token && j.token.mqtt_url) {
+            document.getElementById('mqttOnceUrl').value = j.token.mqtt_url;
+            document.getElementById('mqttOnceBox').style.display = 'block';
+            refreshMqttTokens();
+        }
     } catch (e) {
-        setMsg('Gagal menghubungi server.', false);
+        setMsg('Gagal membuat token MQTT.', false);
     }
 }
-setInterval(refreshClovaStatus, 5000);
+function copyMqttOnce() {
+    const inp = document.getElementById('mqttOnceUrl');
+    if (!inp || !inp.value) return;
+    navigator.clipboard.writeText(inp.value).then(() => setMsg('Link MQTT 1 baris disalin ke clipboard.', true)).catch(() => {
+        inp.select();
+        document.execCommand('copy');
+        setMsg('Link MQTT 1 baris disalin ke clipboard.', true);
+    });
+}
+async function revokeMqttToken(id) {
+    if (!confirm('Cabut token MQTT ini? Clova yang memakai link ini tidak akan bisa terhubung lagi.')) return;
+    try {
+        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), {
+            method: 'DELETE',
+            credentials: 'same-origin'
+        });
+        const j = await r.json();
+        setMsg(j.message || 'Token dicabut.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        refreshMqttTokens();
+    } catch (e) {
+        setMsg('Gagal mencabut token.', false);
+    }
+}
+function startClovaSSE() {
+    const badge = document.getElementById('clovaSseBadge');
+    if (!SSE_STREAM_TOKEN || typeof EventSource === 'undefined') {
+        if (badge) badge.textContent = 'Fallback Polling (30d)';
+        fallbackPollTimer = setInterval(refreshClovaStatus, 30000);
+        return;
+    }
+    const es = new EventSource('/api/events/stream?token=' + encodeURIComponent(SSE_STREAM_TOKEN));
+    es.addEventListener('connected', () => {
+        if (badge) { badge.textContent = 'SSE: Live'; badge.style.color = '#059669'; }
+        if (fallbackPollTimer) { clearInterval(fallbackPollTimer); fallbackPollTimer = null; }
+    });
+    es.addEventListener('clova_update', (ev) => {
+        try {
+            const data = JSON.parse(ev.data || '{}');
+            if (data.online && data.device) {
+                const idx = clovaState.devices.findIndex(x => x.mac === data.device.mac);
+                if (idx >= 0) clovaState.devices[idx] = data.device;
+                else clovaState.devices.push(data.device);
+                if (!clovaState.selectedMac) clovaState.selectedMac = data.device.mac;
+            } else if (data.mac && data.online === false) {
+                clovaState.devices = clovaState.devices.filter(x => x.mac !== data.mac);
+            }
+            renderSelectedDevice();
+        } catch (e) {}
+    });
+    es.addEventListener('clova_log', (ev) => {
+        try {
+            const data = JSON.parse(ev.data || '{}');
+            if (data.entry) appendLogEntry(data.entry);
+        } catch (e) {}
+    });
+    es.addEventListener('clova_ack', (ev) => {
+        try {
+            const data = JSON.parse(ev.data || '{}');
+            appendLogEntry({timestamp: new Date().toISOString(), level: 'ack', request_id: data.request_id, message: `${data.action}: ${data.status} ${data.detail || ''}`});
+        } catch (e) {}
+    });
+    es.onerror = () => {
+        if (badge) { badge.textContent = 'SSE: Reconnecting...'; badge.style.color = '#d97706'; }
+        if (!fallbackPollTimer) fallbackPollTimer = setInterval(refreshClovaStatus, 30000);
+    };
+}
+
+renderSelectedDevice();
+renderUnclaimed();
+fetchClovaLogs();
+startClovaSSE();
 </script>
 {% endblock %}

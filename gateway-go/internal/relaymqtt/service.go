@@ -19,13 +19,15 @@ import (
 )
 
 type RelayMQTTService struct {
-	cfg        *config.Config
-	relayStore *store.RelayStore
-	sseHub     *hub.SSEHub
-	client     mqtt.Client
-	httpClient *http.Client
-	mu         sync.RWMutex
-	connected  bool
+	cfg          *config.Config
+	relayStore   *store.RelayStore
+	sseHub       *hub.SSEHub
+	deviceHub    *hub.DeviceHub
+	userEventHub *hub.UserEventHub
+	client       mqtt.Client
+	httpClient   *http.Client
+	mu           sync.RWMutex
+	connected    bool
 }
 
 type StateMessage struct {
@@ -152,6 +154,7 @@ func (s *RelayMQTTService) subscribeTopics(c mqtt.Client) error {
 	}
 
 	log.Println("[MQTT] Subscribed to topics: xiaozhi/relay/+/state, availability, err")
+	s.subscribeClovaTopics(c)
 	return nil
 }
 

@@ -40,10 +40,11 @@ from xiaozhi.database.postgres_mcp_settings import PostgresMCPSettingsMixin
 
 from xiaozhi.database.postgres_community import PostgresCommunityMixin
 from xiaozhi.database.postgres_site_settings import PostgresSiteSettingsMixin
+from xiaozhi.database.clova_tokens import PostgresClovaTokenMixin
 
 logger = logging.getLogger("xiaozhi.postgres")
 
-class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
+class PostgresStore(PostgresClovaTokenMixin, PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
     """Production-grade PostgreSQL store for Xiaozhi Indonesia."""
 
     def __init__(
@@ -532,6 +533,22 @@ class PostgresStore(PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresR
                         CREATE INDEX IF NOT EXISTS idx_board_hist_user ON board_binding_history(user_id);
                         CREATE INDEX IF NOT EXISTS idx_board_hist_status ON board_binding_history(status);
                         CREATE INDEX IF NOT EXISTS idx_board_hist_slot ON board_binding_history(user_id, slot_number);
+
+                        CREATE TABLE IF NOT EXISTS clova_mqtt_tokens (
+                            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                            owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                            label VARCHAR(80) NOT NULL DEFAULT 'Clova ON+',
+                            mac VARCHAR(32) NOT NULL DEFAULT '',
+                            token_prefix VARCHAR(32) NOT NULL,
+                            token_hash VARCHAR(64) NOT NULL UNIQUE,
+                            topic_prefix VARCHAR(128) NOT NULL,
+                            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                            last_used_at TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            revoked_at TIMESTAMPTZ
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_clova_mqtt_owner ON clova_mqtt_tokens(owner_id, is_active);
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_clova_mqtt_hash ON clova_mqtt_tokens(token_hash);
                     """)
 
                     # 10. Settings & Limits

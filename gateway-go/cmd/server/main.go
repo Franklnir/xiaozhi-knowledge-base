@@ -54,6 +54,7 @@ func main() {
 
 	// MQTT Relay Engine (Mosquitto Integration)
 	mqttRelay := relaymqtt.NewRelayMQTTService(cfg, relayStore, sseHub)
+	mqttRelay.AttachClovaHub(deviceHub, userEventHub)
 	if err := mqttRelay.Start(ctx); err != nil {
 		log.Printf("[MQTT] Warning: %v", err)
 	}
@@ -64,6 +65,7 @@ func main() {
 	sseHandler := handler.NewSSEHandler(cfg, sseHub, userEventHub, deviceHub)
 	wsHandler := handler.NewWSDeviceHandler(cfg, deviceStore, audioStore, sseHub, deviceHub)
 	clovaHandler := handler.NewClovaHandler(cfg, deviceHub)
+	clovaHandler.AttachRealtime(userEventHub, mqttRelay)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
 	researchService := research.NewService()
@@ -97,6 +99,7 @@ func main() {
 	r.Get("/api/internal/status", sseHandler.HandleSystemStatus)
 	r.Get("/api/internal/device/stats", sseHandler.HandleDeviceStats)
 	r.Get("/api/internal/clova/status", clovaHandler.HandleClovaStatus)
+	r.Get("/api/internal/clova/logs", clovaHandler.HandleClovaLogs)
 	r.Post("/api/internal/clova/command", clovaHandler.HandleClovaCommand)
 	r.Get("/api/internal/clova/unclaimed", clovaHandler.HandleClovaUnclaimed)
 	r.Post("/api/internal/clova/claim", clovaHandler.HandleClovaClaim)

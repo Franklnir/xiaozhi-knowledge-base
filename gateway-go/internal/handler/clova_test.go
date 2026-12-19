@@ -132,3 +132,78 @@ func TestClovaClaimUnclaimedSafety(t *testing.T) {
 		t.Fatalf("expected 409 already_owned for owner 99, got %d %s", recSteal.Code, recSteal.Body.String())
 	}
 }
+
+func TestClovaWhitelistRequestIDAndLogsIsolation(t *testing.T) {
+	cfg := &config.Config{InternalAPIKey: "test-secret-key"}
+	dh := hub.NewDeviceHub()
+	dh.Register(&hub.ConnectedDevice{
+		MAC:     "C0:84:7D:00:C8:20",
+		Chip:    "clova",
+		OwnerID: 42,
+	})
+	h := NewClovaHandler(cfg, dh)
+
+	// 1. Valid set_volume with X-Request-ID
+	recVol := httptest.NewRecorder()
+	reqVol := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_volume","volume":75}`))
+	reqVol.Header.Set("X-Internal-Key", "test-secret-key")
+	reqVol.Header.Set("X-Request-ID", "req-clova-test-01")
+	h.HandleClovaCommand(recVol, reqVol)
+	if recVol.Code != http.StatusOK || !strings.Contains(recVol.Body.String(), `"request_id":"req-clova-test-01"`) {
+		t.Fatalf("expected 200 with request_id, got %d %s", recVol.Code, recVol.Body.String())
+	}
+
+	// 2. Out-of-range volume -> 400
+	recBadVol := httptest.NewRecorder()
+	reqBadVol := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_volume","volume":150}`))
+	reqBadVol.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recBadVol, reqBadVol)
+	if recBadVol.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for volume 150, got %d", recBadVol.Code)
+	}
+
+	// 3. Valid 5-band EQ
+	recEQ := httptest.NewRecorder()
+	reqEQ := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_eq","eq":[2,1,0,-1,3]}`))
+	reqEQ.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recEQ, reqEQ)
+	if recEQ.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid eq, got %d %s", recEQ.Code, recEQ.Body.String())
+	}
+
+	// 4. Reject non-HTTPS OTA URL
+	recBadOTA := httptest.NewRecorder()
+	reqBadOTA := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"ota","confirmed":true,"component":"clova-xiaozhi-rs","url":"http://evil.local/bin","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`))
+	reqBadOTA.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recBadOTA, reqBadOTA)
+	if recBadOTA.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-HTTPS OTA, got %d", recBadOTA.Code)
+	}
+
+	// 5. Reject unsupported action
+	recBadAct := httptest.NewRecorder()
+	reqBadAct := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"exec_shell"}`))
+	reqBadAct.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recBadAct, reqBadAct)
+	if recBadAct.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for exec_shell, got %d", recBadAct.Code)
+	}
+
+	// 6. Logs isolation: owner 42 sees logs, owner 99 gets 404
+	recLogsOK := httptest.NewRecorder()
+	reqLogsOK := httptest.NewRequest(http.MethodGet, "/api/internal/clova/logs?owner_id=42", nil)
+	reqLogsOK.Header.Set("X-Internal-Key", "test-secret-key")
+	reqLogsOK.Header.Set("X-Request-ID", "req-logs-42")
+	h.HandleClovaLogs(recLogsOK, reqLogsOK)
+	if recLogsOK.Code != http.StatusOK || !strings.Contains(recLogsOK.Body.String(), "req-clova-test-01") {
+		t.Fatalf("expected logs containing req-clova-test-01, got %d %s", recLogsOK.Code, recLogsOK.Body.String())
+	}
+
+	recLogsDenied := httptest.NewRecorder()
+	reqLogsDenied := httptest.NewRequest(http.MethodGet, "/api/internal/clova/logs?owner_id=99", nil)
+	reqLogsDenied.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaLogs(recLogsDenied, reqLogsDenied)
+	if recLogsDenied.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for owner 99 logs, got %d", recLogsDenied.Code)
+	}
+}

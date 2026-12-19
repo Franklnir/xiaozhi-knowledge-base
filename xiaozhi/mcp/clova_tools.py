@@ -19,49 +19,66 @@ def _gateway_base_url() -> str:
     ).rstrip("/")
 
 
-def _internal_headers() -> dict:
+def _internal_headers(request_id: str = "") -> dict:
     key = os.getenv("GATEWAY_INTERNAL_KEY") or os.getenv("APP_SECRET_KEY") or ""
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if key:
         headers["X-Internal-Key"] = key
+    if request_id:
+        headers["X-Request-ID"] = request_id
     return headers
 
 
-def _gateway_get_clova_status(owner_id: int) -> dict:
+def _gateway_get_clova_status(owner_id: int, request_id: str = "") -> dict:
     url = f"{_gateway_base_url()}/api/internal/clova/status?owner_id={int(owner_id)}"
-    req = urllib.request.Request(url, headers=_internal_headers(), method="GET")
+    req = urllib.request.Request(url, headers=_internal_headers(request_id), method="GET")
     with urllib.request.urlopen(req, timeout=5) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def _gateway_send_clova_command(owner_id: int, action: str, confirmed: bool, mac: str = "") -> dict:
+def _gateway_get_clova_logs(owner_id: int, mac: str = "", request_id: str = "") -> dict:
+    q = f"owner_id={int(owner_id)}"
+    if mac:
+        q += f"&mac={urllib.request.quote(mac)}"
+    url = f"{_gateway_base_url()}/api/internal/clova/logs?{q}"
+    req = urllib.request.Request(url, headers=_internal_headers(request_id), method="GET")
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _gateway_send_clova_payload(owner_id: int, payload: dict, request_id: str = "") -> dict:
     url = f"{_gateway_base_url()}/api/internal/clova/command"
-    body = json.dumps({
-        "owner_id": int(owner_id),
-        "mac": mac or "",
-        "action": action,
-        "confirmed": bool(confirmed),
-    }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=_internal_headers(), method="POST")
+    body_obj = dict(payload)
+    body_obj["owner_id"] = int(owner_id)
+    body = json.dumps(body_obj).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
     with urllib.request.urlopen(req, timeout=5) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def _gateway_get_clova_unclaimed() -> dict:
+def _gateway_send_clova_command(owner_id: int, action: str, confirmed: bool, mac: str = "", request_id: str = "") -> dict:
+    return _gateway_send_clova_payload(
+        owner_id,
+        {"mac": mac or "", "action": action, "confirmed": bool(confirmed)},
+        request_id=request_id,
+    )
+
+
+def _gateway_get_clova_unclaimed(request_id: str = "") -> dict:
     url = f"{_gateway_base_url()}/api/internal/clova/unclaimed"
-    req = urllib.request.Request(url, headers=_internal_headers(), method="GET")
+    req = urllib.request.Request(url, headers=_internal_headers(request_id), method="GET")
     with urllib.request.urlopen(req, timeout=5) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def _gateway_claim_clova(owner_id: int, confirmed: bool, mac: str = "") -> dict:
+def _gateway_claim_clova(owner_id: int, confirmed: bool, mac: str = "", request_id: str = "") -> dict:
     url = f"{_gateway_base_url()}/api/internal/clova/claim"
     body = json.dumps({
         "owner_id": int(owner_id),
         "mac": mac or "",
         "confirmed": bool(confirmed),
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=_internal_headers(), method="POST")
+    req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
     with urllib.request.urlopen(req, timeout=5) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 

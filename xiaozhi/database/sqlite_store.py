@@ -36,10 +36,11 @@ from xiaozhi.database.sqlite_mcp_settings import SQLiteMCPSettingsMixin
 
 from xiaozhi.database.sqlite_community import SQLiteCommunityMixin
 from xiaozhi.database.sqlite_site_settings import SQLiteSiteSettingsMixin
+from xiaozhi.database.clova_tokens import SQLiteClovaTokenMixin
 
 logger = logging.getLogger("xiaozhi.sqlite")
 
-class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteRemindersMixin, SQLiteMCPSettingsMixin, SQLiteEntitlementsMixin, SQLiteTokenMixin, SQLiteConversationMixin, SQLiteAccountMixin, SQLiteMaterialsMixin, SQLiteDeviceMixin, SQLiteRelayMixin):
+class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteRemindersMixin, SQLiteMCPSettingsMixin, SQLiteEntitlementsMixin, SQLiteTokenMixin, SQLiteConversationMixin, SQLiteAccountMixin, SQLiteMaterialsMixin, SQLiteDeviceMixin, SQLiteRelayMixin):
     """SQLite-backed store with efficient indexing for production use."""
 
     def __init__(self, db_path: str = None) -> None:
@@ -287,6 +288,24 @@ class SQLiteStore(SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteReminders
             );
             CREATE INDEX IF NOT EXISTS idx_board_hist_mac ON board_binding_history(device_mac);
             CREATE INDEX IF NOT EXISTS idx_board_hist_user ON board_binding_history(user_id);
+
+            -- Clova ON+ hashed MQTT tokens (SHA-256 only, zero plaintext storage)
+            CREATE TABLE IF NOT EXISTS clova_mqtt_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                label TEXT NOT NULL DEFAULT 'Clova ON+',
+                mac TEXT NOT NULL DEFAULT '',
+                token_prefix TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                topic_prefix TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                last_used_at TEXT,
+                created_at TEXT NOT NULL,
+                revoked_at TEXT,
+                FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_clova_mqtt_owner ON clova_mqtt_tokens(owner_id, is_active);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_clova_mqtt_hash ON clova_mqtt_tokens(token_hash);
 
             -- User Playlists
             CREATE TABLE IF NOT EXISTS user_playlists (
