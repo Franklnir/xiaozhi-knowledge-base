@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from xiaozhi.config import APP_SECRET_KEY, FIRMWARE_PRESET_SECRET
 from xiaozhi.marketplace.storage import storage_service, LOCAL_STORAGE_DIR
-from xiaozhi.services.clova_flasher_service import infer_flash_mode
+from xiaozhi.services.clova_flasher_service import infer_flash_mode, is_free_preset
 
 logger = logging.getLogger("xiaozhi.preset_approval")
 
@@ -122,6 +122,7 @@ def sanitize_preset_for_client(preset: Optional[Dict[str, Any]]) -> Optional[Dic
         chip=str(clean_p.get("chip") or ""),
         flash_mode=clean_p.get("flash_mode"),
     )
+    clean_p["is_free"] = is_free_preset(clean_p)
 
     active_ver = str(clean_p.get("active_version") or "v001").strip()
     raw_versions = clean_p.get("versions", []) or []
@@ -623,11 +624,13 @@ def get_user_authorized_presets(
     preset_ids: Optional[List[str]] = None,
 ) -> List[str]:
     """Mengembalikan daftar ID preset yang berlisensi/terbuka bagi user saat ini."""
-    if not user:
-        return []
-
     data = _load_data()
     all_ids = list(preset_ids) if preset_ids is not None else list((data.get("presets") or {}).keys())
+    free_ids = [pid for pid in all_ids if is_free_preset(pid)]
+
+    if not user:
+        return free_ids
+
     if str(user.get("role") or "").lower() == "admin":
         return all_ids
 
@@ -635,13 +638,13 @@ def get_user_authorized_presets(
     granted = data.get("granted_users", {})
     user_grant = granted.get(username)
     if not isinstance(user_grant, dict):
-        return []
+        return free_ids
 
     presets_map = user_grant.get("presets")
     if isinstance(presets_map, dict):
         if "all" in presets_map:
             return all_ids
-        matched = [pid for pid in all_ids if pid in presets_map]
+        matched = [pid for pid in all_ids if pid in presets_map or pid in free_ids]
         if preset_ids is None:
             for pid in presets_map:
                 if pid != "all" and pid not in matched:
@@ -651,12 +654,15 @@ def get_user_authorized_presets(
     legacy_pid = user_grant.get("preset_id")
     if legacy_pid == "all":
         return all_ids
-    if legacy_pid and (preset_ids is None or legacy_pid in all_ids):
-        return [legacy_pid]
-    return []
+    result = list(free_ids)
+    if legacy_pid and (preset_ids is None or legacy_pid in all_ids) and legacy_pid not in result:
+        result.append(legacy_pid)
+    return result
 
 
 def is_user_authorized(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_cam") -> bool:
+    if is_free_preset(preset_id):
+        return True
     if not user:
         return False
     if str(user.get("role") or "").lower() == "admin":
@@ -800,9 +806,21 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
     active_version = (preset_raw or {}).get("active_version", "v001")
     last_flashed = _extract_user_flash_history(data, user).get(preset_id)
 
+    if is_free_preset(preset_id):
+        return {
+            "authorized": True,
+            "is_free": True,
+            "status": "FREE",
+            "preset": preset_info,
+            "active_version": active_version,
+            "last_flashed": last_flashed,
+            "message": "Firmware Clova ON+ tersedia GRATIS untuk semua pengguna (tanpa kode lisensi).",
+        }
+
     if not user:
         return {
             "authorized": False,
+            "is_free": False,
             "status": "ANONYMOUS",
             "preset": preset_info,
             "active_version": active_version,
@@ -813,6 +831,7 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
     if str(user.get("role") or "").lower() == "admin":
         return {
             "authorized": True,
+            "is_free": False,
             "status": "ADMIN",
             "preset": preset_info,
             "active_version": active_version,
@@ -823,6 +842,7 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
     if is_user_authorized(user, preset_id):
         return {
             "authorized": True,
+            "is_free": False,
             "status": "APPROVED",
             "preset": preset_info,
             "active_version": active_version,
@@ -832,6 +852,7 @@ def get_user_status(user: Optional[Dict[str, Any]], preset_id: str = "esp32s3_ca
 
     return {
         "authorized": False,
+        "is_free": False,
         "status": "NONE",
         "preset": preset_info,
         "active_version": active_version,
@@ -1129,6 +1150,46 @@ def get_preset_version_binary(
                 break
         if not target_ver and versions:
             target_ver = versions[-1]
+
+    # Free preset bundled raw binary (strictly ONLY for allowlisted free presets such as clova_on_plus)
+    if (
+        is_free_preset(preset_info)
+        and target_ver
+        and (
+            target_ver.get("storage_bucket") == "local-free"
+            or target_ver.get("unencrypted") is True
+        )
+    ):
+        s_key = str(target_ver.get("storage_key") or preset_info.get("enc_rel_path") or "").strip()
+        raw_candidates: List[Path] = []
+        if s_key:
+            raw_candidates.extend([
+                BASE_DIR / s_key,
+                PROJECT_ROOT / "xiaozhi" / s_key,
+                PROJECT_ROOT / s_key,
+                BASE_DIR / "protected_assets" / "firmware" / Path(s_key).name,
+            ])
+        raw_path = None
+        for cand in raw_candidates:
+            if cand and isinstance(cand, Path) and cand.exists() and cand.is_file():
+                raw_path = cand
+                break
+        if not raw_path:
+            raise FileNotFoundError(
+                f"File firmware gratis preset '{clean_id}' versi '{target_ver.get('version')}' tidak ditemukan di penyimpanan server."
+            )
+        raw_binary = raw_path.read_bytes()
+        if target_ver.get("sha256"):
+            expected_sha = str(target_ver.get("sha256", "")).strip().lower()
+            actual_sha = hashlib.sha256(raw_binary).hexdigest().lower()
+            if expected_sha and actual_sha != expected_sha:
+                logger.critical(
+                    f"INTEGRITY FAILURE (FREE): Firmware preset '{clean_id}' versi '{target_ver.get('version')}' checksum tidak cocok! Expected: {expected_sha}, Actual: {actual_sha}"
+                )
+                raise ValueError(
+                    f"Peringatan Keamanan: Verifikasi integritas firmware versi '{target_ver.get('version')}' gagal (SHA-256 mismatch)."
+                )
+        return raw_binary, target_ver
 
     enc_bytes: Optional[bytes] = None
 

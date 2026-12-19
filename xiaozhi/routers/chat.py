@@ -41,6 +41,7 @@ from xiaozhi.services.flasher_tutorial import get_tutorial_video_id
 from xiaozhi.services.clova_flasher_service import (
     consume_download_ticket,
     infer_flash_mode,
+    is_free_preset,
     issue_download_ticket,
     record_flasher_audit,
     resolve_request_id,
@@ -865,7 +866,8 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
     req_id = resolve_request_id(request, prefix="req_tkt")
     client_ip = request.client.host if request.client else ""
     user = get_current_user(request)
-    if not user:
+    free_preset = is_free_preset(preset_id)
+    if not user and not free_preset:
         return _flasher_error(
             401,
             "AUTH_REQUIRED",
@@ -887,7 +889,8 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
             ip=client_ip,
         )
 
-    rate_key = f"flasher_ticket:{user.get('id') or user.get('username')}:{client_ip}"
+    ticket_user = user if user else {"id": "guest", "username": "guest"}
+    rate_key = f"flasher_ticket:{ticket_user.get('id') or ticket_user.get('username')}:{client_ip}"
     if not check_rate_limit(rate_key, limit=12, window_seconds=600):
         return _flasher_error(
             429,
@@ -934,7 +937,7 @@ async def create_preset_download_ticket_api(request: Request, preset_id: str):
 
     try:
         ticket = issue_download_ticket(
-            user=user,
+            user=ticket_user,
             preset_id=preset_id,
             version=clean_version or None,
             request_id=req_id,

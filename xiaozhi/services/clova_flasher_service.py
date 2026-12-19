@@ -27,6 +27,20 @@ FLASH_MODE_ESP32_WEBSERIAL = "esp32_webserial"
 FLASH_MODE_CLOVA_WEBUSB = "clova_webusb"
 VALID_FLASH_MODES = {FLASH_MODE_ESP32_WEBSERIAL, FLASH_MODE_CLOVA_WEBUSB}
 
+# Strict allowlist: ONLY Clova ON+ is free/public. All ESP32 & other presets remain licensed.
+FREE_PRESET_IDS = frozenset({"clova_on_plus"})
+
+
+def is_free_preset(preset_or_id: Any) -> bool:
+    """Return True strictly for explicitly free public presets (clova_on_plus only)."""
+    if isinstance(preset_or_id, dict):
+        pid = str(preset_or_id.get("id") or "").strip().lower()
+        if pid not in FREE_PRESET_IDS:
+            return False
+        return preset_or_id.get("is_free", True) is not False
+    pid = str(preset_or_id or "").strip().lower()
+    return pid in FREE_PRESET_IDS
+
 MAX_CLOVA_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MiB (matches Nginx client_max_body_size)
 DEFAULT_TICKET_TTL_SECONDS = 90
 
@@ -167,9 +181,6 @@ def consume_download_ticket(
     Validate and atomically consume a single-use download ticket.
     Returns (ok, error_code_or_empty, ticket_record_or_none).
     """
-    if not user:
-        return False, "AUTH_REQUIRED", None
-
     clean_tid = str(ticket_id or "").strip()
     clean_sig = str(sig or "").strip()
     if not clean_tid or not clean_sig:
@@ -182,11 +193,21 @@ def consume_download_ticket(
         if not rec:
             return False, "TICKET_INVALID_OR_EXPIRED", None
 
-        # Verify ownership before consuming so another user cannot invalidate a valid ticket
-        req_uid = str(user.get("id") or "")
-        req_uname = str(user.get("username") or "").strip().lower()
-        if rec["user_id"] != req_uid or rec["username"] != req_uname:
-            return False, "TICKET_OWNER_MISMATCH", None
+        is_free_guest_ticket = (
+            rec.get("user_id") == "guest"
+            and rec.get("username") == "guest"
+            and is_free_preset(rec.get("preset_id"))
+        )
+
+        if not is_free_guest_ticket:
+            if not user:
+                return False, "AUTH_REQUIRED", None
+
+            # Verify ownership before consuming so another user cannot invalidate a valid ticket
+            req_uid = str(user.get("id") or "")
+            req_uname = str(user.get("username") or "").strip().lower()
+            if rec["user_id"] != req_uid or rec["username"] != req_uname:
+                return False, "TICKET_OWNER_MISMATCH", None
 
         payload = (
             f"{rec['ticket_id']}|{rec['user_id']}|{rec['username']}|"

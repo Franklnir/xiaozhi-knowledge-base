@@ -46,15 +46,29 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Any]] = {
         "id": "clova_on_plus",
         "title": "LINE / Naver Clova ON+ (Xiaozhi Rust Firmware)",
         "name": "LINE / Naver Clova ON+ (Xiaozhi Rust Firmware)",
-        "filename": "clova-xiaozhi-rs-aarch64.bin",
-        "enc_rel_path": "protected_assets/firmware/clova_on_plus.bin.enc",
+        "filename": "clova-xiaozhi-rs-v1.2.3-aarch64.bin",
+        "enc_rel_path": "protected_assets/firmware/clova_xiaozhi_rs_v123.bin",
         "offset": "WebUSB / Web OTA",
-        "size_bytes": 0,
+        "size_bytes": 2363864,
         "chip": "Amlogic A113D (Linux ARM64)",
         "flash_mode": "clova_webusb",
-        "description": "Firmware Rust ringan untuk speaker pintar LINE/Naver Clova ON+ (Amlogic A113D). Mendukung WebUSB BootROM (1B8E:C003), Web Console (:8080), Web OTA, Equalizer 5-Band, dan Dual Wi-Fi Failover.",
-        "active_version": "v000",
-        "versions": [],
+        "is_free": True,
+        "description": "GRATIS untuk semua pengguna — Firmware Rust ringan untuk speaker pintar LINE/Naver Clova ON+ (Amlogic A113D). Mendukung WebUSB BootROM (1B8E:C003), Web Console (:8080), Web OTA, Equalizer 5-Band, dan Dual Wi-Fi Failover.",
+        "active_version": "v001",
+        "versions": [
+            {
+                "version": "v001",
+                "filename": "clova-xiaozhi-rs-v1.2.3-aarch64.bin",
+                "storage_bucket": "local-free",
+                "storage_key": "protected_assets/firmware/clova_xiaozhi_rs_v123.bin",
+                "unencrypted": True,
+                "size_bytes": 2363864,
+                "sha256": "1dfce008ed29eec0353f90b1f346503219a45ab1205613e9dbd332ebb8602671",
+                "changelog": "Rilis v1.2.3: Rust firmware ringan AArch64 untuk Clova ON+ (Web Console :8080, Web OTA, 5-Band DSP Equalizer, Dual Wi-Fi Failover, Static IP).",
+                "uploaded_at": "2026-12-18T00:00:00+00:00",
+                "uploaded_by": "system",
+            }
+        ],
     },
 }
 
@@ -161,9 +175,34 @@ def _load_data() -> Dict[str, Any]:
                 data["presets"] = dict(DEFAULT_PRESETS)
             else:
                 # Merge default presets if not present
+                presets_upgraded = False
                 for k, v in DEFAULT_PRESETS.items():
                     if k not in data["presets"]:
-                        data["presets"][k] = v
+                        data["presets"][k] = dict(v)
+                        presets_upgraded = True
+                # Auto-upgrade stale clova_on_plus seed (v000 / empty versions) and enforce free flag
+                clova_rec = data["presets"].get("clova_on_plus")
+                clova_default = DEFAULT_PRESETS.get("clova_on_plus")
+                if isinstance(clova_rec, dict) and isinstance(clova_default, dict):
+                    if clova_rec.get("is_free") is not True:
+                        clova_rec["is_free"] = True
+                        presets_upgraded = True
+                    if clova_rec.get("flash_mode") != "clova_webusb":
+                        clova_rec["flash_mode"] = "clova_webusb"
+                        presets_upgraded = True
+                    if (
+                        not clova_rec.get("versions")
+                        or str(clova_rec.get("active_version") or "").strip() in ("", "v000")
+                    ):
+                        clova_rec["versions"] = list(clova_default["versions"])
+                        clova_rec["active_version"] = clova_default["active_version"]
+                        clova_rec["filename"] = clova_default["filename"]
+                        clova_rec["enc_rel_path"] = clova_default["enc_rel_path"]
+                        clova_rec["size_bytes"] = clova_default["size_bytes"]
+                        clova_rec["description"] = clova_default["description"]
+                        presets_upgraded = True
+                if presets_upgraded:
+                    _save_data(data)
             if "claim_codes" not in data:
                 data["claim_codes"] = []
             
