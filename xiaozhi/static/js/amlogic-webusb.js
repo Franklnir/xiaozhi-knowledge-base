@@ -1,7 +1,8 @@
 /**
  * Amlogic WebUSB Full-Factory Client for LINE / Naver Clova ON+ (Amlogic A113D / AXG)
  * Implements Amlogic U-Boot WorldCup USB protocol (VID 0x1B8E, PID 0xC003) via WebUSB API
- * for 100% browser-based single-stage NAND auto-flashing (DTB + Kernel + Initrd + Rootfs).
+ * with instant Auto-Grab (connect event + polling), U-Boot Keep-Alive, and proven
+ * 256 KiB chunk / 4096 B slice transfers.
  */
 (function (global) {
     'use strict';
@@ -15,10 +16,11 @@
     const REQ_IDENTIFY_HOST = 0x20;
     const REQ_BULKCMD = 0x34;
 
+    // Proven stable Clova ON+ U-Boot transfer geometry (matches Windows installer: 256 KiB chunk, 4 KiB slice)
     const BLOCK_LEN = 4096;
-    const CHUNK_BLOCKS = 256; // 1 MiB per WR_LARGE_MEM command
+    const CHUNK_BLOCKS = 64; // 64 * 4096 = 262,144 bytes (256 KiB)
     const CHUNK_SIZE = CHUNK_BLOCKS * BLOCK_LEN;
-    const BULK_SUB_SIZE = 65536; // 64 KiB per USB Bulk OUT transfer
+    const BULK_SUB_SIZE = 4096; // 4 KiB per Bulk OUT write
 
     function movzLsl16(reg, imm16) {
         return (0xD2A00000 | ((imm16 & 0xFFFF) << 5) | (reg & 0x1F)) >>> 0;
@@ -54,6 +56,17 @@
             this.epOut = 2;
             this.chipIdentifyHex = '';
             this.log = typeof logger === 'function' ? logger : function () {};
+
+            this._busy = false;
+            this._connecting = false;
+            this._keepAliveTimer = null;
+            this._pollTimer = null;
+            this._watching = false;
+            this._onConnected = null;
+            this._onDisconnected = null;
+
+            this._boundUsbConnect = this._handleUsbConnect.bind(this);
+            this._boundUsbDisconnect = this._handleUsbDisconnect.bind(this);
         }
 
         static isSupported() {
@@ -64,28 +77,13 @@
             return !!(this.device && this.device.opened);
         }
 
-        async connect() {
-            if (!AmlogicWebUSBClient.isSupported()) {
-                throw new Error('Browser tidak mendukung WebUSB. Gunakan Google Chrome atau Microsoft Edge terbaru.');
-            }
-
-            this.log('[USB] Menunggu pilihan perangkat Clova ON+ (1B8E:C003)...');
-            let device;
+        async _openAndAttach(device) {
+            if (this._connecting) return null;
+            this._connecting = true;
             try {
-                device = await navigator.usb.requestDevice({
-                    filters: [{ vendorId: AML_VID, productId: AML_PID }]
-                });
-            } catch (err) {
-                if (err && err.name === 'NotFoundError') {
-                    const e = new Error('Perangkat tidak terdeteksi atau belum dipilih.');
-                    e.code = 'NOT_DETECTED';
-                    throw e;
+                if (!device.opened) {
+                    await device.open();
                 }
-                throw err;
-            }
-
-            try {
-                await device.open();
                 if (!device.configuration) {
                     await device.selectConfiguration(1);
                 }
@@ -103,35 +101,188 @@
                         }
                     }
                 }
+
+                this.device = device;
+                const ident = await this.identify();
+                this.chipIdentifyHex = ident.hex;
+                const isUboot = ident.compactHex.startsWith('00070010');
+
+                this.startKeepAlive();
+                const info = {
+                    productName: device.productName || 'Clova ON+ (Amlogic A113D)',
+                    manufacturerName: device.manufacturerName || 'Amlogic',
+                    vendorId: '0x' + device.vendorId.toString(16).toUpperCase().padStart(4, '0'),
+                    productId: '0x' + device.productId.toString(16).toUpperCase().padStart(4, '0'),
+                    identifyHex: ident.hex,
+                    isUboot: isUboot
+                };
+                this.log('[USB] Terdeteksi & terkunci: ' + info.productName + ' (1B8E:C003) • ID: ' + ident.hex);
+                return info;
             } catch (err) {
+                try {
+                    if (device && device.opened) {
+                        await device.close();
+                    }
+                } catch (_) {}
+                if (this.device === device) {
+                    this.device = null;
+                }
                 const msg = (err && err.message) ? err.message : String(err);
                 if (
                     (err && (err.name === 'SecurityError' || err.name === 'NetworkError')) ||
                     /access denied|unable to claim interface|permission/i.test(msg)
                 ) {
                     const e = new Error(
-                        'Windows memblokir akses WebUSB ke 1B8E:C003. Pasang driver WinUSB 1x via Zadig (GX-CHIP / WorldCup Device -> WinUSB), lalu cabut-colok ulang USB.'
+                        'Windows memblokir akses WebUSB ke 1B8E:C003. Pastikan WinUSB terpasang via Zadig dan aplikasi flasher lain sudah ditutup.'
                     );
                     e.code = 'DRIVER_BLOCKED';
                     throw e;
                 }
                 throw err;
+            } finally {
+                this._connecting = false;
+            }
+        }
+
+        async _findPairedDevice() {
+            if (!AmlogicWebUSBClient.isSupported()) return null;
+            const devices = await navigator.usb.getDevices();
+            return devices.find(d => d.vendorId === AML_VID && d.productId === AML_PID) || null;
+        }
+
+        async tryAutoGrab() {
+            if (this.isConnected() || this._connecting || this._busy) return null;
+            const paired = await this._findPairedDevice();
+            if (!paired) return null;
+            try {
+                const info = await this._openAndAttach(paired);
+                if (info && typeof this._onConnected === 'function') {
+                    this._onConnected(info);
+                }
+                return info;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async _handleUsbConnect(event) {
+            const dev = event && event.device;
+            if (!dev || dev.vendorId !== AML_VID || dev.productId !== AML_PID) return;
+            if (this.isConnected() || this._connecting || this._busy) return;
+            try {
+                const info = await this._openAndAttach(dev);
+                if (info && typeof this._onConnected === 'function') {
+                    this._onConnected(info);
+                }
+            } catch (_) {}
+        }
+
+        _handleUsbDisconnect(event) {
+            const dev = event && event.device;
+            if (!dev || dev !== this.device) return;
+            this.stopKeepAlive();
+            this.device = null;
+            this.chipIdentifyHex = '';
+            if (!this._busy && typeof this._onDisconnected === 'function') {
+                this._onDisconnected('disconnected');
+            }
+        }
+
+        startAutoWatch(onConnected, onDisconnected) {
+            if (!AmlogicWebUSBClient.isSupported()) return;
+            this._onConnected = onConnected || this._onConnected;
+            this._onDisconnected = onDisconnected || this._onDisconnected;
+            if (this._watching) return;
+            this._watching = true;
+
+            navigator.usb.addEventListener('connect', this._boundUsbConnect);
+            navigator.usb.addEventListener('disconnect', this._boundUsbDisconnect);
+
+            this.tryAutoGrab();
+            this._pollTimer = setInterval(() => {
+                if (!this.isConnected() && !this._busy && !this._connecting) {
+                    this.tryAutoGrab();
+                }
+            }, 250);
+        }
+
+        stopAutoWatch() {
+            if (!this._watching) return;
+            this._watching = false;
+            if (AmlogicWebUSBClient.isSupported()) {
+                navigator.usb.removeEventListener('connect', this._boundUsbConnect);
+                navigator.usb.removeEventListener('disconnect', this._boundUsbDisconnect);
+            }
+            if (this._pollTimer) {
+                clearInterval(this._pollTimer);
+                this._pollTimer = null;
+            }
+        }
+
+        startKeepAlive() {
+            this.stopKeepAlive();
+            this._keepAliveTimer = setInterval(async () => {
+                if (!this.isConnected() || this._busy) return;
+                try {
+                    await this.identify();
+                } catch (_) {
+                    this.stopKeepAlive();
+                    this.device = null;
+                    this.chipIdentifyHex = '';
+                    if (!this._busy && typeof this._onDisconnected === 'function') {
+                        this._onDisconnected('timeout');
+                    }
+                }
+            }, 1500);
+        }
+
+        stopKeepAlive() {
+            if (this._keepAliveTimer) {
+                clearInterval(this._keepAliveTimer);
+                this._keepAliveTimer = null;
+            }
+        }
+
+        async connect() {
+            if (!AmlogicWebUSBClient.isSupported()) {
+                throw new Error('Browser tidak mendukung WebUSB. Gunakan Google Chrome atau Microsoft Edge terbaru.');
             }
 
-            this.device = device;
-            const ident = await this.identify();
-            this.chipIdentifyHex = ident.hex;
-            const isUboot = ident.compactHex.startsWith('00070010');
-            this.log('[USB] Terdeteksi: ' + (device.productName || 'Clova ON+') + ' (1B8E:C003) • ID: ' + ident.hex);
+            // 1. Instant grab if already paired & plugged in right now
+            const paired = await this._findPairedDevice();
+            if (paired) {
+                try {
+                    return await this._openAndAttach(paired);
+                } catch (_) {
+                    // Fall through to requestDevice if stale handle
+                }
+            }
 
-            return {
-                productName: device.productName || 'Clova ON+ (Amlogic A113D)',
-                manufacturerName: device.manufacturerName || 'Amlogic',
-                vendorId: '0x' + device.vendorId.toString(16).toUpperCase().padStart(4, '0'),
-                productId: '0x' + device.productId.toString(16).toUpperCase().padStart(4, '0'),
-                identifyHex: ident.hex,
-                isUboot: isUboot
-            };
+            this.log('[USB] Membuka izin perangkat Clova ON+ (1B8E:C003)...');
+            let device;
+            try {
+                device = await navigator.usb.requestDevice({
+                    filters: [{ vendorId: AML_VID, productId: AML_PID }]
+                });
+            } catch (err) {
+                if (err && err.name === 'NotFoundError') {
+                    const e = new Error('Perangkat tidak terdeteksi atau belum dipilih.');
+                    e.code = 'NOT_DETECTED';
+                    throw e;
+                }
+                throw err;
+            }
+
+            try {
+                return await this._openAndAttach(device);
+            } catch (err) {
+                // Permission is now saved by Chrome! Auto-grab will catch it instantly on next plug.
+                const e = new Error(
+                    'Izin USB tersimpan, tapi Clova keburu keluar dari mode BootROM. Cabut kabel USB -> tahan tombol Boot/Mute -> colok kembali, browser akan menangkap otomatis!'
+                );
+                e.code = 'PAIRED_REPLUG';
+                throw e;
+            }
         }
 
         async identify() {
@@ -213,35 +364,46 @@
                 const chunkLen = Math.min(CHUNK_SIZE, paddedLen - off);
                 const blocks = Math.floor(chunkLen / BLOCK_LEN);
 
-                const hdr = new ArrayBuffer(16);
-                const view = new DataView(hdr);
-                view.setUint32(0, (address + off) >>> 0, true);
-                view.setUint32(4, chunkLen >>> 0, true);
-                view.setUint32(8, 0, true);
-                view.setUint32(12, 0, true);
+                let attempt = 0;
+                let chunkDone = false;
+                while (!chunkDone && attempt < 2) {
+                    attempt++;
+                    try {
+                        const hdr = new ArrayBuffer(16);
+                        const view = new DataView(hdr);
+                        view.setUint32(0, (address + off) >>> 0, true);
+                        view.setUint32(4, chunkLen >>> 0, true);
+                        view.setUint32(8, 0, true);
+                        view.setUint32(12, 0, true);
 
-                const ctrl = await this.device.controlTransferOut({
-                    requestType: 'vendor',
-                    recipient: 'device',
-                    request: REQ_WR_LARGE_MEM,
-                    value: BLOCK_LEN,
-                    index: blocks & 0xFFFF
-                }, hdr);
-                if (ctrl.status !== 'ok') {
-                    throw new Error('Gagal WR_LARGE_MEM @ 0x' + ((address + off) >>> 0).toString(16));
-                }
+                        const ctrl = await this.device.controlTransferOut({
+                            requestType: 'vendor',
+                            recipient: 'device',
+                            request: REQ_WR_LARGE_MEM,
+                            value: BLOCK_LEN,
+                            index: blocks & 0xFFFF
+                        }, hdr);
+                        if (ctrl.status !== 'ok') {
+                            throw new Error('Gagal WR_LARGE_MEM @ 0x' + ((address + off) >>> 0).toString(16));
+                        }
 
-                let subOff = 0;
-                while (subOff < chunkLen) {
-                    const subEnd = Math.min(subOff + BULK_SUB_SIZE, chunkLen);
-                    const slice = payload.subarray(off + subOff, off + subEnd);
-                    const out = await this.device.transferOut(this.epOut, slice);
-                    if (out.status !== 'ok') {
-                        throw new Error('Transfer USB Bulk terputus di byte ' + (off + subOff) + ' (status: ' + out.status + ').');
-                    }
-                    subOff = subEnd;
-                    if (typeof onProgress === 'function') {
-                        onProgress(Math.min(off + subOff, origLen), origLen);
+                        let subOff = 0;
+                        while (subOff < chunkLen) {
+                            const subEnd = Math.min(subOff + BULK_SUB_SIZE, chunkLen);
+                            const slice = payload.subarray(off + subOff, off + subEnd);
+                            const out = await this.device.transferOut(this.epOut, slice);
+                            if (out.status !== 'ok') {
+                                throw new Error('Transfer USB Bulk terputus di byte ' + (off + subOff));
+                            }
+                            subOff = subEnd;
+                            if (typeof onProgress === 'function' && (subOff % 32768 === 0 || subOff === chunkLen)) {
+                                onProgress(Math.min(off + subOff, origLen), origLen);
+                            }
+                        }
+                        chunkDone = true;
+                    } catch (err) {
+                        if (attempt >= 2) throw err;
+                        await new Promise(r => setTimeout(r, 80));
                     }
                 }
                 off += chunkLen;
@@ -277,90 +439,89 @@
             return '';
         }
 
-        /**
-         * Single-stage Full Factory Flash over WebUSB:
-         * 1. Upload DTB, Kernel, Initrd Auto-Flasher, and Rootfs v1.2.3 to Clova RAM.
-         * 2. Write & verify 36-byte ARM64 trampoline at trampoline_addr.
-         * 3. Jump via U-Boot bulkcmd -> Linux auto-flashes MTD1 NAND & reboots into Xiaozhi!
-         */
         async flashFullFactory(manifest, buffers, onProgress) {
             if (!this.isConnected()) {
                 throw new Error('Perangkat Clova ON+ belum terhubung.');
             }
-            const layout = manifest.ram_layout || {};
-            const order = [
-                { key: 'dtb', label: 'Device Tree (DTB)' },
-                { key: 'kernel', label: 'Linux Kernel' },
-                { key: 'initrd', label: 'Auto-Flasher Initrd' },
-                { key: 'rootfs', label: 'Sistem Xiaozhi v1.2.3' }
-            ];
-
-            let totalBytes = 0;
-            for (const item of order) {
-                if (!buffers[item.key]) {
-                    throw new Error('Komponen ' + item.key + ' belum dimuat di RAM browser.');
-                }
-                totalBytes += buffers[item.key].byteLength;
-            }
-
-            let baseSent = 0;
-            for (const item of order) {
-                const partMeta = manifest.parts[item.key];
-                const buf = buffers[item.key];
-                const addr = partMeta.addr >>> 0;
-                this.log('[USB] Mengirim ' + item.label + ' (' + (buf.byteLength / 1048576).toFixed(2) + ' MB) -> 0x' + addr.toString(16) + '...');
-
-                await this.writeLargeMem(addr, buf, function (partSent) {
-                    if (typeof onProgress === 'function') {
-                        onProgress({
-                            phase: 'usb_upload',
-                            sentBytes: baseSent + partSent,
-                            totalBytes: totalBytes,
-                            partKey: item.key,
-                            stageLabel: 'Mengirim ' + item.label
-                        });
-                    }
-                });
-                baseSent += buf.byteLength;
-            }
-
-            // Write and verify ARM64 trampoline
-            const trampAddr = (layout.trampoline_addr || 0x01040400) >>> 0;
-            const dtbAddr = (layout.dtb_addr || 0x03800000) >>> 0;
-            const krnAddr = (layout.kernel_addr || 0x01200000) >>> 0;
-            const tramp = buildArm64Trampoline(dtbAddr, krnAddr);
-
-            if (typeof onProgress === 'function') {
-                onProgress({
-                    phase: 'boot_jump',
-                    sentBytes: totalBytes,
-                    totalBytes: totalBytes,
-                    partKey: 'trampoline',
-                    stageLabel: 'Verifikasi & Menjalankan Auto-Flasher'
-                });
-            }
-
-            await this.writeMem(trampAddr, tramp);
-            const verify = await this.readMem(trampAddr, tramp.byteLength);
-            for (let i = 0; i < tramp.byteLength; i++) {
-                if (verify[i] !== tramp[i]) {
-                    throw new Error('Verifikasi trampoline RAM gagal di byte ' + i + '. Cabut-colok USB lalu ulangi.');
-                }
-            }
-            this.log('[USB] Trampoline terverifikasi @ 0x' + trampAddr.toString(16) + '. Memulai boot auto-flasher...');
-
-            // Boot Linux auto-flasher (USB disconnects immediately as Linux takes over)
-            const bootCmd = 'dcache off; icache off; go 0x' + trampAddr.toString(16).padStart(8, '0');
+            this._busy = true;
+            this.stopKeepAlive();
             try {
-                await this.bulkCmd(bootCmd, false);
-            } catch (_) {
-                // Expected if USB resets immediately upon jumping to kernel
+                const layout = manifest.ram_layout || {};
+                const order = [
+                    { key: 'dtb', label: 'Device Tree (DTB)' },
+                    { key: 'kernel', label: 'Linux Kernel' },
+                    { key: 'initrd', label: 'Auto-Flasher Initrd' },
+                    { key: 'rootfs', label: 'Sistem Xiaozhi v1.2.3' }
+                ];
+
+                let totalBytes = 0;
+                for (const item of order) {
+                    if (!buffers[item.key]) {
+                        throw new Error('Komponen ' + item.key + ' belum dimuat di RAM browser.');
+                    }
+                    totalBytes += buffers[item.key].byteLength;
+                }
+
+                let baseSent = 0;
+                for (const item of order) {
+                    const partMeta = manifest.parts[item.key];
+                    const buf = buffers[item.key];
+                    const addr = partMeta.addr >>> 0;
+                    this.log('[USB] Mengirim ' + item.label + ' (' + (buf.byteLength / 1048576).toFixed(2) + ' MB) -> 0x' + addr.toString(16) + '...');
+
+                    await this.writeLargeMem(addr, buf, function (partSent) {
+                        if (typeof onProgress === 'function') {
+                            onProgress({
+                                phase: 'usb_upload',
+                                sentBytes: baseSent + partSent,
+                                totalBytes: totalBytes,
+                                partKey: item.key,
+                                stageLabel: 'Mengirim ' + item.label
+                            });
+                        }
+                    });
+                    baseSent += buf.byteLength;
+                }
+
+                const trampAddr = (layout.trampoline_addr || 0x01040400) >>> 0;
+                const dtbAddr = (layout.dtb_addr || 0x03800000) >>> 0;
+                const krnAddr = (layout.kernel_addr || 0x01200000) >>> 0;
+                const tramp = buildArm64Trampoline(dtbAddr, krnAddr);
+
+                if (typeof onProgress === 'function') {
+                    onProgress({
+                        phase: 'boot_jump',
+                        sentBytes: totalBytes,
+                        totalBytes: totalBytes,
+                        partKey: 'trampoline',
+                        stageLabel: 'Verifikasi & Menjalankan Auto-Flasher'
+                    });
+                }
+
+                await this.writeMem(trampAddr, tramp);
+                const verify = await this.readMem(trampAddr, tramp.byteLength);
+                for (let i = 0; i < tramp.byteLength; i++) {
+                    if (verify[i] !== tramp[i]) {
+                        throw new Error('Verifikasi trampoline RAM gagal di byte ' + i + '. Cabut-colok USB lalu ulangi.');
+                    }
+                }
+                this.log('[USB] Trampoline terverifikasi @ 0x' + trampAddr.toString(16) + '. Memulai boot auto-flasher...');
+
+                const bootCmd = 'dcache off; icache off; go 0x' + trampAddr.toString(16).padStart(8, '0');
+                try {
+                    await this.bulkCmd(bootCmd, false);
+                } catch (_) {
+                    // Expected: USB resets immediately upon jumping to Linux kernel
+                }
+                this.log('[FLASH] Linux Auto-Flasher berjalan di Clova ON+ — menulis NAND & reboot otomatis...');
+                return { totalBytes: totalBytes };
+            } finally {
+                this._busy = false;
             }
-            this.log('[FLASH] Linux Auto-Flasher berjalan di Clova ON+ — menulis NAND & reboot otomatis...');
-            return { totalBytes: totalBytes };
         }
 
         async disconnect() {
+            this.stopKeepAlive();
             if (this.device) {
                 try {
                     if (this.device.opened) {

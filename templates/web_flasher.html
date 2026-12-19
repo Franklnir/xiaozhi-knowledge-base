@@ -4338,7 +4338,7 @@
     restoreWizardState();
 
 </script>
-<script src="/static/js/amlogic-webusb.js?v=2"></script>
+<script src="/static/js/amlogic-webusb.js?v=3"></script>
 <script>
 (function () {
     'use strict';
@@ -4347,6 +4347,41 @@
 
     function fmtMB(bytes) {
         return (bytes / 1048576).toFixed(1);
+    }
+
+    function ensureClovaClient() {
+        if (!clovaClient && window.AmlogicWebUSBClient) {
+            clovaClient = new window.AmlogicWebUSBClient(logClova);
+        }
+        return clovaClient;
+    }
+
+    function applyClovaConnectedUI(info) {
+        const btnConn = document.getElementById('btnClovaConnect');
+        const btnDisc = document.getElementById('btnClovaDisconnect');
+        const box = document.getElementById('clovaChipInfoBox');
+        setClovaUsbState('connected', 'Terdeteksi (1B8E:C003)');
+        if (btnConn) btnConn.style.display = 'none';
+        if (btnDisc) btnDisc.style.display = 'inline-flex';
+        if (box) box.style.display = 'grid';
+        const elProd = document.getElementById('clovaUsbProduct');
+        const elVid = document.getElementById('clovaUsbVidPid');
+        const elId = document.getElementById('clovaUsbIdentify');
+        if (elProd) elProd.textContent = info.productName;
+        if (elVid) elVid.textContent = info.vendorId + ':' + info.productId;
+        if (elId) elId.textContent = info.identifyHex;
+        if (typeof updateStepperUI === 'function') updateStepperUI();
+    }
+
+    function applyClovaDisconnectedUI(reason) {
+        const btnConn = document.getElementById('btnClovaConnect');
+        const btnDisc = document.getElementById('btnClovaDisconnect');
+        const box = document.getElementById('clovaChipInfoBox');
+        const label = reason === 'timeout' ? 'Terputus (Auto-Tangkap Siaga)' : 'Menunggu Perangkat (Auto-Tangkap)';
+        setClovaUsbState('waiting', label);
+        if (btnConn) { btnConn.style.display = 'inline-flex'; btnConn.disabled = false; btnConn.textContent = 'Hubungkan / Izin USB Clova ON+'; }
+        if (btnDisc) btnDisc.style.display = 'none';
+        if (box) box.style.display = 'none';
     }
 
     function getSelectedFlashMode() {
@@ -4429,6 +4464,18 @@
                 bundleStateEl.textContent = 'Siap di RAM (' + totMB + ' MB)';
             } else {
                 bundleStateEl.textContent = 'Belum dimuat';
+            }
+        }
+
+        const client = ensureClovaClient();
+        if (client) {
+            if (isClova) {
+                client.startAutoWatch(
+                    function (info) { applyClovaConnectedUI(info); },
+                    function (reason) { applyClovaDisconnectedUI(reason); }
+                );
+            } else {
+                client.stopAutoWatch();
             }
         }
     }
@@ -4571,36 +4618,34 @@
     };
 
     window.connectClovaWebUSB = async function () {
-        if (!window.AmlogicWebUSBClient) {
+        const client = ensureClovaClient();
+        if (!client) {
             logClova('[ERR] Modul WebUSB belum termuat.');
             return;
         }
-        if (!clovaClient) clovaClient = new window.AmlogicWebUSBClient(logClova);
+        client.startAutoWatch(
+            function (info) { applyClovaConnectedUI(info); },
+            function (reason) { applyClovaDisconnectedUI(reason); }
+        );
         const btnConn = document.getElementById('btnClovaConnect');
-        const btnDisc = document.getElementById('btnClovaDisconnect');
-        const box = document.getElementById('clovaChipInfoBox');
 
         setClovaUsbState('waiting', 'Menunggu Perangkat...');
         if (btnConn) { btnConn.disabled = true; btnConn.textContent = 'Menunggu Perangkat...'; }
         try {
-            const info = await clovaClient.connect();
-            setClovaUsbState('connected', 'Terdeteksi (1B8E:C003)');
-            if (btnConn) btnConn.style.display = 'none';
-            if (btnDisc) btnDisc.style.display = 'inline-flex';
-            if (box) box.style.display = 'grid';
-            const elProd = document.getElementById('clovaUsbProduct');
-            const elVid = document.getElementById('clovaUsbVidPid');
-            const elId = document.getElementById('clovaUsbIdentify');
-            if (elProd) elProd.textContent = info.productName;
-            if (elVid) elVid.textContent = info.vendorId + ':' + info.productId;
-            if (elId) elId.textContent = info.identifyHex;
-            if (typeof updateStepperUI === 'function') updateStepperUI();
+            const info = await client.connect();
+            applyClovaConnectedUI(info);
         } catch (err) {
             const msg = (err && err.message) ? err.message : String(err);
-            setClovaUsbState('error', 'Tidak Terdeteksi');
-            logClova('[USB] Tidak terdeteksi: ' + msg);
-            logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB, lalu klik Hubungkan.');
-            if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Coba Hubungkan Lagi'; }
+            if (err && err.code === 'PAIRED_REPLUG') {
+                setClovaUsbState('waiting', 'Izin Tersimpan • Siaga Auto-Tangkap');
+                logClova('[USB] ' + msg);
+                if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Auto-Tangkap Aktif (Colok Ulang USB)'; }
+            } else {
+                setClovaUsbState('error', 'Tidak Terdeteksi');
+                logClova('[USB] Tidak terdeteksi: ' + msg);
+                logClova('[TIP] Cabut kabel USB -> tahan tombol Boot / Mic Mute -> colok kembali kabel USB.');
+                if (btnConn) { btnConn.disabled = false; btnConn.textContent = 'Coba Hubungkan Lagi'; }
+            }
         }
     };
 
