@@ -15,7 +15,7 @@ def _gateway_base_url() -> str:
     return (
         os.getenv("GATEWAY_INTERNAL_URL")
         or os.getenv("GO_GATEWAY_URL")
-        or "http://127.0.0.1:8081"
+        or "http://gateway:8080"
     ).rstrip("/")
 
 
