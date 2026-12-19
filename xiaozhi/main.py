@@ -279,6 +279,7 @@ from xiaozhi.routers import (
     admin,
     auth,
     chat,
+    clova,
     dashboard,
     devices,
     google_auth,
@@ -311,6 +312,7 @@ app.include_router(chat.router)
 app.include_router(playlist.router)
 app.include_router(smarthome.router)
 app.include_router(relay_nyata.router)
+app.include_router(clova.router)
 app.include_router(mcp_endpoints.router)
 app.include_router(search.router)
 app.include_router(youtube.router)

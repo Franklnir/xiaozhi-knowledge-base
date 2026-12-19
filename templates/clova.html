@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="app-page-header" style="margin-bottom:18px;">
+    <div>
+        <h1 class="app-page-title" style="display:flex;align-items:center;gap:10px;margin:0;">
+            <span>Clova ON+</span>
+            <span id="clovaLiveBadge" class="app-badge {% if clova_devices %}app-badge-success{% else %}app-badge-muted{% endif %}">
+                {% if clova_devices %}Online ({{ clova_devices|length }}){% else %}Offline{% endif %}
+            </span>
+        </h1>
+        <p class="app-page-subtitle" style="margin:6px 0 0;color:var(--app-text-muted);font-size:13.5px;">
+            Pantau status, IP DHCP, klaim speaker, dan reset Wi-Fi Clova ON+ langsung dari {{ cloud_server_url }}.
+        </p>
+    </div>
+</div>
+
+{% if gateway_error %}
+<div class="app-card" style="padding:14px 18px;margin-bottom:16px;border-color:#ef4444;background:rgba(239,68,68,0.08);font-size:13px;">
+    {{ gateway_error }}
+</div>
+{% endif %}
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;margin-bottom:16px;">
+    <!-- Card 1: Status Perangkat Terhubung -->
+    <div class="app-card" style="padding:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Speaker Terhubung</h2>
+            <button type="button" class="app-button" style="font-size:12px;padding:5px 10px;" onclick="refreshClovaStatus()">Refresh</button>
+        </div>
+        <div id="clovaDeviceList">
+            {% if clova_devices %}
+                {% for d in clova_devices %}
+                <div style="border:1px solid var(--app-border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.6;">
+                    <div><strong>MAC:</strong> <code>{{ d.mac }}</code></div>
+                    <div><strong>IP DHCP:</strong> <code>{{ d.lan_ip or 'belum dilaporkan' }}</code></div>
+                    <div><strong>Wi-Fi SSID:</strong> {{ d.ssid or '-' }}</div>
+                    <div><strong>Firmware:</strong> {{ d.fw_version or '-' }}</div>
+                    {% if d.dashboard_url %}
+                    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <a href="{{ d.dashboard_url }}" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;text-decoration:none;">Buka Dashboard Lokal</a>
+                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('{{ d.mac }}')">Reset Wi-Fi</button>
+                    </div>
+                    {% else %}
+                    <div style="margin-top:8px;">
+                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('{{ d.mac }}')">Reset Wi-Fi</button>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            {% else %}
+                <p style="margin:0;color:var(--app-text-muted);font-size:13px;">
+                    Belum ada Clova ON+ yang terhubung ke akun ini. Pastikan speaker sudah menyala dengan firmware terbaru dan <code>Cloud Server URL</code> mengarah ke <code>{{ cloud_server_url }}</code>.
+                </p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Card 2: Klaim Speaker Baru & Cloud URL -->
+    <div class="app-card" style="padding:18px;">
+        <h2 style="margin:0 0 12px;font-size:15.5px;font-weight:800;">Sambungkan Clova ON+</h2>
+        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Cloud Server URL (tempel di dashboard lokal Clova)</label>
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <input id="clovaCloudUrlInput" type="text" readonly value="{{ cloud_server_url }}" style="flex:1;padding:8px 10px;border:1px solid var(--app-border);border-radius:8px;background:var(--app-surface-muted);font-family:monospace;font-size:12.5px;color:var(--app-text);">
+            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:8px 12px;" onclick="copyCloudUrl()">Copy</button>
+        </div>
+
+        <div id="clovaUnclaimedBox">
+            {% if clova_unclaimed %}
+                {% for u in clova_unclaimed %}
+                <div style="border:1px dashed var(--app-border-strong);border-radius:10px;padding:12px;margin-bottom:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                    <div>
+                        <strong>Clova baru terdeteksi</strong><br>
+                        <code>{{ u.mac }}</code>{% if u.lan_ip %} &middot; <code>{{ u.lan_ip }}</code>{% endif %}
+                    </div>
+                    <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('{{ u.mac }}')">Klaim ke Akun</button>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">
+                    Tidak ada speaker Clova baru yang menunggu diklaim saat ini. Anda juga bisa bilang ke XiaoZhi: <em>"Sambungkan MAC Clova ke akun saya"</em>.
+                </p>
+            {% endif %}
+        </div>
+        <div id="clovaActionMsg" style="margin-top:10px;font-size:12.5px;color:var(--app-text-muted);"></div>
+    </div>
+</div>
+
+<!-- Card 3: Persiapan Tahap B (MQTT 1 Baris + OTA Komponen) -->
+<div class="app-card" style="padding:18px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h2 style="margin:0;font-size:15.5px;font-weight:800;">Tahap Berikutnya: MQTT 1 Baris &amp; OTA Komponen</h2>
+        <span class="app-badge app-badge-muted">Segera</span>
+    </div>
+    <p style="margin:0 0 8px;font-size:13px;color:var(--app-text-muted);">
+        Di menu ini akan ditambahkan generator <strong>1 baris link MQTT over WSS</strong> (<code>wss://xiaozhiscig.biz.id/mqtt?token=clv_...</code>) untuk ditempel sekali di portal hotspot offline <code>192.168.4.1</code>, lengkap dengan pemantauan <strong>RAM, storage, log</strong>, tombol power 3&times; reset Wi-Fi, dan <strong>OTA komponen ringan</strong> (<code>clova-xiaozhi-rs</code> ~2,3 MB).
+    </p>
+</div>
+
+<script>
+function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function setMsg(txt, ok) {
+    const el = document.getElementById('clovaActionMsg');
+    if (!el) return;
+    el.textContent = txt || '';
+    el.style.color = ok === false ? '#ef4444' : ok === true ? '#10b981' : 'var(--app-text-muted)';
+}
+function copyCloudUrl() {
+    const inp = document.getElementById('clovaCloudUrlInput');
+    if (!inp) return;
+    navigator.clipboard.writeText(inp.value).then(() => setMsg('Cloud Server URL disalin.', true)).catch(() => {
+        inp.select();
+        document.execCommand('copy');
+        setMsg('Cloud Server URL disalin.', true);
+    });
+}
+function renderClova(data) {
+    const badge = document.getElementById('clovaLiveBadge');
+    const list = document.getElementById('clovaDeviceList');
+    const unBox = document.getElementById('clovaUnclaimedBox');
+    const devs = data.devices || [];
+    const unclaimed = data.unclaimed || [];
+    if (badge) {
+        badge.textContent = devs.length ? `Online (${devs.length})` : 'Offline';
+        badge.className = 'app-badge ' + (devs.length ? 'app-badge-success' : 'app-badge-muted');
+    }
+    if (list) {
+        if (!devs.length) {
+            list.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:13px;">Belum ada Clova ON+ yang terhubung ke akun ini.</p>`;
+        } else {
+            list.innerHTML = devs.map(d => {
+                const dashBtn = d.dashboard_url
+                    ? `<a href="${escapeHtml(d.dashboard_url)}" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;text-decoration:none;">Buka Dashboard Lokal</a>`
+                    : '';
+                return `<div style="border:1px solid var(--app-border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.6;">
+                    <div><strong>MAC:</strong> <code>${escapeHtml(d.mac)}</code></div>
+                    <div><strong>IP DHCP:</strong> <code>${escapeHtml(d.lan_ip || 'belum dilaporkan')}</code></div>
+                    <div><strong>Wi-Fi SSID:</strong> ${escapeHtml(d.ssid || '-')}</div>
+                    <div><strong>Firmware:</strong> ${escapeHtml(d.fw_version || '-')}</div>
+                    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+                        ${dashBtn}
+                        <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi('${escapeHtml(d.mac)}')">Reset Wi-Fi</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    }
+    if (unBox) {
+        if (!unclaimed.length) {
+            unBox.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada speaker Clova baru yang menunggu diklaim saat ini. Anda juga bisa bilang ke XiaoZhi: <em>"Sambungkan MAC Clova ke akun saya"</em>.</p>`;
+        } else {
+            unBox.innerHTML = unclaimed.map(u => `<div style="border:1px dashed var(--app-border-strong);border-radius:10px;padding:12px;margin-bottom:8px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div><strong>Clova baru terdeteksi</strong><br><code>${escapeHtml(u.mac)}</code>${u.lan_ip ? ' &middot; <code>' + escapeHtml(u.lan_ip) + '</code>' : ''}</div>
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('${escapeHtml(u.mac)}')">Klaim ke Akun</button>
+            </div>`).join('');
+        }
+    }
+}
+async function refreshClovaStatus() {
+    try {
+        const r = await fetch('/api/clova/status', {credentials: 'same-origin'});
+        if (!r.ok) return;
+        const j = await r.json();
+        renderClova(j);
+    } catch (e) {}
+}
+async function claimClova(mac) {
+    setMsg('Menyambungkan Clova...', null);
+    try {
+        const r = await fetch('/api/clova/claim', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({mac})
+        });
+        const j = await r.json();
+        setMsg(j.message || (j.success ? 'Berhasil diklaim.' : 'Gagal mengklaim.'), !!j.success);
+        refreshClovaStatus();
+    } catch (e) {
+        setMsg('Gagal menghubungi server.', false);
+    }
+}
+async function resetClovaWifi(mac) {
+    if (!confirm('Reset Wi-Fi Clova ' + mac + ' ke hotspot Clova-Xiaozhi-Setup (tanpa password, lampu ungu)?')) return;
+    setMsg('Mengirim perintah reset Wi-Fi...', null);
+    try {
+        const r = await fetch('/api/clova/reset-wifi', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({mac})
+        });
+        const j = await r.json();
+        setMsg(j.message || (j.success ? 'Perintah terkirim.' : 'Gagal reset Wi-Fi.'), !!j.success);
+    } catch (e) {
+        setMsg('Gagal menghubungi server.', false);
+    }
+}
+setInterval(refreshClovaStatus, 5000);
+</script>
+{% endblock %}
