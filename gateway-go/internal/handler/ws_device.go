@@ -192,13 +192,23 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 					var clovaReport struct {
 						Type         string `json:"type"`
 						LANIP        string `json:"lan_ip"`
+						IP           string `json:"ip"`
 						SSID         string `json:"ssid"`
 						DashboardURL string `json:"dashboard_url"`
 						Hostname     string `json:"hostname"`
 						Version      string `json:"version"`
+						FWVersion    string `json:"fw_version"`
 					}
 					if err := json.Unmarshal(msg, &clovaReport); err == nil && clovaReport.Type == "clova_status" {
 						lanIP := strings.TrimSpace(clovaReport.LANIP)
+						if lanIP == "" {
+							lanIP = strings.TrimSpace(clovaReport.IP)
+						}
+						if lanIP == "" && clovaReport.DashboardURL != "" {
+							if u, uerr := url.Parse(strings.TrimSpace(clovaReport.DashboardURL)); uerr == nil {
+								lanIP = u.Hostname()
+							}
+						}
 						if parsed := net.ParseIP(lanIP); parsed == nil || parsed.To4() == nil {
 							lanIP = ""
 						}
@@ -211,6 +221,9 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 							hostname = hostname[:64]
 						}
 						fwVer := strings.TrimSpace(clovaReport.Version)
+						if fwVer == "" {
+							fwVer = strings.TrimSpace(clovaReport.FWVersion)
+						}
 						if len(fwVer) > 32 {
 							fwVer = fwVer[:32]
 						}
@@ -218,6 +231,7 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 						if lanIP != "" {
 							dashURL = "http://" + lanIP + "/"
 						}
+						log.Printf("[WS-DEVICE] Clova status from %s: lan_ip=%q ssid=%q host=%q", normMAC, lanIP, ssid, hostname)
 						h.devHub.UpdateClovaStatus(normMAC, lanIP, ssid, dashURL, hostname, fwVer)
 						continue
 					}
