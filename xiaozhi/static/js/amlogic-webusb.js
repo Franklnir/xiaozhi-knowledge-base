@@ -276,11 +276,12 @@
             try {
                 return await this._openAndAttach(device);
             } catch (err) {
-                // Permission is now saved by Chrome! Auto-grab will catch it instantly on next plug.
-                const e = new Error(
-                    'Izin USB tersimpan, tapi Clova keburu keluar dari mode BootROM. Cabut kabel USB -> tahan tombol Boot/Mute -> colok kembali, browser akan menangkap otomatis!'
-                );
-                e.code = 'PAIRED_REPLUG';
+                const detail = (err && (err.name || err.message))
+                    ? ((err.name ? err.name + ': ' : '') + (err.message || ''))
+                    : String(err);
+                this.log('[USB-DETAIL] Error saat membuka 1B8E:C003 -> ' + detail);
+                const e = new Error('Gagal membuka Clova ON+ (' + detail + ').');
+                e.code = (err && err.code) || 'OPEN_FAILED';
                 throw e;
             }
         }
