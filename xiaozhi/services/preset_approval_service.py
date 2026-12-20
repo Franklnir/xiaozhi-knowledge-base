@@ -48,10 +48,34 @@ def _get_aesgcm(secret: Optional[str] = None) -> AESGCM:
     return AESGCM(key)
 
 
+def _try_decrypt_preset_bytes(
+    enc_bytes: bytes,
+    expected_sha256: str = "",
+) -> tuple[Optional[bytes], Optional[Exception]]:
+    """Dekripsi AES-GCM enc_bytes dengan seluruh candidate secrets + verifikasi opsional SHA-256."""
+    if not enc_bytes or len(enc_bytes) < 28:
+        return None, ValueError(f"File terenkripsi rusak atau ukuran tidak valid: {len(enc_bytes) if enc_bytes else 0} bytes.")
+    nonce = enc_bytes[:12]
+    ciphertext = enc_bytes[12:]
+    exp_sha = str(expected_sha256 or "").strip().lower()
+    last_exc: Optional[Exception] = None
+    for sec in _get_candidate_secrets():
+        try:
+            raw_binary = _get_aesgcm(sec).decrypt(nonce, ciphertext, None)
+            if exp_sha:
+                actual_sha = hashlib.sha256(raw_binary).hexdigest().lower()
+                if actual_sha != exp_sha:
+                    return None, ValueError(f"SHA-256 mismatch (expected={exp_sha[:12]}, actual={actual_sha[:12]})")
+            return raw_binary, None
+        except Exception as exc:
+            last_exc = exc
+    return None, last_exc
+
+
 def ensure_default_presets_in_bucket() -> None:
     """
     Jika server memiliki koneksi Object Storage S3/R2 aktif, otomatis upload
-    file terenkripsi dari preset bawaan ke S3 private bucket agar tidak membebani VPS.
+    file terenkripsi lokal yang terverifikasi (dekripsi + SHA-256) ke S3 private bucket.
     """
     if not storage_service.has_s3:
         return
@@ -61,29 +85,53 @@ def ensure_default_presets_in_bucket() -> None:
     for pid, p in presets.items():
         versions = p.get("versions", [])
         for v in versions:
-            if v.get("storage_bucket") == "local-private":
-                candidates = [
-                    BASE_DIR / (p.get("enc_rel_path") or ""),
-                    BASE_DIR / "protected_assets" / "firmware" / (v.get("filename", "") + ".enc"),
-                    BASE_DIR / "protected_assets" / "firmware" / "esp32_s3_n16r8_cam_full_factory.bin.enc",
-                    PROJECT_ROOT / "xiaozhi" / (p.get("enc_rel_path") or ""),
-                ]
-                for c in candidates:
-                    if c.exists() and c.is_file():
-                        try:
-                            enc_bytes = c.read_bytes()
-                            b_name, s_key = storage_service.upload_encrypted_preset(
-                                pid, v.get("version", "v001"), enc_bytes
-                            )
-                            v["storage_bucket"] = b_name
-                            v["storage_key"] = s_key
-                            changed = True
-                            logger.info(
-                                f"Otomatis menyinkronkan preset bawaan '{pid}' versi '{v.get('version')}' ke bucket S3 '{b_name}/{s_key}'."
-                            )
-                        except Exception as exc:
-                            logger.warning(f"Gagal sinkronisasi preset bawaan '{pid}' ke S3: {exc}")
-                        break
+            if v.get("storage_bucket") != "local-private":
+                continue
+            ver_code = str(v.get("version") or "").strip()
+            s_key_existing = str(v.get("storage_key") or "").strip()
+            v_fn = str(v.get("filename") or "").strip()
+            enc_rel = str(p.get("enc_rel_path") or "").strip()
+            exp_sha = str(v.get("sha256") or "").strip().lower()
+
+            candidates: List[Path] = []
+            if ver_code:
+                candidates.append(LOCAL_STORAGE_DIR / "private" / "presets" / pid / f"{ver_code}.bin.enc")
+            if s_key_existing:
+                lp = storage_service.get_local_firmware_path(s_key_existing)
+                if lp:
+                    candidates.append(lp)
+                candidates.append(LOCAL_STORAGE_DIR / "private" / "presets" / pid / Path(s_key_existing).name)
+            if v_fn:
+                candidates.append(BASE_DIR / "protected_assets" / "firmware" / f"{v_fn}.enc")
+            if enc_rel:
+                candidates.append(BASE_DIR / enc_rel)
+                candidates.append(PROJECT_ROOT / "xiaozhi" / enc_rel)
+
+            for c in candidates:
+                if not (c and c.exists() and c.is_file()):
+                    continue
+                try:
+                    enc_bytes = c.read_bytes()
+                    raw_ok, dec_err = _try_decrypt_preset_bytes(enc_bytes, exp_sha)
+                    if raw_ok is None:
+                        logger.warning(
+                            "Melewati kandidat lokal '%s' untuk sinkronisasi S3 preset '%s/%s': %s",
+                            c, pid, ver_code, dec_err,
+                        )
+                        continue
+                    b_name, s_key = storage_service.upload_encrypted_preset(
+                        pid, ver_code or "v001", enc_bytes
+                    )
+                    v["storage_bucket"] = b_name
+                    v["storage_key"] = s_key
+                    changed = True
+                    logger.info(
+                        "Otomatis menyinkronkan preset '%s' versi '%s' ke bucket S3 '%s/%s' (terverifikasi).",
+                        pid, ver_code, b_name, s_key,
+                    )
+                    break
+                except Exception as exc:
+                    logger.warning("Gagal sinkronisasi preset '%s/%s' ke S3: %s", pid, ver_code, exc)
     if changed:
         _save_data(data)
 
@@ -1198,15 +1246,25 @@ def get_preset_version_binary(
 
     enc_bytes: Optional[bytes] = None
 
+    expected_sha = str(target_ver.get("sha256", "")).strip().lower() if target_ver else ""
+    raw_binary: Optional[bytes] = None
+    last_exc: Optional[Exception] = None
+
     if target_ver and target_ver.get("storage_key"):
         bucket_name = target_ver.get("storage_bucket", "local-private")
         storage_key = target_ver.get("storage_key")
         try:
-            enc_bytes = storage_service.get_encrypted_preset_bytes(bucket_name, storage_key)
+            s3_bytes = storage_service.get_encrypted_preset_bytes(bucket_name, storage_key)
+            raw_binary, last_exc = _try_decrypt_preset_bytes(s3_bytes, expected_sha)
+            if raw_binary is None:
+                logger.warning(
+                    "Dekripsi/verifikasi binary preset '%s' dari '%s/%s' gagal (%s). Mencoba fallback penyimpanan lokal...",
+                    clean_id, bucket_name, storage_key, last_exc,
+                )
         except Exception as e:
             logger.warning(f"Gagal mengambil dari storage_service: {e}. Mencoba kandidat penyimpanan lokal...")
 
-    if not enc_bytes:
+    if raw_binary is None:
         # Candidate resolution untuk versi target spesifik
         candidates: List[Path] = []
         if target_ver:
@@ -1214,14 +1272,14 @@ def get_preset_version_binary(
             v_code = target_ver.get("version") or ""
             v_fn = target_ver.get("filename") or ""
 
+            if v_code:
+                candidates.append(LOCAL_STORAGE_DIR / "private" / "presets" / clean_id / f"{v_code}.bin.enc")
             if s_key:
                 candidates.append(storage_service.get_local_firmware_path(s_key) or Path(s_key))
                 candidates.append(LOCAL_STORAGE_DIR / "private" / "presets" / clean_id / Path(s_key).name)
                 candidates.append(BASE_DIR / s_key)
                 candidates.append(PROJECT_ROOT / "xiaozhi" / s_key)
                 candidates.append(PROJECT_ROOT / s_key)
-            if v_code:
-                candidates.append(LOCAL_STORAGE_DIR / "private" / "presets" / clean_id / f"{v_code}.bin.enc")
             if v_fn:
                 candidates.append(BASE_DIR / "protected_assets" / "firmware" / f"{v_fn}.enc")
                 candidates.append(PROJECT_ROOT / "xiaozhi" / "protected_assets" / "firmware" / f"{v_fn}.enc")
@@ -1238,45 +1296,35 @@ def get_preset_version_binary(
                 PROJECT_ROOT / "xiaozhi" / "protected_assets" / "firmware" / "esp32_s3_n16r8_cam_full_factory.bin.enc"
             )
 
-        enc_path = None
+        seen_paths = set()
+        found_any_local = False
         for cand in candidates:
-            if cand and isinstance(cand, Path) and cand.exists() and cand.is_file():
-                enc_path = cand
+            if not (cand and isinstance(cand, Path) and cand.exists() and cand.is_file()):
+                continue
+            resolved = str(cand.resolve())
+            if resolved in seen_paths:
+                continue
+            seen_paths.add(resolved)
+            found_any_local = True
+            cand_bytes = cand.read_bytes()
+            dec_raw, dec_err = _try_decrypt_preset_bytes(cand_bytes, expected_sha)
+            if dec_raw is not None:
+                raw_binary = dec_raw
                 break
+            last_exc = dec_err
 
-        if not enc_path:
-            raise FileNotFoundError(
-                f"File terenkripsi firmware preset '{clean_id}' versi '{target_ver.get('version') if target_ver else 'unknown'}' tidak ditemukan di S3 maupun penyimpanan lokal."
-            )
-
-        enc_bytes = enc_path.read_bytes()
-
-    if len(enc_bytes) < 28:
-        raise ValueError(f"File terenkripsi rusak atau ukuran tidak valid: {len(enc_bytes)} bytes.")
-
-    nonce = enc_bytes[:12]
-    ciphertext = enc_bytes[12:]
-
-    candidate_secrets = _get_candidate_secrets()
-    last_exc = None
-    raw_binary: Optional[bytes] = None
-    for sec in candidate_secrets:
-        try:
-            aesgcm = _get_aesgcm(sec)
-            raw_binary = aesgcm.decrypt(nonce, ciphertext, None)
-            break
-        except Exception as exc:
-            last_exc = exc
-
-    if raw_binary is None:
-        logger.error("Gagal mendekripsi preset '%s' dengan seluruh %d secret kandidat: %s", clean_id, len(candidate_secrets), last_exc)
-        raise last_exc or ValueError(f"Gagal mendekripsi binary firmware preset '{clean_id}'.")
+        if raw_binary is None:
+            if not found_any_local and last_exc is None:
+                raise FileNotFoundError(
+                    f"File terenkripsi firmware preset '{clean_id}' versi '{target_ver.get('version') if target_ver else 'unknown'}' tidak ditemukan di S3 maupun penyimpanan lokal."
+                )
+            logger.error("Gagal mendekripsi preset '%s' dengan seluruh kandidat: %s", clean_id, last_exc)
+            raise last_exc or ValueError(f"Gagal mendekripsi binary firmware preset '{clean_id}'.")
 
     # VERIFIKASI INTEGRITAS SHA-256 (PASTIKAN SECARA AMAN)
-    if target_ver and target_ver.get("sha256"):
-        expected_sha = str(target_ver.get("sha256", "")).strip().lower()
+    if expected_sha:
         actual_sha = hashlib.sha256(raw_binary).hexdigest().lower()
-        if expected_sha and actual_sha != expected_sha:
+        if actual_sha != expected_sha:
             logger.critical(
                 f"INTEGRITY FAILURE: Firmware preset '{clean_id}' versi '{target_ver.get('version')}' checksum tidak cocok! Expected: {expected_sha}, Actual: {actual_sha}"
             )
