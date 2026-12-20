@@ -746,6 +746,24 @@
                     </button>
                 </form>
             </div>
+            <details style="margin-top:12px; padding:12px 14px; border:1px solid var(--app-border); border-radius:12px; background:var(--app-surface-subtle);">
+                <summary style="cursor:pointer; font-weight:850; font-size:13px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+                    <span>3. Remote Config Profil YouTube Direct Clova (Update Tanpa OTA)</span>
+                    <span style="font-size:11px; font-weight:700; color:var(--app-text-muted);">
+                        {{ clova_yt_profiles.profiles|length if clova_yt_profiles and clova_yt_profiles.profiles else 0 }} profil aktif ({{ clova_yt_profiles.storage_backend if clova_yt_profiles else 'default' }})
+                    </span>
+                </summary>
+                <form method="POST" action="/admin/firmware/clova/yt-profiles" style="margin-top:10px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div style="font-size:11.5px; color:var(--app-text-muted); margin-bottom:8px;">
+                        Speaker Clova (<code>v1.6.3+</code>) otomatis membaca endpoint <code>/api/clova/yt-profiles</code> (ETag/304) saat menyala &amp; saat kena HTTP 403. Ubah JSON di bawah untuk mengganti profil InnerTube tanpa perlu rilis OTA.
+                    </div>
+                    <textarea name="profiles_json" rows="10" class="app-input" style="width:100%; font-family:ui-monospace,Consolas,monospace; font-size:11.5px; line-height:1.45; margin-bottom:8px;" required>{{ clova_yt_profiles_json }}</textarea>
+                    <button type="submit" class="app-button app-button-primary" style="font-size:12px; font-weight:800; padding:7px 14px;">
+                        Simpan Remote Config Profil YouTube Clova
+                    </button>
+                </form>
+            </details>
         </div>
 
         <!-- Tabel Master Preset Firmware -->

@@ -10,7 +10,7 @@ import re
 import urllib.error
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from xiaozhi.core.request_id import new_request_id
 from xiaozhi.database.clova_tokens import MAX_CLOVA_TOKENS
@@ -919,3 +919,33 @@ async def api_clova_playlist_control(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
 
 
+@router.get("/api/clova/yt-profiles")
+async def api_clova_yt_profiles(request: Request):
+    """Read-only Remote Config of YouTube InnerTube client profiles for Clova ON+ Direct playback.
+
+    Served from in-memory cache with ETag/304 support (zero DB queries).
+    """
+    req_id = _req_id(request)
+    from xiaozhi.services.clova_yt_profiles import get_clova_yt_profiles
+
+    cfg = get_clova_yt_profiles()
+    etag = str(cfg.get("etag") or "")
+    inm = (request.headers.get("if-none-match") or "").strip()
+    headers = {
+        "ETag": etag,
+        "Cache-Control": "public, max-age=300",
+        "X-Request-ID": req_id,
+    }
+    if etag and inm == etag:
+        return Response(status_code=304, headers=headers)
+
+    return JSONResponse(
+        {
+            "schema": cfg.get("schema", 1),
+            "updated_at": cfg.get("updated_at", ""),
+            "etag": etag,
+            "profiles": cfg.get("profiles", []),
+            "request_id": req_id,
+        },
+        headers=headers,
+    )

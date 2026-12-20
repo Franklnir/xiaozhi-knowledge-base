@@ -73,13 +73,19 @@ async def admin_approvals_page(request: Request):
     claim_codes = list_claim_codes()
     tutorial_video_id = get_tutorial_video_id(get_store())
     try:
+        import json as _json
         from xiaozhi.routers.clova import _load_clova_ota_latest
         from xiaozhi.services.clova_release_service import get_clova_release_bundle_info
+        from xiaozhi.services.clova_yt_profiles import get_clova_yt_profiles
         clova_ota_latest = _load_clova_ota_latest()
         clova_release_info = get_clova_release_bundle_info()
+        clova_yt_profiles = get_clova_yt_profiles()
+        clova_yt_profiles_json = _json.dumps({"profiles": clova_yt_profiles.get("profiles", [])}, indent=2)
     except Exception:
         clova_ota_latest = {"available": False}
         clova_release_info = {"available": False}
+        clova_yt_profiles = {"profiles": [], "storage_backend": "builtin_default"}
+        clova_yt_profiles_json = "{\"profiles\": []}"
     return render(request, "admin/firmware_approvals.html", {
         "user": user,
         "page": "admin_firmware_approvals",
@@ -90,6 +96,8 @@ async def admin_approvals_page(request: Request):
         "tutorial_video_url": tutorial_video_url(tutorial_video_id),
         "clova_ota_latest": clova_ota_latest,
         "clova_release_info": clova_release_info,
+        "clova_yt_profiles": clova_yt_profiles,
+        "clova_yt_profiles_json": clova_yt_profiles_json,
     })
 
 
@@ -639,3 +647,58 @@ async def admin_clova_release_upload_action(
             detail=str(exc),
         )
         return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal mengunggah paket ZIP Clova.")
+
+
+@router.post("/clova/yt-profiles")
+async def admin_clova_yt_profiles_save_action(
+    request: Request,
+    profiles_json: str = Form(...),
+    csrf_token: str = Form(...),
+):
+    """Update Clova ON+ Direct YouTube InnerTube Remote Config profiles without OTA rebuild."""
+    user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
+    req_id = resolve_request_id(request, prefix="req_clova_ytp")
+    client_ip = request.client.host if request.client else ""
+    try:
+        from xiaozhi.services.clova_yt_profiles import save_clova_yt_profiles
+        saved = save_clova_yt_profiles(profiles_json, admin_user=user, request_id=req_id)
+        names = ", ".join(p["name"] for p in saved.get("profiles", []))
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_update_clova_yt_profiles",
+            status_code=200,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            detail=f"profiles={names} backend={saved.get('storage_backend')}",
+        )
+        return redirect_with_message(
+            "/admin/firmware/approvals",
+            f"[{req_id}] Remote Config profil YouTube Direct Clova disimpan ({len(saved['profiles'])} profil: {names}) ke {saved['storage_backend']}. Speaker Clova akan otomatis memuat profil baru tanpa OTA.",
+        )
+    except ValueError as ve:
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_update_clova_yt_profiles",
+            status_code=400,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="INVALID_CLOVA_YT_PROFILES",
+            detail=str(ve),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal menyimpan profil YouTube Clova: {ve}")
+    except Exception as exc:
+        logger.exception("[%s] Error saving Clova YT profiles", req_id)
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_update_clova_yt_profiles",
+            status_code=500,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="CLOVA_YT_PROFILES_ERROR",
+            detail=str(exc),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal menyimpan Remote Config profil YouTube Clova.")
