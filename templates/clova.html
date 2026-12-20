@@ -154,9 +154,10 @@
                 </div>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--app-border);padding-top:7px;">
-                <div style="font-size:11.5px;color:var(--app-text-muted);">
-                    <strong>Sumber Stream (Khusus Clova):</strong>
-                    <span id="statAudioModeHint">Via Server (MP3 stream)</span>
+                <div style="font-size:11.5px;color:var(--app-text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>Sumber Stream:</strong>
+                    <span id="statAudioModeBadge" class="clova-pill" style="font-size:10.5px;font-weight:800;background:#2563eb;color:#fff;border-color:#2563eb;">VIA SERVER</span>
+                    <span id="statAudioModeHint">MP3 stream + cache server</span>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button type="button" id="btnAudioModeServer" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="setClovaAudioMode('server')">Via Server</button>
@@ -416,21 +417,34 @@ function renderSelectedDevice() {
     const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
+    const modeBadge = document.getElementById('statAudioModeBadge');
     const modeHint = document.getElementById('statAudioModeHint');
     if (btnSrv) {
-        btnSrv.style.borderColor = aMode === 'server' ? '#3b82f6' : '';
-        btnSrv.style.color = aMode === 'server' ? '#3b82f6' : '';
+        btnSrv.disabled = false;
+        btnSrv.textContent = aMode === 'server' ? '✓ Via Server' : 'Via Server';
+        btnSrv.style.background = aMode === 'server' ? '#2563eb' : '';
+        btnSrv.style.borderColor = aMode === 'server' ? '#2563eb' : '';
+        btnSrv.style.color = aMode === 'server' ? '#ffffff' : '';
         btnSrv.style.fontWeight = aMode === 'server' ? '700' : '';
     }
     if (btnClv) {
-        btnClv.style.borderColor = aMode === 'clova' ? '#10b981' : '';
-        btnClv.style.color = aMode === 'clova' ? '#10b981' : '';
+        btnClv.disabled = false;
+        btnClv.textContent = aMode === 'clova' ? '✓ Via Clova (Direct)' : 'Via Clova (Direct)';
+        btnClv.style.background = aMode === 'clova' ? '#059669' : '';
+        btnClv.style.borderColor = aMode === 'clova' ? '#059669' : '';
+        btnClv.style.color = aMode === 'clova' ? '#ffffff' : '';
         btnClv.style.fontWeight = aMode === 'clova' ? '700' : '';
+    }
+    if (modeBadge) {
+        modeBadge.textContent = aMode === 'clova' ? 'MODE: VIA CLOVA' : 'MODE: VIA SERVER';
+        modeBadge.style.background = aMode === 'clova' ? '#059669' : '#2563eb';
+        modeBadge.style.borderColor = aMode === 'clova' ? '#059669' : '#2563eb';
+        modeBadge.style.color = '#ffffff';
     }
     if (modeHint) {
         modeHint.textContent = aMode === 'clova'
-            ? 'Via Clova (Direct Opus 48kHz + auto-fallback Server)'
-            : 'Via Server (MP3 stream + cache server)';
+            ? 'Direct Opus 48kHz dari Wi-Fi Clova (+ auto-fallback Server)'
+            : 'MP3 stream + cache server';
     }
     setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
     setMeter('statStorageBar', 'statStorageText', d ? d.storage_used_mb : 0, d ? d.storage_total_mb : 0);
@@ -605,9 +619,20 @@ function toggleClovaMusicPause() {
     const isPaused = d && d.music_state === 'paused';
     sendCommand({action: isPaused ? 'audio_resume' : 'audio_pause'});
 }
-function setClovaAudioMode(mode) {
+async function setClovaAudioMode(mode) {
     if (mode !== 'server' && mode !== 'clova') return;
-    sendCommand({action: 'set_audio_mode', mode});
+    const btnSrv = document.getElementById('btnAudioModeServer');
+    const btnClv = document.getElementById('btnAudioModeClova');
+    const modeHint = document.getElementById('statAudioModeHint');
+    if (btnSrv) btnSrv.disabled = true;
+    if (btnClv) btnClv.disabled = true;
+    if (modeHint) modeHint.textContent = mode === 'clova' ? '⏳ Mengaktifkan mode Via Clova...' : '⏳ Mengaktifkan mode Via Server...';
+    const res = await sendCommand({action: 'set_audio_mode', mode});
+    if (!res || !res.success) {
+        if (btnSrv) btnSrv.disabled = false;
+        if (btnClv) btnClv.disabled = false;
+        renderDevice();
+    }
 }
 function playClovaTest() {
     sendCommand({action: 'play_test'});
