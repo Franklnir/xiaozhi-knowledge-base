@@ -263,7 +263,10 @@ class PostgresEntitlementsMixin:
                 cur.execute("SELECT * FROM users WHERE role != 'admin' ORDER BY id DESC")
                 rows = cur.fetchall()
 
-        # Get all MCP connection states
+        if not rows:
+            return []
+
+        # Get all MCP connection states once
         try:
             from xiaozhi.services.mcp_service import mcp_connection_states, mcp_state_lock
             with mcp_state_lock:
@@ -271,108 +274,164 @@ class PostgresEntitlementsMixin:
         except ImportError:
             all_mcp_states = {}
 
-        result = []
+        # Bulk-fetch all per-user data in 6 constant queries instead of 7*N N+1 queries
+        mat_counts: Dict[int, tuple[int, int]] = {}
+        relay_counts: Dict[int, int] = {}
+        limits_by_uid: Dict[int, Dict[str, Any]] = {}
+        devices_by_uid: Dict[int, tuple[str, str]] = {}
+        tokens_by_uid: Dict[int, List[Dict[str, Any]]] = {}
+        features_by_uid: Dict[int, Dict[str, Any]] = {}
+
         with self._get_resource_conn(role="admin") as conn:
             with conn.cursor() as cur:
-                for row in rows:
-                    user_id = row["id"]
-                    cur.execute("SELECT COUNT(*) as cnt FROM materials WHERE owner_id = %s", (user_id,))
-                    mat_cnt = cur.fetchone()["cnt"]
-                    cur.execute(
-                        "SELECT COUNT(*) as cnt FROM materials WHERE owner_id = %s AND source_type = %s",
-                        (user_id, LIVE_API_SOURCE_TYPE),
-                    )
-                    api_cnt = cur.fetchone()["cnt"]
-                    cur.execute("SELECT COUNT(*) as cnt FROM relay_rooms WHERE owner_id = %s", (user_id,))
-                    relay_cnt = cur.fetchone()["cnt"]
-                    usage = {"materials": mat_cnt, "live_apis": api_cnt, "relay_rooms": relay_cnt}
+                cur.execute(
+                    """
+                    SELECT owner_id,
+                           COUNT(*) AS mat_cnt,
+                           COUNT(*) FILTER (WHERE source_type = %s) AS api_cnt
+                    FROM materials
+                    GROUP BY owner_id
+                    """,
+                    (LIVE_API_SOURCE_TYPE,),
+                )
+                for r in cur.fetchall():
+                    mat_counts[int(r["owner_id"])] = (int(r["mat_cnt"] or 0), int(r["api_cnt"] or 0))
 
-                    cur.execute("SELECT * FROM user_limits WHERE user_id = %s", (user_id,))
-                    limits_row = cur.fetchone()
-                    limits = dict(USER_LIMIT_DEFAULTS)
-                    if limits_row:
-                        limits = {k: limits_row.get(k, v) for k, v in USER_LIMIT_DEFAULTS.items()}
+                cur.execute("SELECT owner_id, COUNT(*) AS cnt FROM relay_rooms GROUP BY owner_id")
+                for r in cur.fetchall():
+                    relay_counts[int(r["owner_id"])] = int(r["cnt"] or 0)
 
-                    cur.execute(
-                        "SELECT device_id, device_name FROM registered_devices WHERE owner_id = %s ORDER BY id DESC LIMIT 1",
-                        (user_id,),
-                    )
-                    dev_row = cur.fetchone()
-                    device_mac = str(dev_row["device_id"]).upper() if dev_row and dev_row.get("device_id") else ""
-                    device_name = dev_row["device_name"] if dev_row and dev_row.get("device_name") else ""
+                cur.execute("SELECT * FROM user_limits")
+                for r in cur.fetchall():
+                    limits_by_uid[int(r["user_id"])] = {
+                        k: r.get(k, v) for k, v in USER_LIMIT_DEFAULTS.items()
+                    }
 
-                    # Detail 3 slot XiaoZhi tokens
-                    cur.execute(
-                        "SELECT slot_number, device_label, board_mac, token_hash FROM xiaozhi_tokens WHERE user_id = %s ORDER BY slot_number ASC",
-                        (user_id,),
-                    )
-                    tok_rows = cur.fetchall()
-                    user_slots = []
-                    for tr in tok_rows:
-                        s_num = int(tr.get("slot_number", 1) or 1)
-                        s_mac = (tr.get("board_mac") or "").strip().upper()
-                        s_label = tr.get("device_label") or f"Slot {s_num}"
-                        s_hash = tr.get("token_hash", "")
-                        s_state = all_mcp_states.get(f"{user_id}:{s_num}", {})
-                        s_connected = bool(s_state.get("connected", False))
-                        user_slots.append({
-                            "slot_number": s_num,
-                            "device_label": s_label,
-                            "board_mac": s_mac,
-                            "is_locked": bool(s_mac),
-                            "connected": s_connected,
-                            "message": s_state.get("message", ""),
-                            "token_hash": s_hash,
-                        })
+                cur.execute(
+                    """
+                    SELECT DISTINCT ON (owner_id) owner_id, device_id, device_name
+                    FROM registered_devices
+                    ORDER BY owner_id, id DESC
+                    """
+                )
+                for r in cur.fetchall():
+                    mac = str(r["device_id"]).upper() if r.get("device_id") else ""
+                    devices_by_uid[int(r["owner_id"])] = (mac, r.get("device_name") or "")
 
-                    # Fallback MAC address dari slot jika belum ada di registered_devices
-                    if not device_mac and user_slots:
-                        for s_item in user_slots:
-                            if s_item["board_mac"]:
-                                device_mac = s_item["board_mac"]
-                                break
+                cur.execute(
+                    """
+                    SELECT user_id, slot_number, device_label, board_mac, token_hash
+                    FROM xiaozhi_tokens
+                    ORDER BY user_id, slot_number ASC
+                    """
+                )
+                for tr in cur.fetchall():
+                    tokens_by_uid.setdefault(int(tr["user_id"]), []).append(tr)
 
-                    # Active music session
-                    active_session = None
-                    try:
-                        from xiaozhi.services.playback_tracker import playback_tracker
-                        active_session = playback_tracker.get_session_by_user(user_id)
-                        if not active_session and device_mac:
-                            active_session = playback_tracker.get_session_by_mac(device_mac)
-                    except Exception:
-                        pass
-                    is_playing = active_session is not None
-                    current_track = active_session.title if active_session else ""
+                cur.execute("SELECT * FROM feature_settings")
+                for fr in cur.fetchall():
+                    features_by_uid[int(fr["user_id"])] = {
+                        "virtual_smarthome_enabled": bool(fr["virtual_smarthome_enabled"]),
+                        "youtube_music_enabled": bool(fr["youtube_music_enabled"]),
+                        "is_trial": bool(fr.get("is_trial", False)),
+                        "trial_plays_max": int(fr.get("trial_plays_max", 0) or 0),
+                        "trial_plays_used": int(fr.get("trial_plays_used", 0) or 0),
+                        "trial_unlocked_at": (
+                            str(fr.get("trial_unlocked_at") or "") if fr.get("trial_unlocked_at") else None
+                        ),
+                    }
 
-                    # MCP status
-                    mcp_state = all_mcp_states.get(str(user_id), {}) or all_mcp_states.get(f"{user_id}:1", {})
-                    has_token = len(user_slots) > 0
-                    is_connected = any(s["connected"] for s in user_slots) if user_slots else mcp_state.get("connected", False)
+        default_feature_settings = {
+            "virtual_smarthome_enabled": True,
+            "youtube_music_enabled": True,
+            "is_trial": False,
+            "trial_plays_max": 0,
+            "trial_plays_used": 0,
+            "trial_unlocked_at": None,
+        }
 
-                    user_email = (row.get("google_email") or row.get("firebase_email") or row.get("email") or "").strip().lower()
-                    result.append({
-                        "id": user_id,
-                        "username": row["username"],
-                        "email": user_email,
-                        "google_email": row.get("google_email") or "",
-                        "firebase_email": row.get("firebase_email") or "",
-                        "role": row["role"],
-                        "created_at": _format_ts(row.get("created_at")) or "",
-                        "limits": limits,
-                        "usage": usage,
-                        "features": self.get_user_features(user_id),
-                        "device_mac": device_mac,
-                        "device_name": device_name,
-                        "slots": user_slots,
-                        "is_playing": is_playing,
-                        "current_track": current_track,
-                        "mcp_status": {
-                            "has_token": has_token,
-                            "connected": is_connected,
-                            "message": mcp_state.get("message", ""),
-                            "updated_at": mcp_state.get("updated_at", ""),
-                        },
-                    })
+        try:
+            from xiaozhi.services.playback_tracker import playback_tracker
+        except ImportError:
+            playback_tracker = None
+
+        result = []
+        for row in rows:
+            user_id = int(row["id"])
+            mat_cnt, api_cnt = mat_counts.get(user_id, (0, 0))
+            usage = {
+                "materials": mat_cnt,
+                "live_apis": api_cnt,
+                "relay_rooms": relay_counts.get(user_id, 0),
+            }
+            limits = limits_by_uid.get(user_id) or dict(USER_LIMIT_DEFAULTS)
+            device_mac, device_name = devices_by_uid.get(user_id, ("", ""))
+
+            user_slots = []
+            for tr in tokens_by_uid.get(user_id, []):
+                s_num = int(tr.get("slot_number", 1) or 1)
+                s_mac = (tr.get("board_mac") or "").strip().upper()
+                s_label = tr.get("device_label") or f"Slot {s_num}"
+                s_hash = tr.get("token_hash", "")
+                s_state = all_mcp_states.get(f"{user_id}:{s_num}", {})
+                s_connected = bool(s_state.get("connected", False))
+                user_slots.append({
+                    "slot_number": s_num,
+                    "device_label": s_label,
+                    "board_mac": s_mac,
+                    "is_locked": bool(s_mac),
+                    "connected": s_connected,
+                    "message": s_state.get("message", ""),
+                    "token_hash": s_hash,
+                })
+
+            if not device_mac and user_slots:
+                for s_item in user_slots:
+                    if s_item["board_mac"]:
+                        device_mac = s_item["board_mac"]
+                        break
+
+            active_session = None
+            if playback_tracker is not None:
+                try:
+                    active_session = playback_tracker.get_session_by_user(user_id)
+                    if not active_session and device_mac:
+                        active_session = playback_tracker.get_session_by_mac(device_mac)
+                except Exception:
+                    pass
+            is_playing = active_session is not None
+            current_track = active_session.title if active_session else ""
+
+            mcp_state = all_mcp_states.get(str(user_id), {}) or all_mcp_states.get(f"{user_id}:1", {})
+            has_token = len(user_slots) > 0
+            is_connected = any(s["connected"] for s in user_slots) if user_slots else mcp_state.get("connected", False)
+
+            feat_settings = features_by_uid.get(user_id, default_feature_settings)
+            user_email = (row.get("google_email") or row.get("firebase_email") or row.get("email") or "").strip().lower()
+            result.append({
+                "id": user_id,
+                "username": row["username"],
+                "email": user_email,
+                "google_email": row.get("google_email") or "",
+                "firebase_email": row.get("firebase_email") or "",
+                "role": row["role"],
+                "created_at": _format_ts(row.get("created_at")) or "",
+                "limits": limits,
+                "usage": usage,
+                "features": user_feature_summary(feat_settings),
+                "device_mac": device_mac,
+                "device_name": device_name,
+                "slots": user_slots,
+                "is_playing": is_playing,
+                "current_track": current_track,
+                "mcp_status": {
+                    "has_token": has_token,
+                    "connected": is_connected,
+                    "message": mcp_state.get("message", ""),
+                    "updated_at": mcp_state.get("updated_at", ""),
+                },
+            })
+
         result.sort(key=lambda u: (
             0 if u.get("is_playing") else 1,
             0 if u.get("mcp_status", {}).get("connected") else 1,

@@ -1834,19 +1834,38 @@
         return div.innerHTML;
     }
 
-    // Initialize real-time WebSocket & SSE on page load
+    function closeAdminLiveConnections() {
+        if (typeof wsReconnectTimeout !== 'undefined' && wsReconnectTimeout) {
+            clearTimeout(wsReconnectTimeout);
+            wsReconnectTimeout = null;
+        }
+        if (typeof adminWs !== 'undefined' && adminWs) {
+            try { adminWs.onclose = null; adminWs.close(); } catch (e) {}
+            adminWs = null;
+        }
+        if (typeof adminSSE !== 'undefined' && adminSSE) {
+            try { adminSSE.close(); } catch (e) {}
+            adminSSE = null;
+        }
+    }
+    window.addEventListener("pagehide", closeAdminLiveConnections);
+    window.addEventListener("beforeunload", closeAdminLiveConnections);
+
+    // Initialize real-time WebSocket & SSE slightly after first paint so initial navigation feels instant
     document.addEventListener("DOMContentLoaded", function() {
-        initAdminWebSocket();
-        initAdminSSE();
         applyFilters();
+        setTimeout(function() {
+            initAdminWebSocket();
+            initAdminSSE();
+        }, 150);
     });
 
-    // Auto-fallback poll every 5s if WebSocket is closed
+    // Auto-fallback poll every 8s if WebSocket is closed and tab is visible
     setInterval(function() {
-        if (!adminWs || adminWs.readyState !== WebSocket.OPEN) {
+        if (!document.hidden && (!adminWs || adminWs.readyState !== WebSocket.OPEN)) {
             pollActiveStreams();
         }
-    }, 5000);
+    }, 8000);
 </script>
 
 <!-- Modal Riwayat Tautan Board ID (Admin) -->

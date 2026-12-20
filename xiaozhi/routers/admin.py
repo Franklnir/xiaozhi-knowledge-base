@@ -1,7 +1,11 @@
 import asyncio
+import hashlib
+import json
 import logging
 import re
 import secrets
+import threading
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional, Set
 
@@ -32,10 +36,25 @@ router = APIRouter()
 
 # Active admin websocket connections for real-time dashboard sync
 _admin_ws_clients: Set[WebSocket] = set()
+_admin_snapshot_lock = threading.Lock()
+_admin_snapshot_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+_ADMIN_SNAPSHOT_TTL_SEC = 2.5
 
 
-def get_admin_dashboard_snapshot() -> Dict[str, Any]:
-    """Generate complete real-time snapshot of users, streams, and system metrics."""
+def invalidate_admin_snapshot_cache() -> None:
+    with _admin_snapshot_lock:
+        _admin_snapshot_cache["ts"] = 0.0
+        _admin_snapshot_cache["data"] = None
+
+
+def get_admin_dashboard_snapshot(*, force: bool = False) -> Dict[str, Any]:
+    """Generate complete real-time snapshot of users, streams, and system metrics (with short TTL cache)."""
+    now = time.monotonic()
+    if not force:
+        with _admin_snapshot_lock:
+            cached = _admin_snapshot_cache.get("data")
+            if cached is not None and (now - float(_admin_snapshot_cache.get("ts") or 0.0)) < _ADMIN_SNAPSHOT_TTL_SEC:
+                return cached
     store = get_store()
     managed_users = store.list_admin_manageable_users()
 
@@ -100,19 +119,24 @@ def get_admin_dashboard_snapshot() -> Dict[str, Any]:
         "users_stream_today": sum(1 for u in managed_users if u.get("activity_today", {}).get("has_stream")),
     }
 
-    return {
+    snapshot = {
         "users": managed_users,
         "active_streams": active_streams,
         "total_active_streams": len(active_streams),
         "totals": totals,
     }
+    with _admin_snapshot_lock:
+        _admin_snapshot_cache["ts"] = time.monotonic()
+        _admin_snapshot_cache["data"] = snapshot
+    return snapshot
 
 
 async def broadcast_admin_users_update():
     """Broadcast real-time user list and playback update to all connected admin websockets."""
+    invalidate_admin_snapshot_cache()
     if not _admin_ws_clients:
         return
-    snapshot = get_admin_dashboard_snapshot()
+    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=True)
     stale = set()
     for ws in list(_admin_ws_clients):
         try:
@@ -126,7 +150,7 @@ async def broadcast_admin_users_update():
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_page(request: Request):
     admin = require_admin(request)
-    snapshot = get_admin_dashboard_snapshot()
+    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
 
     return render(
         request,
@@ -165,6 +189,7 @@ async def admin_set_limits(
             max_live_apis=max_live_apis,
             max_relay_rooms=max_relay_rooms,
         )
+        invalidate_admin_snapshot_cache()
         return redirect_with_message("/admin", "Batas user berhasil diperbarui.")
     except ValueError as exc:
         return redirect_with_message("/admin", f"Gagal: {exc}")
@@ -234,11 +259,16 @@ async def admin_unlock_trial(
     }
 
 
+def _snapshot_digest(snapshot: Dict[str, Any]) -> str:
+    raw = json.dumps(snapshot, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha1(raw, usedforsecurity=False).hexdigest()
+
+
 @router.get("/admin/api/users-data")
 async def admin_api_users_data(request: Request):
     """REST endpoint for admin user data snapshot (used for initial load and fallback)."""
     require_admin(request)
-    snapshot = get_admin_dashboard_snapshot()
+    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
     return {"success": True, **snapshot}
 
 
@@ -253,22 +283,27 @@ async def admin_users_websocket(websocket: WebSocket):
     await websocket.accept()
     _admin_ws_clients.add(websocket)
     try:
-        # Send initial snapshot immediately upon connection
-        snapshot = get_admin_dashboard_snapshot()
+        # Send initial snapshot (reuses short TTL cache right after GET /admin)
+        snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
+        last_digest = _snapshot_digest(snapshot)
         await websocket.send_json({"type": "init", "data": snapshot})
 
         while True:
             try:
-                # Wait for any client ping or message; tick every 2.5s to keep active stream timers fresh
-                msg = await asyncio.wait_for(websocket.receive_text(), timeout=2.5)
+                # Wait for any client ping or message; tick every 6s (instead of 2.5s) and skip unchanged idle payloads
+                msg = await asyncio.wait_for(websocket.receive_text(), timeout=6.0)
                 if msg == "ping":
                     await websocket.send_json({"type": "pong"})
                 elif msg == "refresh":
-                    snapshot = get_admin_dashboard_snapshot()
+                    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=True)
+                    last_digest = _snapshot_digest(snapshot)
                     await websocket.send_json({"type": "update", "data": snapshot})
             except asyncio.TimeoutError:
-                snapshot = get_admin_dashboard_snapshot()
-                await websocket.send_json({"type": "tick", "data": snapshot})
+                snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
+                cur_digest = _snapshot_digest(snapshot)
+                if cur_digest != last_digest or snapshot.get("active_streams"):
+                    last_digest = cur_digest
+                    await websocket.send_json({"type": "tick", "data": snapshot})
     except WebSocketDisconnect:
         pass
     except Exception:

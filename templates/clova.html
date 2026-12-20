@@ -2565,6 +2565,21 @@ async function revokeOverlayTokenAndRegen() {
 })();
 
 /* ===== SSE Live Stream ===== */
+let clovaEventSource = null;
+function closeClovaLiveConnections() {
+    if (clovaEventSource) {
+        try { clovaEventSource.close(); } catch (e) {}
+        clovaEventSource = null;
+    }
+    if (fallbackPollTimer) { clearInterval(fallbackPollTimer); fallbackPollTimer = null; }
+    if (typeof clovaGatePollTimer !== 'undefined' && clovaGatePollTimer) {
+        clearInterval(clovaGatePollTimer);
+        clovaGatePollTimer = null;
+    }
+}
+window.addEventListener('pagehide', closeClovaLiveConnections);
+window.addEventListener('beforeunload', closeClovaLiveConnections);
+
 function startClovaSSE() {
     const badge = document.getElementById('clovaSseBadge');
     if (!SSE_STREAM_TOKEN || typeof EventSource === 'undefined') {
@@ -2572,7 +2587,11 @@ function startClovaSSE() {
         fallbackPollTimer = setInterval(refreshClovaStatus, 30000);
         return;
     }
+    if (clovaEventSource) {
+        try { clovaEventSource.close(); } catch (e) {}
+    }
     const es = new EventSource('/api/events/stream?token=' + encodeURIComponent(SSE_STREAM_TOKEN));
+    clovaEventSource = es;
     es.addEventListener('connected', () => {
         if (badge) { badge.textContent = 'SSE: Live'; badge.style.color = '#059669'; }
         if (fallbackPollTimer) { clearInterval(fallbackPollTimer); fallbackPollTimer = null; }
