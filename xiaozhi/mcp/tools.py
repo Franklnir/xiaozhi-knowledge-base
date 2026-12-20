@@ -6,7 +6,7 @@ import uuid
 from typing import Literal, Optional
 
 from xiaozhi.core.utils import is_generic_playlist_query
-from xiaozhi.mcp.context import mcp_active_owner_ctx, mcp_active_slot_ctx
+from xiaozhi.mcp.context import mcp_active_mac_ctx, mcp_active_owner_ctx, mcp_active_slot_ctx
 from xiaozhi.database.research_store import ResearchStore
 from xiaozhi.services.research_workspace import research_history_reply
 
@@ -198,6 +198,8 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                         },
                         "instructions": instructions,
                     }
+                    from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
+                    apply_clova_playback_instructions(response, owner_id, title, active_mac=mcp_active_mac_ctx.get())
                     record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query, "source": "playlist"}, response)
                     return response
 
@@ -249,6 +251,13 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     store.queue_audio_command(owner_id, title=np.get("title", ""), stream_url=full_stream, video_url=np.get("video_url", ""), duration=np.get("duration", ""), video_id=np.get("video_id", ""))
                 except Exception:
                     logger.warning("Failed to queue audio for ESP32")
+            from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
+            apply_clova_playback_instructions(
+                response,
+                owner_id,
+                results[0].get("title", ""),
+                active_mac=mcp_active_mac_ctx.get(),
+            )
             record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
             return response
         except ValueError as exc:
@@ -392,7 +401,7 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
         except Exception as exc:
             logger.warning("Failed to queue confirmed video audio: %s", type(exc).__name__)
             return {"success": False, "message": "Audio video gagal masuk antrean. Silakan cari ulang videonya."}
-        return {
+        resp = {
             "success": True, "title": video["title"], "url": video["url"],
             "video_id": video_id, "playback_queued": True,
             "message": "Pilihan dikonfirmasi. Jalankan pemutaran perangkat sekarang.",
@@ -403,6 +412,8 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 "Jika tool perangkat gagal atau tidak tersedia, sampaikan bahwa audio belum mulai."
             ),
         }
+        from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
+        return apply_clova_playback_instructions(resp, owner, video["title"], active_mac=mcp_active_mac_ctx.get())
 
     @mcp_server.tool()
     def inspect_youtube_video(query: str, auto_save_requested: bool = False) -> dict:
@@ -1041,6 +1052,8 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 },
                 "instructions": instructions,
             }
+            from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
+            apply_clova_playback_instructions(response, owner_id, title, active_mac=mcp_active_mac_ctx.get())
             record_mcp_tool_history(owner_id, "play_playlist_song", query, {"query": query}, response)
             return response
         except Exception as exc:

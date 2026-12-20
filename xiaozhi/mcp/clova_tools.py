@@ -36,6 +36,55 @@ def _gateway_get_clova_status(owner_id: int, request_id: str = "") -> dict:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def is_clova_playback_target(owner_id: int | None, active_mac: str | None = None) -> bool:
+    """Return True if the active playback target for owner_id is an online Clova ON+ speaker.
+
+    Fails closed (returns False) on any network/timeout error or when active_mac belongs
+    to a different device (e.g. ESP32), so ESP32 playback instructions are never altered.
+    """
+    if not owner_id:
+        return False
+    try:
+        url = f"{_gateway_base_url()}/api/internal/clova/status?owner_id={int(owner_id)}"
+        req = urllib.request.Request(url, headers=_internal_headers(), method="GET")
+        with urllib.request.urlopen(req, timeout=1.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        devices = [d for d in (data.get("devices") or []) if d.get("online", True)]
+        if not devices:
+            return False
+        norm_active = (active_mac or "").strip().lower()
+        if norm_active:
+            clova_macs = {str(d.get("mac") or "").strip().lower() for d in devices if d.get("mac")}
+            if clova_macs:
+                return norm_active in clova_macs
+        return True
+    except Exception:
+        return False
+
+
+def apply_clova_playback_instructions(
+    response: dict,
+    owner_id: int | None,
+    title: str,
+    active_mac: str | None = None,
+) -> dict:
+    """Replace ESP32 self.audio.play_youtube instructions when target is an online Clova ON+ speaker
+    so Xiaozhi.me LLM does not fall back to built-in server play_music."""
+    if not is_clova_playback_target(owner_id, active_mac=active_mac):
+        return response
+    clean_title = (title or "lagu").strip()
+    response["playback_target"] = "clova"
+    response["message"] = (
+        f"Lagu '{clean_title}' sudah otomatis dikirim dan sedang diputar langsung di speaker Clova ON+."
+    )
+    response["instructions"] = (
+        f"Lagu '{clean_title}' sudah otomatis dikirim dan diputar langsung di speaker Clova ON+. "
+        "JANGAN panggil `self.audio.play_youtube`, JANGAN panggil `play_music`, dan JANGAN panggil tool musik lainnya. "
+        f"Cukup konfirmasi singkat ke pengguna bahwa '{clean_title}' sudah diputar."
+    )
+    return response
+
+
 def _gateway_get_clova_logs(owner_id: int, mac: str = "", request_id: str = "") -> dict:
     q = f"owner_id={int(owner_id)}"
     if mac:
