@@ -269,19 +269,37 @@
         </div>
 
         <div style="padding-top:12px;border-top:1px solid var(--app-border);">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:15px;font-weight:800;">Update Komponen OTA (~2,3 MB)</h2>
-                <span class="clova-pill">HTTPS + SHA-256</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+                <h2 style="margin:0;font-size:15px;font-weight:800;">Update Firmware OTA (1-Klik)</h2>
+                <span id="otaStatusBadge" class="clova-pill">Memeriksa versi...</span>
             </div>
-            <div style="display:grid;gap:8px;">
-                <select id="otaComponent" class="app-input" style="font-size:12.5px;padding:7px 10px;">
-                    <option value="clova-xiaozhi-rs">clova-xiaozhi-rs (Binary Utama ~2,36 MB)</option>
-                    <option value="clova-agent">clova-agent (Agen MQTT &amp; Tombol Power 3x)</option>
-                </select>
-                <input id="otaUrl" type="url" class="app-input" placeholder="https://xiaozhiscig.biz.id/downloads/clova-xiaozhi-rs.bin" style="font-size:12.5px;padding:7px 10px;">
-                <input id="otaSha256" type="text" class="app-input" placeholder="SHA-256 checksum (64 karakter hex)" maxlength="64" style="font-family:monospace;font-size:12px;padding:7px 10px;">
-                <button type="button" class="app-button" style="font-size:12.5px;padding:8px 12px;border-color:#f59e0b;color:#d97706;font-weight:800;" onclick="sendClovaOta()">Kirim Perintah OTA ke Clova</button>
+            <div id="otaOneClickBox" style="background:var(--app-surface-2, rgba(15,23,42,0.04));border:1px solid var(--app-border);border-radius:10px;padding:12px;display:grid;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;">
+                    <span>Clova Saat Ini: <strong id="otaCurVer">-</strong></span>
+                    <span>Terbaru di Server: <strong id="otaLatestVer">-</strong></span>
+                </div>
+                <div id="otaReleaseNotes" style="font-size:12px;color:var(--app-text-muted);line-height:1.45;">
+                    Memuat informasi rilis OTA dari server...
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button id="btnOneClickOta" type="button" class="app-button" style="flex:1;font-size:13px;padding:9px 14px;font-weight:800;border-color:#10b981;color:#10b981;" disabled onclick="triggerOneClickOta()">
+                        Update Firmware (OTA)
+                    </button>
+                    <button type="button" class="app-button" style="font-size:12px;padding:9px 12px;" onclick="fetchClovaOtaLatest()">Cek Ulang</button>
+                </div>
             </div>
+            <details style="margin-top:10px;">
+                <summary style="cursor:pointer;font-size:12px;color:var(--app-text-muted);font-weight:600;user-select:none;">Mode Manual OTA (Admin / URL Khusus)</summary>
+                <div style="display:grid;gap:8px;margin-top:8px;">
+                    <select id="otaComponent" class="app-input" style="font-size:12.5px;padding:7px 10px;">
+                        <option value="clova-agent">clova-agent (Agen Utama, Audio, Tombol &amp; OTA)</option>
+                        <option value="clova-xiaozhi-rs">clova-xiaozhi-rs (Binary Voice Client ~2,36 MB)</option>
+                    </select>
+                    <input id="otaUrl" type="url" class="app-input" placeholder="https://xiaozhiscig.biz.id/api/clova/ota/download/clova-agent" style="font-size:12.5px;padding:7px 10px;">
+                    <input id="otaSha256" type="text" class="app-input" placeholder="SHA-256 checksum (64 karakter hex)" maxlength="64" style="font-family:monospace;font-size:12px;padding:7px 10px;">
+                    <button type="button" class="app-button" style="font-size:12.5px;padding:8px 12px;border-color:#f59e0b;color:#d97706;font-weight:800;" onclick="sendClovaOta()">Kirim Perintah OTA Manual</button>
+                </div>
+            </details>
         </div>
     </div>
 </div>
@@ -368,6 +386,7 @@ function renderSelectedDevice() {
     document.getElementById('statSsid').textContent = d ? (d.ssid || '-') : '-';
     document.getElementById('statRssi').textContent = (d && d.rssi) ? `${d.rssi} dBm` : '-';
     document.getElementById('statFw').textContent = d ? (d.fw_version || '-') : '-';
+    if (typeof renderOtaPanel === 'function') renderOtaPanel();
     document.getElementById('statUptime').textContent = d ? fmtUptime(d.uptime_sec) : '-';
     document.getElementById('clovaTransportBadge').textContent = d ? (d.transport || 'ws').toUpperCase() : 'OFFLINE';
 
@@ -692,6 +711,99 @@ function resetClovaWifi() {
     if (!confirm('Reset Wi-Fi Clova ' + d.mac + ' ke hotspot Clova-Xiaozhi-Setup (tanpa password, lampu ungu)?')) return;
     sendCommand({action: 'reset_wifi', confirmed: true});
 }
+let clovaOtaLatest = null;
+
+function normalizeVer(v) {
+    return String(v || '').trim().replace(/^v/i, '');
+}
+
+async function fetchClovaOtaLatest() {
+    try {
+        const r = await fetch('/api/clova/ota/latest', {credentials: 'same-origin'});
+        clovaOtaLatest = await r.json();
+    } catch (e) {
+        clovaOtaLatest = {available: false, reason: 'Gagal memuat info OTA dari server.'};
+    }
+    renderOtaPanel();
+}
+
+function renderOtaPanel() {
+    const d = activeDevice();
+    const curEl = document.getElementById('otaCurVer');
+    const latEl = document.getElementById('otaLatestVer');
+    const badgeEl = document.getElementById('otaStatusBadge');
+    const notesEl = document.getElementById('otaReleaseNotes');
+    const btnEl = document.getElementById('btnOneClickOta');
+    if (!curEl || !latEl || !badgeEl || !notesEl || !btnEl) return;
+
+    const curRaw = d && d.fw_version ? d.fw_version : '';
+    const curNorm = normalizeVer(curRaw);
+    curEl.textContent = curNorm ? ('v' + curNorm) : (d ? '-' : 'Offline');
+
+    if (!clovaOtaLatest || !clovaOtaLatest.available) {
+        latEl.textContent = '-';
+        badgeEl.textContent = 'Belum Ada Rilis';
+        badgeEl.style.background = '';
+        badgeEl.style.color = '';
+        notesEl.textContent = (clovaOtaLatest && clovaOtaLatest.reason) || 'Belum ada firmware OTA di server.';
+        btnEl.disabled = true;
+        btnEl.textContent = 'Update OTA Belum Tersedia';
+        return;
+    }
+
+    const latNorm = normalizeVer(clovaOtaLatest.version);
+    latEl.textContent = `v${latNorm} (${clovaOtaLatest.size_mb || '?'} MB)`;
+    const notes = clovaOtaLatest.notes ? `Catatan: ${clovaOtaLatest.notes}` : `Komponen: ${clovaOtaLatest.component} (HTTPS + SHA-256 terverifikasi)`;
+    notesEl.textContent = notes;
+
+    if (!d) {
+        badgeEl.textContent = 'Clova Offline';
+        badgeEl.style.background = '';
+        badgeEl.style.color = '';
+        btnEl.disabled = true;
+        btnEl.textContent = `Update ke v${latNorm} (Clova Offline)`;
+        return;
+    }
+
+    const isSame = curNorm && curNorm === latNorm;
+    btnEl.disabled = false;
+    if (isSame) {
+        badgeEl.textContent = '✓ Sudah Versi Terbaru';
+        badgeEl.style.background = '#10b981';
+        badgeEl.style.color = '#ffffff';
+        btnEl.style.background = '';
+        btnEl.style.color = '#10b981';
+        btnEl.style.borderColor = '#10b981';
+        btnEl.textContent = `Pasang Ulang v${latNorm} (OTA)`;
+    } else {
+        badgeEl.textContent = `Tersedia v${latNorm}`;
+        badgeEl.style.background = '#f59e0b';
+        badgeEl.style.color = '#ffffff';
+        btnEl.style.background = '#10b981';
+        btnEl.style.color = '#ffffff';
+        btnEl.style.borderColor = '#10b981';
+        btnEl.textContent = `Update Firmware ke v${latNorm} (OTA)`;
+    }
+}
+
+async function triggerOneClickOta() {
+    const d = activeDevice();
+    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    if (!clovaOtaLatest || !clovaOtaLatest.available) return setMsg('Rilis OTA belum tersedia di server.', false);
+    const v = normalizeVer(clovaOtaLatest.version);
+    if (!confirm(`Update Clova ON+ (${d.mac}) ke firmware v${v} (${clovaOtaLatest.component}, ${clovaOtaLatest.size_mb} MB) via OTA?\n\nClova akan mengunduh, memverifikasi SHA-256, dan restart otomatis (~15 detik).`)) return;
+    const btn = document.getElementById('btnOneClickOta');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengirim Update OTA ke Clova...'; }
+    await sendCommand({
+        action: 'ota',
+        confirmed: true,
+        component: clovaOtaLatest.component,
+        url: clovaOtaLatest.url,
+        sha256: clovaOtaLatest.sha256
+    });
+    setTimeout(() => { renderOtaPanel(); refreshClovaStatus(); }, 4000);
+}
+
 function sendClovaOta() {
     const component = document.getElementById('otaComponent').value;
     const url = document.getElementById('otaUrl').value.trim();
@@ -908,6 +1020,7 @@ function startClovaSSE() {
 renderMqttTokens();
 renderSelectedDevice();
 renderUnclaimed();
+fetchClovaOtaLatest();
 fetchClovaLogs();
 startClovaSSE();
 </script>

@@ -1,13 +1,15 @@
 """Web UI, JSON API, and MQTT Token routes for Clova ON+ smart speaker management."""
 
+import hashlib
 import hmac
 import json
 import logging
 import os
+from pathlib import Path
 import urllib.error
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from xiaozhi.core.request_id import new_request_id
 from xiaozhi.database.clova_tokens import MAX_CLOVA_TOKENS
@@ -480,3 +482,112 @@ async def api_internal_clova_mqtt_auth(request: Request):
         "topic_prefix": record["topic_prefix"],
         "mac": record["mac"],
     })
+
+
+_CLOVA_OTA_ALLOWED_COMPONENTS = {
+    "clova-agent": "clova-agent",
+    "clova-xiaozhi-rs": "clova-xiaozhi-rs",
+}
+
+
+def _clova_ota_dir() -> Path:
+    raw = (os.getenv("CLOVA_OTA_DIR") or "").strip()
+    if raw:
+        return Path(raw)
+    return Path("data") / "clova_ota"
+
+
+def _sha256_and_verify_elf(file_path: Path) -> tuple[str, int] | None:
+    if not file_path.is_file():
+        return None
+    size = file_path.stat().st_size
+    if size <= 4 or size > 16 * 1024 * 1024:
+        return None
+    h = hashlib.sha256()
+    with file_path.open("rb") as f:
+        head = f.read(4)
+        if head != b"\x7fELF":
+            return None
+        h.update(head)
+        while True:
+            chunk = f.read(262144)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest(), size
+
+
+def _load_clova_ota_latest() -> dict:
+    ota_dir = _clova_ota_dir()
+    manifest_path = ota_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return {"available": False, "reason": "Belum ada rilis OTA Clova di server."}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            return {"available": False, "reason": "Manifest OTA tidak valid."}
+    except Exception as exc:
+        logger.warning("Failed reading clova OTA manifest: %s", exc)
+        return {"available": False, "reason": "Gagal membaca manifest OTA."}
+
+    component = str(manifest.get("component") or "clova-agent").strip()
+    if component not in _CLOVA_OTA_ALLOWED_COMPONENTS:
+        return {"available": False, "reason": "Komponen OTA tidak didukung."}
+
+    bin_path = ota_dir / _CLOVA_OTA_ALLOWED_COMPONENTS[component]
+    verified = _sha256_and_verify_elf(bin_path)
+    if not verified:
+        return {"available": False, "reason": f"Binary OTA '{component}' belum tersedia atau bukan ELF valid."}
+
+    actual_sha, size_bytes = verified
+    manifest_sha = str(manifest.get("sha256") or "").strip().lower()
+    if manifest_sha and manifest_sha != actual_sha:
+        logger.error("Clova OTA SHA-256 mismatch for %s: manifest=%s actual=%s", component, manifest_sha, actual_sha)
+        return {"available": False, "reason": "Checksum binary OTA di server tidak cocok."}
+
+    version = str(manifest.get("version") or "").strip() or "unknown"
+    base_url = _default_cloud_url()
+    return {
+        "available": True,
+        "version": version,
+        "component": component,
+        "url": f"{base_url}/api/clova/ota/download/{component}",
+        "sha256": actual_sha,
+        "size_bytes": size_bytes,
+        "size_mb": f"{size_bytes / (1024 * 1024):.2f}",
+        "notes": str(manifest.get("notes") or "").strip(),
+        "updated_at": str(manifest.get("updated_at") or "").strip(),
+    }
+
+
+@router.get("/api/clova/ota/latest")
+async def api_clova_ota_latest(request: Request):
+    """Return latest verified Clova ON+ OTA release metadata for 1-click update on /clova."""
+    require_user(request)
+    req_id = _req_id(request)
+    info = _load_clova_ota_latest()
+    info["request_id"] = req_id
+    return JSONResponse(info)
+
+
+@router.get("/api/clova/ota/download/{component}")
+async def api_clova_ota_download(component: str, request: Request):
+    """Serve verified Clova ON+ ARM64 ELF binary over HTTPS for device PerformSafeOTA."""
+    comp = str(component or "").strip()
+    if comp not in _CLOVA_OTA_ALLOWED_COMPONENTS:
+        return JSONResponse({"error": "component not allowed"}, status_code=404)
+    bin_path = _clova_ota_dir() / _CLOVA_OTA_ALLOWED_COMPONENTS[comp]
+    verified = _sha256_and_verify_elf(bin_path)
+    if not verified:
+        return JSONResponse({"error": "binary not found"}, status_code=404)
+    actual_sha, _ = verified
+    return FileResponse(
+        path=str(bin_path),
+        media_type="application/octet-stream",
+        filename=comp,
+        headers={
+            "X-Clova-OTA-SHA256": actual_sha,
+            "Cache-Control": "no-store",
+        },
+    )
+
