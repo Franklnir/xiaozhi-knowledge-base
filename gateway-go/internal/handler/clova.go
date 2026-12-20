@@ -28,10 +28,15 @@ type ClovaHandler struct {
 	mqttPub       ClovaMQTTPublisher
 	tokenVerifier ClovaTokenVerifier
 	audioStore    *store.AudioStore
+	playlists     *clovaPlaylistManager
 }
 
 func NewClovaHandler(cfg *config.Config, deviceHub *hub.DeviceHub) *ClovaHandler {
-	return &ClovaHandler{cfg: cfg, deviceHub: deviceHub}
+	return &ClovaHandler{
+		cfg:       cfg,
+		deviceHub: deviceHub,
+		playlists: newClovaPlaylistManager(),
+	}
 }
 
 func (h *ClovaHandler) AttachAudioStore(audioStore *store.AudioStore) {
@@ -86,11 +91,16 @@ func (h *ClovaHandler) HandleClovaStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	devices := h.deviceHub.ListByOwner(ownerID, "clova")
+	plStates := make(map[string]ClovaPlaylistStateSnapshot, len(devices))
+	for _, dev := range devices {
+		plStates[dev.MAC] = h.GetClovaPlaylistState(ownerID, dev.MAC)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":    true,
-		"request_id": reqID,
-		"count":      len(devices),
-		"devices":    devices,
+		"success":         true,
+		"request_id":      reqID,
+		"count":           len(devices),
+		"devices":         devices,
+		"playlist_states": plStates,
 	})
 }
 
@@ -136,23 +146,28 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		OwnerID   int64  `json:"owner_id"`
-		MAC       string `json:"mac"`
-		Action    string `json:"action"`
-		Confirmed bool   `json:"confirmed"`
-		Volume    *int   `json:"volume,omitempty"`
-		EQ        []int  `json:"eq,omitempty"`
-		LED       string `json:"led,omitempty"`
-		Muted     *bool  `json:"muted,omitempty"`
-		Enabled   *bool  `json:"enabled,omitempty"`
-		Mode      string `json:"mode,omitempty"`
-		Lines     int    `json:"lines,omitempty"`
-		Component string `json:"component,omitempty"`
-		URL       string `json:"url,omitempty"`
-		SHA256    string `json:"sha256,omitempty"`
-		WaitAck   *bool  `json:"wait_ack,omitempty"`
+		OwnerID      int64                `json:"owner_id"`
+		MAC          string               `json:"mac"`
+		Action       string               `json:"action"`
+		Confirmed    bool                 `json:"confirmed"`
+		Volume       *int                 `json:"volume,omitempty"`
+		EQ           []int                `json:"eq,omitempty"`
+		LED          string               `json:"led,omitempty"`
+		Muted        *bool                `json:"muted,omitempty"`
+		Enabled      *bool                `json:"enabled,omitempty"`
+		Mode         string               `json:"mode,omitempty"`
+		Lines        int                  `json:"lines,omitempty"`
+		Component    string               `json:"component,omitempty"`
+		URL          string               `json:"url,omitempty"`
+		SHA256       string               `json:"sha256,omitempty"`
+		WaitAck      *bool                `json:"wait_ack,omitempty"`
+		Tracks       []ClovaPlaylistTrack `json:"tracks,omitempty"`
+		StartTrackID int64                `json:"start_track_id,omitempty"`
+		StartIndex   int                  `json:"start_index,omitempty"`
+		Shuffle      *bool                `json:"shuffle,omitempty"`
+		RepeatCount  *int                 `json:"repeat_count,omitempty"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json", "request_id": reqID})
 		return
 	}
@@ -162,6 +177,84 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	}
 
 	action := strings.ToLower(strings.TrimSpace(req.Action))
+	// Clova-only Direct Playlist actions (strictly isolated from ESP32 audio_queue)
+	if action == "playlist_play" || action == "playlist_next" || action == "playlist_prev" || action == "playlist_mode" {
+		targetMAC := store.NormalizeMAC(req.MAC)
+		ownedDev, owned := h.deviceHub.FindOwnedClova(req.OwnerID, targetMAC)
+		if !owned {
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"success":    false,
+				"error":      "clova device not connected for this owner",
+				"request_id": reqID,
+			})
+			return
+		}
+		switch action {
+		case "playlist_play":
+			if len(req.Tracks) == 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "playlist kosong", "request_id": reqID})
+				return
+			}
+			shuf := false
+			if req.Shuffle != nil {
+				shuf = *req.Shuffle
+			}
+			rep := 1
+			if req.RepeatCount != nil {
+				rep = clampClovaRepeat(*req.RepeatCount)
+			}
+			snap, transport, sent := h.StartClovaDirectPlaylist(req.OwnerID, ownedDev.MAC, req.Tracks, req.StartTrackID, req.StartIndex, shuf, rep, reqID)
+			if !sent {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": "gagal mengirim lagu playlist ke Clova", "request_id": reqID})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":        true,
+				"verified":       true,
+				"request_id":     reqID,
+				"mac":            ownedDev.MAC,
+				"action":         action,
+				"transport":      transport,
+				"playlist_state": snap,
+			})
+			return
+		case "playlist_next", "playlist_prev":
+			delta := 1
+			if action == "playlist_prev" {
+				delta = -1
+			}
+			snap, transport, ok, errMsg := h.StepClovaDirectPlaylist(req.OwnerID, ownedDev.MAC, delta, reqID)
+			if !ok {
+				writeJSON(w, http.StatusConflict, map[string]any{"success": false, "error": errMsg, "request_id": reqID})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":        true,
+				"verified":       true,
+				"request_id":     reqID,
+				"mac":            ownedDev.MAC,
+				"action":         action,
+				"transport":      transport,
+				"playlist_state": snap,
+			})
+			return
+		case "playlist_mode":
+			snap, ok := h.UpdateClovaDirectPlaylistMode(req.OwnerID, ownedDev.MAC, req.Shuffle, req.RepeatCount)
+			if !ok {
+				writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "belum ada sesi playlist Clova yang aktif", "request_id": reqID})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success":        true,
+				"verified":       true,
+				"request_id":     reqID,
+				"mac":            ownedDev.MAC,
+				"action":         action,
+				"playlist_state": snap,
+			})
+			return
+		}
+	}
 	cmdObj := map[string]any{
 		"type":       "clova_cmd",
 		"action":     action,
@@ -288,6 +381,9 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			"request_id": reqID,
 		})
 		return
+	}
+	if action == "audio_stop" {
+		h.StopClovaPlaylist(req.OwnerID, ownedDev.MAC)
 	}
 
 	waitAck := true

@@ -557,6 +557,65 @@
     font-size: 12px;
     padding: 9px 11px;
 }
+
+/* Clova Direct Playlist Panel (shown ONLY in Via Clova Direct mode) */
+.clova-direct-pl-panel {
+    display: none;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--app-border);
+}
+.clova-direct-pl-panel.is-visible { display: block; }
+.clova-direct-pl-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.clova-direct-pl-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.clova-direct-pl-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+.clova-direct-pl-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 8px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+    cursor: pointer;
+    font-size: 12.5px;
+    transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.clova-direct-pl-item:hover { border-color: #10b981; transform: translateY(-1px); }
+.clova-direct-pl-item.is-active {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.12);
+    font-weight: 700;
+}
+.clova-direct-pl-item-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
 </style>
 
 <div id="clovaPageShell" class="clova-page-shell">
@@ -642,6 +701,33 @@
                 <div class="clova-player-divider"></div>
                 <button type="button" id="btnAudioModeServer" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('server')">Via Server</button>
                 <button type="button" id="btnAudioModeClova" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('clova')">Via Clova (Direct)</button>
+            </div>
+        </div>
+
+        <!-- Direct-only Playlist Panel (visible ONLY when audio_mode === 'clova', 100% isolated from ESP32) -->
+        <div id="clovaDirectPlaylistPanel" class="clova-direct-pl-panel">
+            <div class="clova-direct-pl-bar">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">Playlist Direct Clova</strong>
+                    <span id="clovaPlStatusPill" class="clova-pill" style="font-size:10.5px;">Siap · Ulang 1x</span>
+                </div>
+                <div class="clova-direct-pl-controls">
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;" onclick="stepClovaPlaylist('prev')">Prev</button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;" onclick="stepClovaPlaylist('next')">Next</button>
+                    <button type="button" id="btnClovaPlShuffle" class="app-button" style="font-size:11.5px;padding:5px 10px;font-weight:700;" onclick="toggleClovaPlaylistShuffle()">Acak: OFF</button>
+                    <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--app-text-muted);">
+                        Ulang:
+                        <select id="clovaPlRepeatSelect" class="app-input" style="padding:4px 8px;font-size:11.5px;width:auto;" onchange="onClovaPlaylistRepeatChange()">
+                            {% for n in range(1, 11) %}
+                            <option value="{{ n }}">{{ n }}x</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button type="button" class="app-button" style="font-size:11px;padding:5px 9px;" onclick="fetchClovaDirectPlaylist()">Muat Ulang</button>
+                </div>
+            </div>
+            <div id="clovaDirectPlaylistList" class="clova-direct-pl-list">
+                <div style="font-size:12px;color:var(--app-text-muted);">Memuat daftar playlist...</div>
             </div>
         </div>
     </div>
@@ -962,6 +1048,11 @@ let clovaState = {
     unclaimed: {{ clova_unclaimed|tojson }},
     tokens: {{ clova_mqtt_tokens|tojson }},
     mcpSync: {{ clova_mcp_sync|default({})|tojson }},
+    playlistStates: {{ clova_playlist_states|default({})|tojson }},
+    playlistTracks: [],
+    playlistLoaded: false,
+    plShuffle: false,
+    plRepeat: 1,
     selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
 };
 let fallbackPollTimer = null;
@@ -1346,6 +1437,7 @@ function renderSelectedDevice() {
     if (mPauseBtn) mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
 
     const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
+    if (typeof renderClovaDirectPlaylistVisibility === 'function') renderClovaDirectPlaylistVisibility(aMode, d);
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
     const modeBadge = document.getElementById('statAudioModeBadge');
@@ -1453,6 +1545,7 @@ async function refreshClovaStatus() {
         if (j.success) {
             clovaState.devices = j.devices || [];
             clovaState.unclaimed = j.unclaimed || [];
+            if (j.playlist_states) clovaState.playlistStates = j.playlist_states;
             if (j.mcp_mac_sync) clovaState.mcpSync = j.mcp_mac_sync;
             if (!clovaState.selectedMac && clovaState.devices[0]) clovaState.selectedMac = clovaState.devices[0].mac;
             renderSelectedDevice();
@@ -2192,10 +2285,183 @@ function startClovaSSE() {
             }
         } catch (e) {}
     });
+    es.addEventListener('clova_playlist_state', (ev) => {
+        try {
+            const st = JSON.parse(ev.data || '{}');
+            if (st && st.mac) {
+                clovaState.playlistStates[st.mac] = st;
+                const cur = activeDevice();
+                if (cur && cur.mac === st.mac) {
+                    clovaState.plShuffle = !!st.shuffle;
+                    clovaState.plRepeat = Math.max(1, Math.min(10, parseInt(st.repeat_count, 10) || 1));
+                    renderClovaDirectPlaylist();
+                }
+            }
+        } catch (e) {}
+    });
     es.onerror = () => {
         if (badge) { badge.textContent = 'SSE: Reconnecting...'; badge.style.color = '#d97706'; }
         if (!fallbackPollTimer) fallbackPollTimer = setInterval(refreshClovaStatus, 30000);
     };
+}
+
+/* ===== Clova Direct Playlist (100% isolated from ESP32, shown ONLY in Direct mode) ===== */
+function currentClovaPlState() {
+    const d = activeDevice();
+    if (!d) return null;
+    return (clovaState.playlistStates && clovaState.playlistStates[d.mac]) || null;
+}
+function renderClovaDirectPlaylistVisibility(audioMode, dev) {
+    const panel = document.getElementById('clovaDirectPlaylistPanel');
+    if (!panel) return;
+    const isDirect = audioMode === 'clova';
+    panel.classList.toggle('is-visible', isDirect);
+    if (isDirect) {
+        const st = dev && clovaState.playlistStates ? clovaState.playlistStates[dev.mac] : null;
+        if (st && st.repeat_count) {
+            clovaState.plShuffle = !!st.shuffle;
+            clovaState.plRepeat = Math.max(1, Math.min(10, parseInt(st.repeat_count, 10) || 1));
+        }
+        if (!clovaState.playlistLoaded) {
+            fetchClovaDirectPlaylist();
+        } else {
+            renderClovaDirectPlaylist();
+        }
+    }
+}
+async function fetchClovaDirectPlaylist() {
+    try {
+        const r = await fetch('/api/clova/playlist', {credentials: 'same-origin'});
+        const j = await r.json();
+        if (j.success) {
+            clovaState.playlistTracks = j.tracks || [];
+            clovaState.playlistLoaded = true;
+            renderClovaDirectPlaylist();
+        }
+    } catch (e) {}
+}
+function renderClovaDirectPlaylist() {
+    const listEl = document.getElementById('clovaDirectPlaylistList');
+    const pillEl = document.getElementById('clovaPlStatusPill');
+    const shufBtn = document.getElementById('btnClovaPlShuffle');
+    const repSel = document.getElementById('clovaPlRepeatSelect');
+    const st = currentClovaPlState();
+    const shuf = st && st.active ? !!st.shuffle : !!clovaState.plShuffle;
+    const rep = st && st.repeat_count ? Math.max(1, Math.min(10, parseInt(st.repeat_count, 10) || 1)) : clovaState.plRepeat;
+    const curRep = st && st.current_repeat ? st.current_repeat : 1;
+
+    if (shufBtn) {
+        shufBtn.textContent = shuf ? 'Acak: ON' : 'Acak: OFF';
+        shufBtn.style.borderColor = shuf ? '#10b981' : '';
+        shufBtn.style.color = shuf ? '#10b981' : '';
+    }
+    if (repSel && String(repSel.value) !== String(rep)) {
+        repSel.value = String(rep);
+    }
+    if (pillEl) {
+        if (st && st.active) {
+            pillEl.textContent = `Putaran ${curRep}/${rep}${shuf ? ' · Acak ON' : ''}`;
+            pillEl.style.color = '#10b981';
+        } else {
+            pillEl.textContent = `Siap · Ulang ${rep}x${shuf ? ' · Acak ON' : ''}`;
+            pillEl.style.color = '';
+        }
+    }
+    if (!listEl) return;
+    const tracks = clovaState.playlistTracks || [];
+    if (!tracks.length) {
+        listEl.innerHTML = '<div style="font-size:12px;color:var(--app-text-muted);">Belum ada lagu YouTube di playlist Anda. Tambahkan dulu di menu <a href="/playlist" style="font-weight:700;">Playlist</a>.</div>';
+        return;
+    }
+    const activeVid = (st && st.active && st.active_video_id) ? st.active_video_id : '';
+    const activeTid = (st && st.active && st.active_track_id) ? Number(st.active_track_id) : 0;
+    listEl.innerHTML = tracks.map(t => {
+        const isCur = (activeTid > 0 && Number(t.track_id) === activeTid) || (activeVid && t.video_id === activeVid);
+        return `
+            <button type="button" class="clova-direct-pl-item ${isCur ? 'is-active' : ''}" onclick="playClovaDirectTrack(${Number(t.track_id)})" title="${escapeHtml(t.title)}">
+                <span style="font-size:11px;color:var(--app-text-muted);font-weight:800;">#${Number(t.track_number)}</span>
+                <span class="clova-direct-pl-item-title">${escapeHtml(t.title)}</span>
+                <span style="font-size:10.5px;color:${isCur ? '#10b981' : 'var(--app-text-muted)'};font-weight:700;">${isCur ? '▶' : escapeHtml(t.duration || 'Play')}</span>
+            </button>
+        `;
+    }).join('');
+}
+async function playClovaDirectTrack(trackId) {
+    const d = activeDevice();
+    if (!d) return setMsg('Clova ON+ belum online.', false);
+    const rep = Math.max(1, Math.min(10, parseInt(document.getElementById('clovaPlRepeatSelect')?.value, 10) || clovaState.plRepeat || 1));
+    clovaState.plRepeat = rep;
+    setMsg('Mengirim lagu playlist langsung ke Clova (Direct)...', null);
+    try {
+        const r = await fetch('/api/clova/playlist/play', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                mac: d.mac,
+                track_id: Number(trackId) || 0,
+                shuffle: !!clovaState.plShuffle,
+                repeat_count: rep
+            })
+        });
+        const j = await r.json();
+        setMsg(j.message || 'Memutar lagu playlist di Clova.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        if (j.success && j.playlist_state && j.mac) {
+            clovaState.playlistStates[j.mac] = j.playlist_state;
+            renderClovaDirectPlaylist();
+        }
+    } catch (e) { setMsg('Gagal memutar playlist Clova.', false); }
+}
+async function stepClovaPlaylist(direction) {
+    const d = activeDevice();
+    if (!d) return setMsg('Clova ON+ belum online.', false);
+    try {
+        const r = await fetch('/api/clova/playlist/control', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({ mac: d.mac, action: direction })
+        });
+        const j = await r.json();
+        setMsg(j.message || 'Mengganti lagu playlist Clova.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        if (j.success && j.playlist_state && j.mac) {
+            clovaState.playlistStates[j.mac] = j.playlist_state;
+            renderClovaDirectPlaylist();
+        }
+    } catch (e) { setMsg('Gagal mengganti lagu playlist Clova.', false); }
+}
+async function syncClovaPlaylistModeToServer() {
+    const d = activeDevice();
+    const st = currentClovaPlState();
+    renderClovaDirectPlaylist();
+    if (!d || !st || !st.active) return;
+    try {
+        const r = await fetch('/api/clova/playlist/control', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                mac: d.mac,
+                action: 'mode',
+                shuffle: !!clovaState.plShuffle,
+                repeat_count: clovaState.plRepeat
+            })
+        });
+        const j = await r.json();
+        if (j.success && j.playlist_state && j.mac) {
+            clovaState.playlistStates[j.mac] = j.playlist_state;
+            renderClovaDirectPlaylist();
+        }
+    } catch (e) {}
+}
+function toggleClovaPlaylistShuffle() {
+    clovaState.plShuffle = !clovaState.plShuffle;
+    syncClovaPlaylistModeToServer();
+}
+function onClovaPlaylistRepeatChange() {
+    const sel = document.getElementById('clovaPlRepeatSelect');
+    clovaState.plRepeat = Math.max(1, Math.min(10, parseInt(sel ? sel.value : '1', 10) || 1));
+    syncClovaPlaylistModeToServer();
 }
 
 renderEqCurve();

@@ -135,10 +135,12 @@ def _compute_mcp_mac_sync(owner_id: int, clova_devices: list[dict], store=None) 
 def _safe_snapshot(owner_id: int, request_id: str, is_admin: bool = False) -> dict:
     devices = []
     unclaimed = []
+    playlist_states = {}
     gateway_error = ""
     try:
         res = _gateway_get_clova_status(owner_id, request_id=request_id)
         devices = res.get("devices") or []
+        playlist_states = res.get("playlist_states") or {}
     except Exception as exc:
         logger.warning("[%s] clova status fetch failed for owner=%s: %s", request_id, owner_id, exc)
         gateway_error = f"Gateway belum dapat dihubungi (Request ID: {request_id})."
@@ -153,6 +155,7 @@ def _safe_snapshot(owner_id: int, request_id: str, is_admin: bool = False) -> di
     return {
         "devices": devices,
         "unclaimed": unclaimed,
+        "playlist_states": playlist_states,
         "gateway_error": gateway_error,
         "mcp_mac_sync": mcp_sync,
     }
@@ -191,6 +194,7 @@ async def clova_page(request: Request):
             "cloud_server_url": _default_cloud_url(),
             "clova_devices": snap["devices"],
             "clova_unclaimed": snap["unclaimed"],
+            "clova_playlist_states": snap["playlist_states"],
             "clova_mcp_sync": snap["mcp_mac_sync"],
             "clova_mqtt_tokens": tokens,
             "clova_max_tokens": MAX_CLOVA_TOKENS,
@@ -740,4 +744,164 @@ async def api_clova_ota_download(component: str, request: Request):
             "Cache-Control": "no-store",
         },
     )
+
+
+CLOVA_PLAYLIST_MAX_REPEAT = 10
+
+
+def _clamp_clova_repeat(val) -> int:
+    try:
+        n = int(val)
+    except (TypeError, ValueError):
+        n = 1
+    return max(1, min(CLOVA_PLAYLIST_MAX_REPEAT, n))
+
+
+def _load_clova_direct_playlist_tracks(owner_id: int, store=None) -> list[dict]:
+    """Read-only fetch of the owner's active YouTube playlist tracks for Clova Direct playback.
+    Never touches ESP32 audio_queue or radio streams."""
+    st = store or get_store()
+    raw_tracks = st.get_user_playlist(int(owner_id)) if hasattr(st, "get_user_playlist") else []
+    tracks = []
+    for idx, t in enumerate(raw_tracks or []):
+        if not t.get("is_active", True):
+            continue
+        vid = str(t.get("video_id") or "").strip()
+        if not vid or vid.lower().startswith("radio:"):
+            continue
+        tracks.append({
+            "track_id": int(t.get("id") or 0),
+            "track_number": int(t.get("track_number") or (idx + 1)),
+            "video_id": vid,
+            "title": str(t.get("title") or vid).strip()[:160],
+            "duration": str(t.get("duration") or "").strip()[:32],
+        })
+    return tracks
+
+
+@router.get("/api/clova/playlist")
+async def api_clova_playlist_list(request: Request):
+    """Return owner's active YouTube playlist tracks for Clova Direct mode UI."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    tracks = _load_clova_direct_playlist_tracks(user["id"])
+    return JSONResponse({
+        "success": True,
+        "request_id": req_id,
+        "tracks": tracks,
+        "max_repeat": CLOVA_PLAYLIST_MAX_REPEAT,
+    })
+
+
+@router.post("/api/clova/playlist/play")
+async def api_clova_playlist_play(request: Request):
+    """Start Direct YouTube playlist playback strictly on the owner's Clova ON+ (never ESP32)."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("invalid")
+    except Exception:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
+
+    tracks = _load_clova_direct_playlist_tracks(user["id"])
+    if not tracks:
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Playlist YouTube Anda masih kosong. Tambahkan lagu di menu Playlist terlebih dahulu."},
+            status_code=404,
+        )
+
+    mac = str(body.get("mac") or "").strip()
+    shuffle = bool(body.get("shuffle", False))
+    repeat_count = _clamp_clova_repeat(body.get("repeat_count", 1))
+    try:
+        start_track_id = int(body.get("track_id") or 0)
+    except (TypeError, ValueError):
+        start_track_id = 0
+
+    if start_track_id > 0 and not any(t["track_id"] == start_track_id for t in tracks):
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Lagu tidak ditemukan di playlist akun Anda."},
+            status_code=404,
+        )
+
+    payload = {
+        "mac": mac,
+        "action": "playlist_play",
+        "tracks": [
+            {"track_id": t["track_id"], "video_id": t["video_id"], "title": t["title"], "duration": t["duration"]}
+            for t in tracks
+        ],
+        "start_track_id": start_track_id,
+        "shuffle": shuffle,
+        "repeat_count": repeat_count,
+        "wait_ack": False,
+    }
+    try:
+        res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+        pl_state = res.get("playlist_state") or {}
+        active_title = pl_state.get("active_title") or tracks[0]["title"]
+        return JSONResponse({
+            "success": bool(res.get("success")),
+            "request_id": req_id,
+            "mac": res.get("mac", ""),
+            "playlist_state": pl_state,
+            "message": f"Memutar langsung di Clova (Direct): {active_title} (Ulang {repeat_count}x{', Acak ON' if shuffle else ''}).",
+        })
+    except urllib.error.HTTPError as exc:
+        detail = _extract_gateway_error(exc, "Gagal memutar playlist langsung di Clova ON+.")
+        status_code = exc.code if exc.code in (400, 404, 409) else 502
+        return JSONResponse({"success": False, "request_id": req_id, "message": detail}, status_code=status_code)
+    except Exception as exc:
+        logger.warning("[%s] clova playlist play error: %s", req_id, exc)
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
+
+
+@router.post("/api/clova/playlist/control")
+async def api_clova_playlist_control(request: Request):
+    """Control active Clova Direct playlist (next, prev, mode shuffle/repeat 1..10). Never touches ESP32."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("invalid")
+    except Exception:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
+
+    act = str(body.get("action") or "").strip().lower()
+    action_map = {"next": "playlist_next", "prev": "playlist_prev", "mode": "playlist_mode"}
+    if act not in action_map:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Aksi kontrol playlist tidak valid."}, status_code=400)
+
+    payload = {
+        "mac": str(body.get("mac") or "").strip(),
+        "action": action_map[act],
+        "wait_ack": False,
+    }
+    if act == "mode":
+        if "shuffle" in body:
+            payload["shuffle"] = bool(body.get("shuffle"))
+        if "repeat_count" in body:
+            payload["repeat_count"] = _clamp_clova_repeat(body.get("repeat_count"))
+
+    try:
+        res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+        pl_state = res.get("playlist_state") or {}
+        return JSONResponse({
+            "success": bool(res.get("success")),
+            "request_id": req_id,
+            "mac": res.get("mac", ""),
+            "playlist_state": pl_state,
+            "message": "Kontrol playlist Clova diperbarui.",
+        })
+    except urllib.error.HTTPError as exc:
+        detail = _extract_gateway_error(exc, "Gagal mengontrol playlist Clova ON+.")
+        status_code = exc.code if exc.code in (400, 404, 409) else 502
+        return JSONResponse({"success": False, "request_id": req_id, "message": detail}, status_code=status_code)
+    except Exception as exc:
+        logger.warning("[%s] clova playlist control error: %s", req_id, exc)
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
+
 

@@ -387,6 +387,11 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					"entry":  entry,
 				})
 			}
+			if st == "finished" {
+				h.OnClovaTrackFinished(ownerID, normMAC, env.VideoID, env.RequestID)
+			} else if st == "stopped" {
+				h.StopClovaPlaylist(ownerID, normMAC)
+			}
 
 		case "ack":
 			h.deviceHub.ResolveClovaAck(env.RequestID, normMAC, hub.ClovaAck{

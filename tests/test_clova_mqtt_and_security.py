@@ -146,3 +146,25 @@ def test_clova_active_mcp_mac_sync_ignores_disconnected_history(monkeypatch):
     assert res_ok["status"] == "synced"
     assert res_ok["warning"] == ""
 
+
+def test_clova_direct_playlist_repeat_clamp_and_filter():
+    from xiaozhi.routers import clova as clova_router
+
+    assert clova_router._clamp_clova_repeat(0) == 1
+    assert clova_router._clamp_clova_repeat(-5) == 1
+    assert clova_router._clamp_clova_repeat(3) == 3
+    assert clova_router._clamp_clova_repeat(99) == 10
+
+    class DummyStore:
+        def get_user_playlist(self, owner_id):
+            return [
+                {"id": 1, "track_number": 1, "video_id": "abc12345678", "title": "Lagu A", "is_active": True},
+                {"id": 2, "track_number": 2, "video_id": "radio:prambors", "title": "Radio", "is_active": True},
+                {"id": 3, "track_number": 3, "video_id": "xyz98765432", "title": "Nonaktif", "is_active": False},
+            ]
+
+    tracks = clova_router._load_clova_direct_playlist_tracks(10, store=DummyStore())
+    assert len(tracks) == 1
+    assert tracks[0]["video_id"] == "abc12345678"
+
+

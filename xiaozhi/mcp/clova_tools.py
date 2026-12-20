@@ -109,6 +109,29 @@ def register_clova_tools(mcp_server, store, record_mcp_tool_history):
             return _handle_reset_clova(owner_id, confirmed, record_mcp_tool_history)
         return _handle_info_clova(owner_id, record_mcp_tool_history)
 
+    @mcp_server.tool()
+    def clova_playlist(
+        action: str = "play",
+        track_number: int = 0,
+        query: str = "",
+        shuffle: bool = False,
+        repeat_count: int = 1,
+    ) -> dict:
+        """Khusus Clova ON+ Direct Playlist (TIDAK menyentuh ESP32): play, next, prev, mode (acak/ulang maks 10x), stop, list."""
+        owner_id = mcp_active_owner_ctx.get()
+        if owner_id is None:
+            return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
+        return _handle_clova_playlist(
+            owner_id,
+            store=store,
+            action=action,
+            track_number=track_number,
+            query=query,
+            shuffle=shuffle,
+            repeat_count=repeat_count,
+            record_mcp_tool_history=record_mcp_tool_history,
+        )
+
 
 def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
     try:
@@ -249,3 +272,157 @@ def _handle_claim_clova(owner_id: int, confirmed: bool, record_mcp_tool_history)
     except Exception as exc:
         logger.warning("clova_device(claim) failed: %s", exc)
         return {"success": False, "message": "Gagal menghubungi gateway untuk menyambungkan Clova ON+."}
+
+
+def _handle_clova_playlist(
+    owner_id: int,
+    store,
+    action: str,
+    track_number: int,
+    query: str,
+    shuffle: bool,
+    repeat_count: int,
+    record_mcp_tool_history,
+) -> dict:
+    """Strictly Clova-only Direct YouTube playlist playback via Gateway (never touches ESP32 audio_queue)."""
+    act = (action or "play").strip().lower()
+    raw_tracks = store.get_user_playlist(int(owner_id)) if hasattr(store, "get_user_playlist") else []
+    tracks = []
+    for idx, t in enumerate(raw_tracks or []):
+        if not t.get("is_active", True):
+            continue
+        vid = str(t.get("video_id") or "").strip()
+        if not vid or vid.lower().startswith("radio:"):
+            continue
+        tracks.append({
+            "track_id": int(t.get("id") or 0),
+            "track_number": int(t.get("track_number") or (idx + 1)),
+            "video_id": vid,
+            "title": str(t.get("title") or vid).strip()[:160],
+            "duration": str(t.get("duration") or "").strip()[:32],
+        })
+
+    if act == "list":
+        if not tracks:
+            return {"success": False, "message": "Playlist YouTube Anda masih kosong."}
+        summary = ", ".join(f"#{t['track_number']} {t['title']}" for t in tracks[:10])
+        return {"success": True, "count": len(tracks), "tracks": tracks[:15], "message": f"Ada {len(tracks)} lagu di playlist: {summary}."}
+
+    if act == "stop":
+        try:
+            _gateway_send_clova_payload(owner_id, {"action": "audio_stop", "wait_ack": False})
+            resp = {"success": True, "message": "Pemutaran playlist Clova dihentikan."}
+            record_mcp_tool_history(owner_id, "clova_playlist", "stop", {}, resp)
+            return resp
+        except Exception as exc:
+            logger.warning("clova_playlist(stop) failed: %s", exc)
+            return {"success": False, "message": "Speaker Clova ON+ sedang offline atau gagal dihentikan."}
+
+    if act in ("next", "prev"):
+        gw_act = "playlist_next" if act == "next" else "playlist_prev"
+        try:
+            res = _gateway_send_clova_payload(owner_id, {"action": gw_act, "wait_ack": False})
+            st = res.get("playlist_state") or {}
+            resp = {
+                "success": True,
+                "playlist_state": st,
+                "message": f"Memutar lagu {'berikutnya' if act == 'next' else 'sebelumnya'} di Clova (Direct): {st.get('active_title') or '-'}.",
+            }
+            record_mcp_tool_history(owner_id, "clova_playlist", act, {}, resp)
+            return resp
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 409):
+                return {"success": False, "message": "Belum ada sesi playlist Clova yang sedang berjalan."}
+            return {"success": False, "message": "Gagal mengganti lagu playlist di Clova ON+."}
+        except Exception as exc:
+            logger.warning("clova_playlist(%s) failed: %s", act, exc)
+            return {"success": False, "message": "Gateway tidak dapat dihubungi."}
+
+    try:
+        req_rep = int(repeat_count)
+    except (TypeError, ValueError):
+        req_rep = 1
+    clamped_note = ""
+    if req_rep > 10:
+        req_rep = 10
+        clamped_note = " (dibatasi maksimal 10 kali pengulangan)"
+    elif req_rep < 1:
+        req_rep = 1
+
+    if act == "mode":
+        try:
+            res = _gateway_send_clova_payload(
+                owner_id,
+                {"action": "playlist_mode", "shuffle": bool(shuffle), "repeat_count": req_rep, "wait_ack": False},
+            )
+            st = res.get("playlist_state") or {}
+            resp = {
+                "success": True,
+                "playlist_state": st,
+                "message": f"Mode playlist Clova diperbarui: ulang {req_rep}x{clamped_note}, acak {'aktif' if shuffle else 'mati'}.",
+            }
+            record_mcp_tool_history(owner_id, "clova_playlist", "mode", {"shuffle": bool(shuffle), "repeat_count": req_rep}, resp)
+            return resp
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return {"success": False, "message": "Belum ada playlist Clova yang sedang diputar. Mulai putar playlist Clova dulu."}
+            return {"success": False, "message": "Gagal mengubah mode playlist Clova."}
+        except Exception as exc:
+            logger.warning("clova_playlist(mode) failed: %s", exc)
+            return {"success": False, "message": "Gateway tidak dapat dihubungi."}
+
+    # Default action: "play" (Clova Direct — only plays songs inside the owner's playlist!)
+    if not tracks:
+        return {"success": False, "message": "Playlist YouTube Anda masih kosong. Tambahkan lagu di menu Playlist web dulu."}
+
+    start_track_id = 0
+    q_low = (query or "").strip().lower()
+    if track_number and int(track_number) > 0:
+        for t in tracks:
+            if t["track_number"] == int(track_number):
+                start_track_id = t["track_id"]
+                break
+        if start_track_id == 0 and 1 <= int(track_number) <= len(tracks):
+            start_track_id = tracks[int(track_number) - 1]["track_id"]
+    elif q_low:
+        for t in tracks:
+            if q_low in t["title"].lower():
+                start_track_id = t["track_id"]
+                break
+
+    payload = {
+        "action": "playlist_play",
+        "tracks": [
+            {"track_id": t["track_id"], "video_id": t["video_id"], "title": t["title"], "duration": t["duration"]}
+            for t in tracks
+        ],
+        "start_track_id": start_track_id,
+        "shuffle": bool(shuffle),
+        "repeat_count": req_rep,
+        "wait_ack": False,
+    }
+    try:
+        res = _gateway_send_clova_payload(owner_id, payload)
+        st = res.get("playlist_state") or {}
+        title = st.get("active_title") or tracks[0]["title"]
+        resp = {
+            "success": True,
+            "playlist_state": st,
+            "message": f"Memutar langsung di Clova (Direct): {title}, ulang {req_rep}x{clamped_note}, acak {'aktif' if shuffle else 'mati'}.",
+        }
+        record_mcp_tool_history(
+            owner_id,
+            "clova_playlist",
+            "play",
+            {"track_number": track_number, "query": query, "shuffle": bool(shuffle), "repeat_count": req_rep},
+            resp,
+        )
+        return resp
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {"success": False, "message": "Speaker Clova ON+ sedang tidak terhubung ke server."}
+        return {"success": False, "message": "Gagal memutar playlist langsung di Clova ON+."}
+    except Exception as exc:
+        logger.warning("clova_playlist(play) failed: %s", exc)
+        return {"success": False, "message": "Gateway tidak dapat dihubungi untuk memutar playlist Clova."}
+
