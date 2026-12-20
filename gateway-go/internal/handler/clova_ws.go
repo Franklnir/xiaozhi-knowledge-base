@@ -190,11 +190,16 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					log.Printf("[%s] [CLOVA-AUDIO] AckCommand failed for id=%d owner=%d: %v", reqID, cmd.ID, ownerID, ackErr)
 				}
 				lastDispatchedCmdID = cmd.ID
+				audioMode := "server"
+				if curDev, ok := h.deviceHub.FindOwnedClova(ownerID, normMAC); ok && curDev.AudioMode == "clova" {
+					audioMode = "clova"
+				}
 				streamURL := fmt.Sprintf("%s/api/audio/stream/%s?mac=%s&chip=clova&owner_id=%d&fmt=mp3", baseURL, cmd.VideoID, normMAC, ownerID)
 
 				audioPayload, _ := json.Marshal(map[string]any{
 					"type":       "audio_command",
 					"action":     "play",
+					"mode":       audioMode,
 					"command_id": cmd.ID,
 					"video_id":   cmd.VideoID,
 					"title":      cmd.Title,
@@ -209,8 +214,12 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					_ = conn.Close()
 					return
 				}
-				log.Printf("[%s] [CLOVA-AUDIO] Dispatched YouTube track to %s (owner=%d): %s (%s)", reqID, normMAC, ownerID, cmd.Title, cmd.VideoID)
-				entry := h.deviceHub.AppendClovaLogWithSource(normMAC, "control", "cmd", fmt.Sprintf("→ Putar YouTube: %s", cmd.Title), reqID)
+				modeLabel := "via Server"
+				if audioMode == "clova" {
+					modeLabel = "via Clova"
+				}
+				log.Printf("[%s] [CLOVA-AUDIO] Dispatched YouTube track (%s) to %s (owner=%d): %s (%s)", reqID, modeLabel, normMAC, ownerID, cmd.Title, cmd.VideoID)
+				entry := h.deviceHub.AppendClovaLogWithSource(normMAC, "control", "cmd", fmt.Sprintf("→ Putar YouTube (%s): %s", modeLabel, cmd.Title), reqID)
 				if h.userEventHub != nil {
 					h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
 						"mac":    normMAC,
@@ -311,6 +320,9 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					} else {
 						changes = append(changes, "bluetooth=off")
 					}
+				}
+				if updated.AudioMode != "" && updated.AudioMode != prev.AudioMode {
+					changes = append(changes, fmt.Sprintf("audio_mode=%s", updated.AudioMode))
 				}
 				if len(changes) > 0 {
 					syncEntry := h.deviceHub.AppendClovaLogWithSource(

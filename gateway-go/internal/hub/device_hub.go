@@ -46,6 +46,7 @@ type ClovaTelemetry struct {
 	BluetoothActive *bool  `json:"bluetooth_active,omitempty"`
 	MusicState      string `json:"music_state,omitempty"`
 	MusicTitle      string `json:"music_title,omitempty"`
+	AudioMode       string `json:"audio_mode,omitempty"`
 	Transport       string `json:"transport,omitempty"`
 }
 
@@ -77,6 +78,7 @@ type ConnectedDevice struct {
 	BluetoothActive bool      `json:"bluetooth_active"`
 	MusicState      string    `json:"music_state,omitempty"`
 	MusicTitle      string    `json:"music_title,omitempty"`
+	AudioMode       string    `json:"audio_mode,omitempty"`
 	Transport       string    `json:"transport,omitempty"`
 	StatusAt        time.Time `json:"status_at,omitempty"`
 	LastAckAt       time.Time `json:"last_ack_at,omitempty"`
@@ -249,6 +251,9 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	if t.MusicState != "" {
 		dev.MusicState = t.MusicState
 		dev.MusicTitle = t.MusicTitle
+	}
+	if t.AudioMode == "clova" || t.AudioMode == "server" {
+		dev.AudioMode = t.AudioMode
 	}
 	if t.Transport != "" {
 		dev.Transport = t.Transport

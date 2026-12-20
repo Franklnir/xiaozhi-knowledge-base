@@ -145,6 +145,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		LED       string `json:"led,omitempty"`
 		Muted     *bool  `json:"muted,omitempty"`
 		Enabled   *bool  `json:"enabled,omitempty"`
+		Mode      string `json:"mode,omitempty"`
 		Lines     int    `json:"lines,omitempty"`
 		Component string `json:"component,omitempty"`
 		URL       string `json:"url,omitempty"`
@@ -224,6 +225,13 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		// Captures short 1s mic sample in RAM and returns RMS dB + peak %
 	case "audio_pause", "audio_resume", "audio_stop":
 		// Controls YouTube audio playback on Clova ON+
+	case "set_audio_mode":
+		mode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if mode != "server" && mode != "clova" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "audio mode must be 'server' or 'clova'", "request_id": reqID})
+			return
+		}
+		cmdObj["mode"] = mode
 	case "restart_xiaozhi":
 		if !req.Confirmed {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for restart_xiaozhi", "request_id": reqID})
