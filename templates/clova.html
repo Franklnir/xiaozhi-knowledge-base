@@ -100,9 +100,14 @@
     border-radius: 50%;
     background: #0f172a;
 }
+.clova-card-player.is-playing {
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.16);
+}
 .clova-card-player.is-playing .clova-vinyl-wrap {
     animation: clovaSpin 3.6s linear infinite;
-    border-color: #f5b81d;
+    border-color: #10b981;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.45);
     will-change: transform;
 }
 @keyframes clovaSpin {
@@ -218,7 +223,7 @@
     font-weight: 800;
 }
 .clova-wave {
-    display: inline-flex;
+    display: none;
     align-items: flex-end;
     gap: 3px;
     height: 18px;
@@ -226,18 +231,21 @@
     vertical-align: middle;
     contain: layout style paint;
 }
+.clova-card-player.is-playing .clova-wave {
+    display: inline-flex;
+}
 .clova-wave span {
     width: 3px;
     height: 17px;
     border-radius: 2px;
-    background: var(--app-text-muted);
+    background: #10b981;
     opacity: 0.45;
     transform-origin: bottom center;
     transform: scaleY(0.24);
     transition: transform 0.2s ease, opacity 0.2s ease;
 }
 .clova-card-player.is-playing .clova-wave span {
-    background: #f5b81d;
+    background: #10b981;
     opacity: 1;
     will-change: transform;
     animation: clovaWave 0.9s ease-in-out infinite;
@@ -1561,11 +1569,13 @@ function renderSelectedDevice() {
     }
     const mState = d && d.music_state ? d.music_state : 'idle';
     const mTitle = d && d.music_title ? d.music_title : 'Tidak ada lagu diputar';
+    const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
+    const isPlayingDirect = (mState === 'playing' && aMode === 'clova');
     const mBarEl = document.getElementById('clovaMusicBar');
     const mTitleEl = document.getElementById('statMusicTitle');
     const mBadgeEl = document.getElementById('statMusicBadge');
     const mPauseBtn = document.getElementById('btnMusicPauseResume');
-    if (mBarEl) mBarEl.classList.toggle('is-playing', mState === 'playing');
+    if (mBarEl) mBarEl.classList.toggle('is-playing', isPlayingDirect);
     if (mTitleEl) mTitleEl.textContent = mTitle;
     if (mBadgeEl) {
         mBadgeEl.textContent = mState.toUpperCase();
@@ -1573,7 +1583,6 @@ function renderSelectedDevice() {
     }
     if (mPauseBtn) mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
 
-    const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
     if (typeof renderClovaDirectPlaylistVisibility === 'function') renderClovaDirectPlaylistVisibility(aMode, d);
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
