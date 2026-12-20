@@ -289,7 +289,7 @@ class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunit
             CREATE INDEX IF NOT EXISTS idx_board_hist_mac ON board_binding_history(device_mac);
             CREATE INDEX IF NOT EXISTS idx_board_hist_user ON board_binding_history(user_id);
 
-            -- Clova ON+ hashed MQTT tokens (SHA-256 only, zero plaintext storage)
+            -- Clova ON+ hashed MQTT tokens (SHA-256 + Fernet encrypted copy for owner re-copy, zero plaintext)
             CREATE TABLE IF NOT EXISTS clova_mqtt_tokens (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 owner_id INTEGER NOT NULL,
@@ -297,6 +297,7 @@ class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunit
                 mac TEXT NOT NULL DEFAULT '',
                 token_prefix TEXT NOT NULL,
                 token_hash TEXT NOT NULL UNIQUE,
+                token_encrypted TEXT NOT NULL DEFAULT '',
                 topic_prefix TEXT NOT NULL,
                 is_active INTEGER NOT NULL DEFAULT 1,
                 last_used_at TEXT,
@@ -530,6 +531,10 @@ class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunit
                     conn.execute("ALTER TABLE feature_settings ADD COLUMN trial_plays_used INTEGER NOT NULL DEFAULT 0;")
                 if "trial_unlocked_at" not in feat_cols:
                     conn.execute("ALTER TABLE feature_settings ADD COLUMN trial_unlocked_at TEXT;")
+
+            clova_cols = [r["name"] for r in conn.execute("PRAGMA table_info(clova_mqtt_tokens)").fetchall()]
+            if clova_cols and "token_encrypted" not in clova_cols:
+                conn.execute("ALTER TABLE clova_mqtt_tokens ADD COLUMN token_encrypted TEXT NOT NULL DEFAULT '';")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_access_plus_settings (

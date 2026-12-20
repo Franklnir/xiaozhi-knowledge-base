@@ -1,9 +1,11 @@
-"""Secure SHA-256 hashed MQTT token storage for Clova ON+ devices."""
+"""Secure SHA-256 hashed + Fernet-encrypted MQTT token storage for Clova ON+ devices."""
 
 import hashlib
+import hmac
 import secrets
 from typing import Any
 
+from xiaozhi.core.security import decrypt_secret, encrypt_secret, mask_secret
 from xiaozhi.core.utils import normalize_mac_address, utc_now
 
 CLOVA_TOKEN_PREFIX = "clv_live_"
@@ -67,6 +69,7 @@ class PostgresClovaTokenMixin:
     ) -> dict[str, Any]:
         oid = int(owner_id)
         plain, prefix, t_hash = generate_clova_mqtt_token()
+        t_enc = encrypt_secret(plain)
         lbl = _clean_label(label)
         norm_mac = _clean_mac(mac)
         topic_prefix = f"clova/{oid}/{norm_mac.replace(':', '').lower()}" if norm_mac else f"clova/{oid}"
@@ -76,14 +79,15 @@ class PostgresClovaTokenMixin:
                 cur.execute(
                     """
                     INSERT INTO clova_mqtt_tokens
-                        (owner_id, label, mac, token_prefix, token_hash, topic_prefix, is_active, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s)
+                        (owner_id, label, mac, token_prefix, token_hash, token_encrypted, topic_prefix, is_active, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE, %s)
                     RETURNING id, owner_id, label, mac, token_prefix, topic_prefix, is_active, created_at
                     """,
-                    (oid, lbl, norm_mac, prefix, t_hash, topic_prefix, now),
+                    (oid, lbl, norm_mac, prefix, t_hash, t_enc, topic_prefix, now),
                 )
                 row = cur.fetchone()
             conn.commit()
+        mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
         return {
             "id": int(row["id"]),
             "owner_id": int(row["owner_id"]),
@@ -92,9 +96,11 @@ class PostgresClovaTokenMixin:
             "token_prefix": row["token_prefix"],
             "topic_prefix": row["topic_prefix"],
             "is_active": bool(row["is_active"]),
+            "can_reveal": True,
             "created_at": _fmt_ts(row["created_at"]),
             "plain_token": plain,
-            "mqtt_url": build_clova_mqtt_url(cloud_base_url, plain),
+            "mqtt_url": mqtt_url,
+            "masked_url": mask_secret(mqtt_url),
         }
 
     def list_clova_mqtt_tokens(self, owner_id: int) -> list[dict[str, Any]]:
@@ -103,7 +109,8 @@ class PostgresClovaTokenMixin:
             cur.execute(
                 """
                     SELECT id, owner_id, label, mac, token_prefix, topic_prefix,
-                           is_active, last_used_at, created_at, revoked_at
+                           is_active, last_used_at, created_at, revoked_at,
+                           (COALESCE(token_encrypted, '') <> '') AS has_encrypted
                     FROM clova_mqtt_tokens
                     WHERE owner_id = %s
                     ORDER BY is_active DESC, id DESC
@@ -121,12 +128,46 @@ class PostgresClovaTokenMixin:
                 "token_prefix": r["token_prefix"],
                 "topic_prefix": r["topic_prefix"],
                 "is_active": bool(r["is_active"]),
+                "can_reveal": bool(r["is_active"]) and bool(r.get("has_encrypted")),
                 "last_used_at": _fmt_ts(r["last_used_at"]),
                 "created_at": _fmt_ts(r["created_at"]),
                 "revoked_at": _fmt_ts(r["revoked_at"]),
             }
             for r in rows
         ]
+
+    def reveal_clova_mqtt_token(
+        self,
+        owner_id: int,
+        token_id: int,
+        cloud_base_url: str = "https://xiaozhiscig.biz.id",
+    ) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, owner_id, label, token_prefix, token_hash, token_encrypted
+                FROM clova_mqtt_tokens
+                WHERE id = %s AND owner_id = %s AND is_active = TRUE
+                LIMIT 1
+                """,
+                (tid, oid),
+            )
+            r = cur.fetchone()
+        if not r or not (r.get("token_encrypted") or "").strip():
+            return None
+        plain = decrypt_secret(str(r["token_encrypted"]))
+        if not plain or not hmac.compare_digest(hash_clova_mqtt_token(plain), str(r["token_hash"] or "")):
+            return None
+        mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
+        return {
+            "id": int(r["id"]),
+            "label": r["label"],
+            "token_prefix": r["token_prefix"],
+            "mqtt_url": mqtt_url,
+            "masked_url": mask_secret(mqtt_url),
+        }
 
     def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
         oid = int(owner_id)
@@ -210,7 +251,7 @@ class PostgresClovaTokenMixin:
                 cur.execute(
                     """
                     UPDATE clova_mqtt_tokens
-                    SET is_active = FALSE, revoked_at = %s
+                    SET is_active = FALSE, revoked_at = %s, token_encrypted = ''
                     WHERE id = %s AND owner_id = %s AND is_active = TRUE
                     """,
                     (now, tid, oid),
@@ -263,6 +304,7 @@ class SQLiteClovaTokenMixin:
     ) -> dict[str, Any]:
         oid = int(owner_id)
         plain, prefix, t_hash = generate_clova_mqtt_token()
+        t_enc = encrypt_secret(plain)
         lbl = _clean_label(label)
         norm_mac = _clean_mac(mac)
         topic_prefix = f"clova/{oid}/{norm_mac.replace(':', '').lower()}" if norm_mac else f"clova/{oid}"
@@ -271,12 +313,13 @@ class SQLiteClovaTokenMixin:
         cur = conn.execute(
             """
             INSERT INTO clova_mqtt_tokens
-                (owner_id, label, mac, token_prefix, token_hash, topic_prefix, is_active, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                (owner_id, label, mac, token_prefix, token_hash, token_encrypted, topic_prefix, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
             """,
-            (oid, lbl, norm_mac, prefix, t_hash, topic_prefix, now),
+            (oid, lbl, norm_mac, prefix, t_hash, t_enc, topic_prefix, now),
         )
         conn.commit()
+        mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
         return {
             "id": int(cur.lastrowid),
             "owner_id": oid,
@@ -285,9 +328,11 @@ class SQLiteClovaTokenMixin:
             "token_prefix": prefix,
             "topic_prefix": topic_prefix,
             "is_active": True,
+            "can_reveal": True,
             "created_at": now,
             "plain_token": plain,
-            "mqtt_url": build_clova_mqtt_url(cloud_base_url, plain),
+            "mqtt_url": mqtt_url,
+            "masked_url": mask_secret(mqtt_url),
         }
 
     def list_clova_mqtt_tokens(self, owner_id: int) -> list[dict[str, Any]]:
@@ -296,7 +341,8 @@ class SQLiteClovaTokenMixin:
         rows = conn.execute(
             """
             SELECT id, owner_id, label, mac, token_prefix, topic_prefix,
-                   is_active, last_used_at, created_at, revoked_at
+                   is_active, last_used_at, created_at, revoked_at,
+                   CASE WHEN COALESCE(token_encrypted, '') != '' THEN 1 ELSE 0 END AS has_encrypted
             FROM clova_mqtt_tokens
             WHERE owner_id = ?
             ORDER BY is_active DESC, id DESC
@@ -313,12 +359,45 @@ class SQLiteClovaTokenMixin:
                 "token_prefix": r["token_prefix"],
                 "topic_prefix": r["topic_prefix"],
                 "is_active": bool(r["is_active"]),
+                "can_reveal": bool(r["is_active"]) and bool(r["has_encrypted"]),
                 "last_used_at": r["last_used_at"] or "",
                 "created_at": r["created_at"] or "",
                 "revoked_at": r["revoked_at"] or "",
             }
             for r in rows
         ]
+
+    def reveal_clova_mqtt_token(
+        self,
+        owner_id: int,
+        token_id: int,
+        cloud_base_url: str = "https://xiaozhiscig.biz.id",
+    ) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        conn = self._get_conn()
+        r = conn.execute(
+            """
+            SELECT id, owner_id, label, token_prefix, token_hash, token_encrypted
+            FROM clova_mqtt_tokens
+            WHERE id = ? AND owner_id = ? AND is_active = 1
+            LIMIT 1
+            """,
+            (tid, oid),
+        ).fetchone()
+        if not r or not (r["token_encrypted"] or "").strip():
+            return None
+        plain = decrypt_secret(str(r["token_encrypted"]))
+        if not plain or not hmac.compare_digest(hash_clova_mqtt_token(plain), str(r["token_hash"] or "")):
+            return None
+        mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
+        return {
+            "id": int(r["id"]),
+            "label": r["label"],
+            "token_prefix": r["token_prefix"],
+            "mqtt_url": mqtt_url,
+            "masked_url": mask_secret(mqtt_url),
+        }
 
     def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
         oid = int(owner_id)
@@ -389,7 +468,7 @@ class SQLiteClovaTokenMixin:
         cur = conn.execute(
             """
             UPDATE clova_mqtt_tokens
-            SET is_active = 0, revoked_at = ?
+            SET is_active = 0, revoked_at = ?, token_encrypted = ''
             WHERE id = ? AND owner_id = ? AND is_active = 1
             """,
             (now, tid, oid),
@@ -439,6 +518,7 @@ class HFClovaTokenMixin:
     ) -> dict[str, Any]:
         oid = int(owner_id)
         plain, prefix, t_hash = generate_clova_mqtt_token()
+        t_enc = encrypt_secret(plain)
         lbl = _clean_label(label)
         norm_mac = _clean_mac(mac)
         topic_prefix = f"clova/{oid}/{norm_mac.replace(':', '').lower()}" if norm_mac else f"clova/{oid}"
@@ -454,6 +534,7 @@ class HFClovaTokenMixin:
                 "mac": norm_mac,
                 "token_prefix": prefix,
                 "token_hash": t_hash,
+                "token_encrypted": t_enc,
                 "topic_prefix": topic_prefix,
                 "is_active": True,
                 "last_used_at": "",
@@ -462,6 +543,7 @@ class HFClovaTokenMixin:
             }
             items.append(rec)
             self._save(data)
+        mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
         return {
             "id": next_id,
             "owner_id": oid,
@@ -470,9 +552,11 @@ class HFClovaTokenMixin:
             "token_prefix": prefix,
             "topic_prefix": topic_prefix,
             "is_active": True,
+            "can_reveal": True,
             "created_at": now,
             "plain_token": plain,
-            "mqtt_url": build_clova_mqtt_url(cloud_base_url, plain),
+            "mqtt_url": mqtt_url,
+            "masked_url": mask_secret(mqtt_url),
         }
 
     def list_clova_mqtt_tokens(self, owner_id: int) -> list[dict[str, Any]]:
@@ -490,12 +574,41 @@ class HFClovaTokenMixin:
                 "token_prefix": i.get("token_prefix", ""),
                 "topic_prefix": i.get("topic_prefix", ""),
                 "is_active": bool(i.get("is_active")),
+                "can_reveal": bool(i.get("is_active")) and bool((i.get("token_encrypted") or "").strip()),
                 "last_used_at": i.get("last_used_at", ""),
                 "created_at": i.get("created_at", ""),
                 "revoked_at": i.get("revoked_at", ""),
             }
             for i in items[:30]
         ]
+
+    def reveal_clova_mqtt_token(
+        self,
+        owner_id: int,
+        token_id: int,
+        cloud_base_url: str = "https://xiaozhiscig.biz.id",
+    ) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._lock:
+            data = self._load()
+            for item in data.get("clova_mqtt_tokens", []):
+                if int(item.get("id", 0)) == tid and int(item.get("owner_id", 0)) == oid and item.get("is_active"):
+                    t_enc = str(item.get("token_encrypted") or "").strip()
+                    if not t_enc:
+                        return None
+                    plain = decrypt_secret(t_enc)
+                    if not plain or not hmac.compare_digest(hash_clova_mqtt_token(plain), str(item.get("token_hash") or "")):
+                        return None
+                    mqtt_url = build_clova_mqtt_url(cloud_base_url, plain)
+                    return {
+                        "id": int(item["id"]),
+                        "label": item.get("label", "Clova ON+"),
+                        "token_prefix": item.get("token_prefix", ""),
+                        "mqtt_url": mqtt_url,
+                        "masked_url": mask_secret(mqtt_url),
+                    }
+        return None
 
     def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
         oid = int(owner_id)
@@ -573,6 +686,7 @@ class HFClovaTokenMixin:
                 if int(item.get("id", 0)) == tid and int(item.get("owner_id", 0)) == oid and item.get("is_active"):
                     item["is_active"] = False
                     item["revoked_at"] = now
+                    item["token_encrypted"] = ""
                     changed = True
                     break
             if changed:

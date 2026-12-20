@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import urllib.error
 
 from fastapi import APIRouter, Request
@@ -23,6 +24,7 @@ from xiaozhi.mcp.clova_tools import (
     _gateway_send_clova_command,
     _gateway_send_clova_payload,
 )
+from xiaozhi.services.mcp_service import mcp_slots_payload
 
 logger = logging.getLogger("xiaozhi.routers.clova")
 router = APIRouter(tags=["clova"])
@@ -45,7 +47,92 @@ def _verify_internal_key(request: Request) -> bool:
     return bool(got) and hmac.compare_digest(got, expected)
 
 
-def _safe_snapshot(owner_id: int, request_id: str) -> dict:
+def _clean_mac_hex(mac: str) -> str:
+    return re.sub(r"[^a-f0-9]", "", (mac or "").strip().lower())
+
+
+def _macs_match(clova_mac: str, mcp_mac: str) -> bool:
+    c = _clean_mac_hex(clova_mac)
+    m = _clean_mac_hex(mcp_mac)
+    if not c or not m:
+        return False
+    if c == m:
+        return True
+    # Support short board MAC representations (e.g. 6+ hex chars suffix/prefix)
+    if len(m) >= 6 and (c.endswith(m) or c.startswith(m)):
+        return True
+    if len(c) >= 6 and (m.endswith(c) or m.startswith(c)):
+        return True
+    return False
+
+
+def _compute_mcp_mac_sync(owner_id: int, clova_devices: list[dict], store=None) -> dict:
+    """Compare online Clova MACs strictly against CURRENTLY CONNECTED MCP slots (ignores old history)."""
+    st = store or get_store()
+    active_slots = []
+    try:
+        payload = mcp_slots_payload(owner_id, st)
+        for sl in (payload.get("slots") or []):
+            if bool(sl.get("connected")):
+                active_slots.append({
+                    "slot": int(sl.get("slot") or 1),
+                    "label": str(sl.get("label") or f"Slot {sl.get('slot', 1)}"),
+                    "board_mac": str(sl.get("board_mac") or "").strip().upper(),
+                })
+    except Exception as exc:
+        logger.warning("mcp_slots_payload failed for owner=%s: %s", owner_id, exc)
+
+    active_macs = [s["board_mac"] for s in active_slots if s["board_mac"]]
+    per_device = {}
+    overall_status = "no_clova"
+    overall_warning = ""
+
+    for dev in (clova_devices or []):
+        mac = str(dev.get("mac") or "").strip().upper()
+        if not mac:
+            continue
+        if not active_slots:
+            dev_status = "no_active_mcp"
+            dev_msg = "Belum ada MCP XiaoZhi yang aktif terhubung."
+        elif not active_macs:
+            dev_status = "mcp_mac_unbound"
+            dev_msg = "MCP aktif terhubung, tapi MAC perangkat belum diikat."
+        elif any(_macs_match(mac, am) for am in active_macs):
+            dev_status = "synced"
+            dev_msg = "MAC cocok dan sinkron dengan MCP yang sedang terhubung."
+        else:
+            dev_status = "mismatch"
+            dev_msg = "MAC ini berbeda dengan MCP yang sedang terhubung. Coba ganti Endpoint MCP dengan milik Clova ini."
+        per_device[mac] = {
+            "status": dev_status,
+            "message": dev_msg,
+            "clova_mac": mac,
+            "active_mcp_macs": active_macs,
+        }
+
+    if per_device:
+        statuses = [v["status"] for v in per_device.values()]
+        if "mismatch" in statuses:
+            overall_status = "mismatch"
+            overall_warning = "MAC ini berbeda dengan MCP yang sedang terhubung. Coba ganti Endpoint MCP dengan milik Clova ini."
+        elif "synced" in statuses:
+            overall_status = "synced"
+        elif "mcp_mac_unbound" in statuses:
+            overall_status = "mcp_mac_unbound"
+        else:
+            overall_status = "no_active_mcp"
+
+    return {
+        "status": overall_status,
+        "warning": overall_warning,
+        "active_mcp_connected": bool(active_slots),
+        "active_mcp_slots": active_slots,
+        "active_mcp_macs": active_macs,
+        "by_mac": per_device,
+    }
+
+
+def _safe_snapshot(owner_id: int, request_id: str, is_admin: bool = False) -> dict:
     devices = []
     unclaimed = []
     gateway_error = ""
@@ -55,15 +142,19 @@ def _safe_snapshot(owner_id: int, request_id: str) -> dict:
     except Exception as exc:
         logger.warning("[%s] clova status fetch failed for owner=%s: %s", request_id, owner_id, exc)
         gateway_error = f"Gateway belum dapat dihubungi (Request ID: {request_id})."
-    try:
-        u_res = _gateway_get_clova_unclaimed(request_id=request_id)
-        unclaimed = u_res.get("devices") or []
-    except Exception as exc:
-        logger.warning("[%s] clova unclaimed fetch failed: %s", request_id, exc)
+    # Privacy / BOLA hardening: only admins can view global unclaimed devices
+    if is_admin:
+        try:
+            u_res = _gateway_get_clova_unclaimed(request_id=request_id)
+            unclaimed = u_res.get("devices") or []
+        except Exception as exc:
+            logger.warning("[%s] clova unclaimed fetch failed: %s", request_id, exc)
+    mcp_sync = _compute_mcp_mac_sync(owner_id, devices)
     return {
         "devices": devices,
         "unclaimed": unclaimed,
         "gateway_error": gateway_error,
+        "mcp_mac_sync": mcp_sync,
     }
 
 
@@ -82,7 +173,8 @@ def _extract_gateway_error(exc: urllib.error.HTTPError, fallback: str) -> str:
 async def clova_page(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
-    snap = _safe_snapshot(user["id"], req_id)
+    is_admin = str(user.get("role") or "").strip().lower() == "admin"
+    snap = _safe_snapshot(user["id"], req_id, is_admin=is_admin)
     tokens = []
     try:
         tokens = get_store().list_clova_mqtt_tokens(user["id"])
@@ -99,6 +191,7 @@ async def clova_page(request: Request):
             "cloud_server_url": _default_cloud_url(),
             "clova_devices": snap["devices"],
             "clova_unclaimed": snap["unclaimed"],
+            "clova_mcp_sync": snap["mcp_mac_sync"],
             "clova_mqtt_tokens": tokens,
             "clova_max_tokens": MAX_CLOVA_TOKENS,
             "gateway_error": snap["gateway_error"],
@@ -110,7 +203,8 @@ async def clova_page(request: Request):
 async def api_clova_status(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
-    snap = _safe_snapshot(user["id"], req_id)
+    is_admin = str(user.get("role") or "").strip().lower() == "admin"
+    snap = _safe_snapshot(user["id"], req_id, is_admin=is_admin)
     return JSONResponse({"success": True, "request_id": req_id, **snap})
 
 
@@ -148,6 +242,16 @@ async def api_clova_logs(request: Request):
 async def api_clova_claim(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
+    is_admin = str(user.get("role") or "").strip().lower() == "admin"
+    if not is_admin:
+        return JSONResponse(
+            {
+                "success": False,
+                "request_id": req_id,
+                "message": "Klaim global hanya untuk admin. Gunakan Link MQTT 1 baris milik akun Anda untuk menyambungkan Clova ON+.",
+            },
+            status_code=403,
+        )
     mac = ""
     try:
         body = await request.json()
@@ -240,9 +344,22 @@ async def api_clova_command(request: Request):
         except (TypeError, ValueError):
             payload["lines"] = 50
     elif action == "ota":
-        payload["component"] = str(body.get("component") or "").strip()
-        payload["url"] = str(body.get("url") or "").strip()
-        payload["sha256"] = str(body.get("sha256") or "").strip()
+        comp = str(body.get("component") or "").strip()
+        if comp not in _CLOVA_OTA_ALLOWED_COMPONENTS:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Komponen OTA tidak didukung."}, status_code=400)
+        ota_url = str(body.get("url") or "").strip()
+        allowed_ota_prefix = f"{_default_cloud_url()}/api/clova/ota/download/"
+        if not ota_url.startswith(allowed_ota_prefix):
+            return JSONResponse(
+                {"success": False, "request_id": req_id, "message": "URL OTA hanya diizinkan dari server resmi."},
+                status_code=400,
+            )
+        sha = str(body.get("sha256") or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Checksum SHA-256 OTA tidak valid."}, status_code=400)
+        payload["component"] = comp
+        payload["url"] = ota_url
+        payload["sha256"] = sha
 
     try:
         res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
@@ -324,13 +441,46 @@ async def api_list_clova_mqtt_tokens(request: Request):
     req_id = _req_id(request)
     tokens = get_store().list_clova_mqtt_tokens(user["id"])
     active_count = sum(1 for t in tokens if t.get("is_active"))
-    return JSONResponse({
-        "success": True,
-        "request_id": req_id,
-        "tokens": tokens,
-        "active_count": active_count,
-        "max_tokens": MAX_CLOVA_TOKENS,
-    })
+    return JSONResponse(
+        {
+            "success": True,
+            "request_id": req_id,
+            "tokens": tokens,
+            "active_count": active_count,
+            "max_tokens": MAX_CLOVA_TOKENS,
+        },
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.post("/api/clova/mqtt-tokens/{token_id}/reveal")
+async def api_reveal_clova_mqtt_token(token_id: int, request: Request):
+    """Owner-only secure reveal of an active Clova MQTT link (decrypted from Fernet at rest)."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    revealed = get_store().reveal_clova_mqtt_token(
+        user["id"],
+        token_id,
+        cloud_base_url=_default_cloud_url(),
+    )
+    if not revealed:
+        return JSONResponse(
+            {
+                "success": False,
+                "request_id": req_id,
+                "message": "Link token tidak ditemukan, sudah dicabut, atau belum mendukung salin ulang. Buat link baru jika diperlukan.",
+            },
+            status_code=404,
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+    return JSONResponse(
+        {
+            "success": True,
+            "request_id": req_id,
+            "token": revealed,
+        },
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
 
 
 @router.post("/api/clova/mqtt-tokens")
@@ -373,9 +523,9 @@ async def api_create_clova_mqtt_token(request: Request):
             "token": created,
             "active_count": active_count + 1,
             "max_tokens": MAX_CLOVA_TOKENS,
-            "message": "Link MQTT 1 baris berhasil dibuat. Salin sekarang — token ini hanya ditampilkan sekali.",
+            "message": "Link MQTT 1 baris berhasil dibuat. Salin dan tempelkan ke portal Clova ON+ untuk menyambungkan.",
         },
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
 
 

@@ -541,12 +541,14 @@ class PostgresStore(PostgresClovaTokenMixin, PostgresSiteSettingsMixin, Postgres
                             mac VARCHAR(32) NOT NULL DEFAULT '',
                             token_prefix VARCHAR(32) NOT NULL,
                             token_hash VARCHAR(64) NOT NULL UNIQUE,
+                            token_encrypted TEXT NOT NULL DEFAULT '',
                             topic_prefix VARCHAR(128) NOT NULL,
                             is_active BOOLEAN NOT NULL DEFAULT TRUE,
                             last_used_at TIMESTAMPTZ,
                             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                             revoked_at TIMESTAMPTZ
                         );
+                        ALTER TABLE clova_mqtt_tokens ADD COLUMN IF NOT EXISTS token_encrypted TEXT NOT NULL DEFAULT '';
                         CREATE INDEX IF NOT EXISTS idx_clova_mqtt_owner ON clova_mqtt_tokens(owner_id, is_active);
                         CREATE UNIQUE INDEX IF NOT EXISTS idx_clova_mqtt_hash ON clova_mqtt_tokens(token_hash);
                     """)

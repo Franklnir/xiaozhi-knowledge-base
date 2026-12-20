@@ -36,21 +36,31 @@ def test_clova_mqtt_token_hashed_storage_and_isolation(tmp_path):
     assert created["mqtt_url"] == f"wss://xiaozhiscig.biz.id/ws/device/clova?token={plain}"
     assert created["topic_prefix"] == "clova/10/c0847d00c820"
 
-    # DB must store SHA-256 hash only, never plaintext
+    # DB must store SHA-256 hash + encrypted copy only, never plaintext
     row = st._get_conn().execute(
-        "SELECT token_hash, token_prefix FROM clova_mqtt_tokens WHERE id = ?",
+        "SELECT token_hash, token_prefix, token_encrypted FROM clova_mqtt_tokens WHERE id = ?",
         (created["id"],),
     ).fetchone()
     assert row["token_hash"] == hash_clova_mqtt_token(plain)
     assert row["token_hash"] != plain
     assert plain not in row["token_prefix"]
+    assert row["token_encrypted"]
+    assert plain not in row["token_encrypted"]
 
-    # Owner 10 sees token metadata without hash/plaintext; Owner 20 sees nothing
+    # Owner 10 sees token metadata without hash/plaintext/ciphertext; Owner 20 sees nothing
     alice_tokens = st.list_clova_mqtt_tokens(10)
     assert len(alice_tokens) == 1
+    assert alice_tokens[0]["can_reveal"] is True
     assert "token_hash" not in alice_tokens[0]
+    assert "token_encrypted" not in alice_tokens[0]
     assert "plain_token" not in alice_tokens[0]
     assert st.list_clova_mqtt_tokens(20) == []
+
+    # Owner 10 can securely reveal link while active; Owner 20 (IDOR/BOLA) gets None
+    revealed = st.reveal_clova_mqtt_token(10, created["id"], cloud_base_url="https://xiaozhiscig.biz.id")
+    assert revealed is not None
+    assert revealed["mqtt_url"] == f"wss://xiaozhiscig.biz.id/ws/device/clova?token={plain}"
+    assert st.reveal_clova_mqtt_token(20, created["id"], cloud_base_url="https://xiaozhiscig.biz.id") is None
 
     # Verify works while active
     verified = st.verify_clova_mqtt_token(plain)
@@ -61,9 +71,10 @@ def test_clova_mqtt_token_hashed_storage_and_isolation(tmp_path):
     assert st.revoke_clova_mqtt_token(20, created["id"]) is False
     assert st.verify_clova_mqtt_token(plain) is not None
 
-    # Owner revoke succeeds and immediately invalidates verification
+    # Owner revoke succeeds, immediately invalidates verification, and wipes encrypted copy
     assert st.revoke_clova_mqtt_token(10, created["id"]) is True
     assert st.verify_clova_mqtt_token(plain) is None
+    assert st.reveal_clova_mqtt_token(10, created["id"]) is None
     assert st.count_active_clova_mqtt_tokens(10) == 0
 
     # Rename & permanent delete with tenant isolation
@@ -88,3 +99,50 @@ def test_clova_templates_and_sidebar_device_position():
     clova_idx = base_html.index('href="/clova"')
     mobile_idx = base_html.index('<div class="app-sidebar-section">Aplikasi Mobile</div>')
     assert profil_idx < device_idx < clova_idx < mobile_idx
+
+
+def test_clova_active_mcp_mac_sync_ignores_disconnected_history(monkeypatch):
+    from xiaozhi.routers import clova as clova_router
+
+    # 1. Disconnected slot with DIFFERENT MAC must be IGNORED (not treated as mismatch)
+    monkeypatch.setattr(
+        clova_router,
+        "mcp_slots_payload",
+        lambda owner_id, st: {
+            "slots": [
+                {"slot": 1, "label": "Old Slot", "connected": False, "board_mac": "AA:BB:CC:DD:EE:FF"},
+            ]
+        },
+    )
+    res_hist = clova_router._compute_mcp_mac_sync(10, [{"mac": "C0:84:7D:00:C8:20"}], store=object())
+    assert res_hist["status"] == "no_active_mcp"
+    assert res_hist["warning"] == ""
+
+    # 2. Active CONNECTED slot with DIFFERENT MAC must trigger mismatch warning
+    monkeypatch.setattr(
+        clova_router,
+        "mcp_slots_payload",
+        lambda owner_id, st: {
+            "slots": [
+                {"slot": 1, "label": "Other Board", "connected": True, "board_mac": "AA:BB:CC:DD:EE:FF"},
+            ]
+        },
+    )
+    res_mis = clova_router._compute_mcp_mac_sync(10, [{"mac": "C0:84:7D:00:C8:20"}], store=object())
+    assert res_mis["status"] == "mismatch"
+    assert "berbeda dengan MCP" in res_mis["warning"]
+
+    # 3. Active CONNECTED slot with MATCHING MAC -> synced
+    monkeypatch.setattr(
+        clova_router,
+        "mcp_slots_payload",
+        lambda owner_id, st: {
+            "slots": [
+                {"slot": 1, "label": "Clova Board", "connected": True, "board_mac": "C0:84:7D:00:C8:20"},
+            ]
+        },
+    )
+    res_ok = clova_router._compute_mcp_mac_sync(10, [{"mac": "c0:84:7d:00:c8:20"}], store=object())
+    assert res_ok["status"] == "synced"
+    assert res_ok["warning"] == ""
+
