@@ -1,33 +1,473 @@
 {% extends "base.html" %}
 {% block content %}
 <style>
-.clova-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; margin-bottom: 16px; }
-.clova-meter-track { width: 100%; height: 8px; border-radius: 999px; background: var(--app-surface-muted); overflow: hidden; border: 1px solid var(--app-border); margin-top: 4px; }
+/* ===== Clova ON+ Bento Console (Theme-Native, Asymmetric Grid) ===== */
+.clova-bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+.clova-card-player    { grid-column: span 12; }
+.clova-card-eq        { grid-column: span 7; }
+.clova-card-controls  { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
+.clova-card-telemetry { grid-column: span 5; }
+.clova-card-tokens    { grid-column: span 7; }
+.clova-card-logs      { grid-column: span 8; }
+.clova-card-ota       { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; }
+
+@media (max-width: 1080px) {
+    .clova-card-eq,
+    .clova-card-controls,
+    .clova-card-telemetry,
+    .clova-card-tokens,
+    .clova-card-logs,
+    .clova-card-ota { grid-column: span 12; }
+}
+
+.clova-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+.clova-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+.clova-sub {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+.clova-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+}
+
+/* ===== Device Strip ===== */
+.clova-toolbar {
+    padding: 10px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+/* ===== Card 1: YouTube Media Strip + Live Animation ===== */
+.clova-player-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.clova-player-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 240px;
+    flex: 1;
+}
+.clova-vinyl-wrap {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, #f5b81d 0 7px, #1e293b 8px 16px, #0f172a 17px 21px, #334155 22px 24px);
+    border: 2px solid var(--app-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.clova-vinyl-wrap::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #0f172a;
+}
+.clova-card-player.is-playing .clova-vinyl-wrap {
+    animation: clovaSpin 3.6s linear infinite;
+    border-color: #f5b81d;
+}
+@keyframes clovaSpin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
+.clova-wave {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 18px;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+.clova-wave span {
+    width: 3px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--app-text-muted);
+    opacity: 0.45;
+    transition: height 0.2s ease;
+}
+.clova-card-player.is-playing .clova-wave span {
+    background: #f5b81d;
+    opacity: 1;
+    animation: clovaWave 0.9s ease-in-out infinite;
+}
+.clova-card-player.is-playing .clova-wave span:nth-child(2) { animation-delay: 0.15s; }
+.clova-card-player.is-playing .clova-wave span:nth-child(3) { animation-delay: 0.30s; }
+.clova-card-player.is-playing .clova-wave span:nth-child(4) { animation-delay: 0.45s; }
+.clova-card-player.is-playing .clova-wave span:nth-child(5) { animation-delay: 0.22s; }
+@keyframes clovaWave {
+    0%, 100% { height: 4px; }
+    50%      { height: 17px; }
+}
+.clova-player-track {
+    min-width: 0;
+}
+.clova-player-title {
+    font-size: 14.5px;
+    font-weight: 800;
+    line-height: 1.3;
+    word-break: break-word;
+}
+.clova-player-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.clova-player-divider {
+    width: 1px;
+    height: 28px;
+    background: var(--app-border);
+}
+@media (max-width: 720px) {
+    .clova-player-divider { display: none; }
+}
+
+/* ===== Card 2: Interactive Curve Equalizer (Golden Bezier) ===== */
+.clova-eq-stage {
+    border: 1px solid var(--app-border);
+    border-radius: 14px;
+    background: var(--app-surface-muted);
+    padding: 12px 10px 8px;
+    user-select: none;
+    touch-action: none;
+}
+.clova-eq-svg {
+    width: 100%;
+    height: 215px;
+    display: block;
+    overflow: visible;
+    cursor: pointer;
+}
+.clova-eq-grid-line {
+    stroke: var(--app-border);
+    stroke-width: 1;
+}
+.clova-eq-axis-txt {
+    fill: var(--app-text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: inherit;
+}
+.clova-eq-curve {
+    fill: none;
+    stroke: #f5b81d;
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.clova-eq-area {
+    fill: rgba(245, 184, 29, 0.08);
+}
+.clova-eq-node-hit {
+    fill: transparent;
+    cursor: ns-resize;
+}
+.clova-eq-node {
+    fill: var(--app-surface, #ffffff);
+    stroke: #f5b81d;
+    stroke-width: 3;
+    cursor: ns-resize;
+    transition: r 0.12s ease;
+}
+.clova-eq-node.is-dragging {
+    r: 12;
+    stroke-width: 3.5;
+}
+.clova-eq-val-txt {
+    fill: #e0a100;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.clova-eq-section-label {
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--app-text-muted);
+    margin: 14px 0 8px;
+}
+.clova-eq-presets {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+}
+@media (max-width: 680px) {
+    .clova-eq-presets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.clova-eq-preset-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 700;
+    transition: border-color 0.15s, transform 0.12s;
+}
+.clova-eq-preset-card:hover {
+    border-color: #f5b81d;
+    transform: translateY(-1px);
+}
+.clova-eq-preset-card.is-active {
+    border-color: #f5b81d;
+    box-shadow: 0 0 0 2px rgba(245, 184, 29, 0.25);
+}
+.clova-eq-preset-card img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    display: block;
+}
+
+/* 3 Custom Slots (max 3, renameable) */
+.clova-eq-customs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+@media (max-width: 600px) {
+    .clova-eq-customs { grid-template-columns: 1fr; }
+}
+.clova-custom-slot {
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    padding: 9px 10px;
+    background: var(--app-surface-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.15s;
+}
+.clova-custom-slot.is-active {
+    border-color: #f5b81d;
+    box-shadow: 0 0 0 2px rgba(245, 184, 29, 0.22);
+}
+.clova-custom-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+.clova-custom-top img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+.clova-custom-name {
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+}
+.clova-custom-vals {
+    font-size: 10.5px;
+    color: var(--app-text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.clova-custom-actions {
+    display: flex;
+    gap: 5px;
+}
+.clova-custom-actions button {
+    flex: 1;
+    font-size: 10.5px;
+    padding: 4px 6px;
+}
+
+/* ===== Card 3: Speaker, Actions & LED ===== */
+.clova-led-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 8px;
+}
+.clova-led-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 8px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+    cursor: pointer;
+}
+.clova-led-btn.is-active {
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.24);
+}
+.clova-led-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    flex-shrink: 0;
+}
+.clova-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+/* ===== Card 4: Hardware Telemetry ===== */
+.clova-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.clova-stat-tile {
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    background: var(--app-surface-muted);
+}
+.clova-stat-k {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--app-text-muted);
+    font-weight: 700;
+}
+.clova-stat-v {
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-top: 2px;
+    word-break: break-all;
+}
+.clova-meter-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--app-surface-muted);
+    overflow: hidden;
+    border: 1px solid var(--app-border);
+    margin-top: 4px;
+}
 .clova-meter-fill { height: 100%; border-radius: 999px; background: #10b981; transition: width 0.25s ease; }
 .clova-meter-fill.is-warn { background: #f59e0b; }
 .clova-meter-fill.is-high { background: #ef4444; }
-.clova-kv { display: grid; grid-template-columns: 118px 1fr; gap: 6px 10px; font-size: 13px; align-items: center; }
-.clova-kv-label { color: var(--app-text-muted); font-weight: 700; }
-.clova-eq-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
-.clova-eq-band { border: 1px solid var(--app-border); border-radius: 10px; padding: 8px 6px; text-align: center; background: var(--app-surface-muted); }
-.clova-eq-band input[type="range"] { width: 100%; margin: 6px 0; }
-.clova-log-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.55; max-height: 240px; overflow-y: auto; border: 1px solid var(--app-border); }
+
+/* ===== Card 5: Tokens ===== */
+.clova-token-once {
+    border: 2px dashed #10b981;
+    background: rgba(16, 185, 129, 0.08);
+    border-radius: 10px;
+    padding: 12px;
+    margin: 10px 0;
+}
+.clova-token-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    padding: 9px 12px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+}
+
+/* ===== Card 6: Tabbed Logs ===== */
+.clova-tab-bar {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--app-surface-muted);
+    border: 1px solid var(--app-border);
+}
+.clova-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--app-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+}
+.clova-tab-btn.is-active {
+    background: var(--app-surface, #ffffff);
+    color: var(--app-text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.clova-log-box {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    height: 215px;
+    overflow-y: auto;
+    border: 1px solid var(--app-border);
+}
 .clova-log-line { margin-bottom: 4px; word-break: break-word; }
 .clova-log-line.is-ack { color: #34d399; }
 .clova-log-line.is-cmd { color: #60a5fa; }
 .clova-log-line.is-sync { color: #c084fc; }
 .clova-log-line.is-error, .clova-log-line.is-timeout { color: #f87171; font-weight: 600; }
-.clova-led-grid { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.clova-led-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--app-border); background: var(--app-surface-muted); color: var(--app-text); cursor: pointer; }
-.clova-led-btn.is-active { border-color: #10b981; box-shadow: 0 0 0 2px rgba(16,185,129,0.22); }
-.clova-led-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; border: 1px solid rgba(0,0,0,0.2); }
-.clova-preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.clova-token-once { border: 2px dashed #10b981; background: rgba(16,185,129,0.08); border-radius: 10px; padding: 12px; margin: 12px 0; }
-.clova-token-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--app-border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; }
-.clova-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; border: 1px solid var(--app-border); background: var(--app-surface-muted); }
 </style>
 
-<div class="app-page-header" style="margin-bottom:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+<!-- Header -->
+<div class="app-page-header" style="margin-bottom:14px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <div>
         <h1 class="app-page-title" style="display:flex;align-items:center;gap:10px;margin:0;flex-wrap:wrap;">
             <span>Clova ON+</span>
@@ -36,29 +476,27 @@
             </span>
             <span id="clovaSseBadge" class="clova-pill">SSE: Menghubungkan...</span>
         </h1>
-        <p class="app-page-subtitle" style="margin:6px 0 0;color:var(--app-text-muted);font-size:13.5px;">
-            Dashboard remote ala <code>:8080</code> via MQTT + SSE, dengan generator 1 baris link MQTT dan pelacakan <code>Request ID</code>.
+        <p class="app-page-subtitle" style="margin:5px 0 0;color:var(--app-text-muted);font-size:13px;">
+            Konsol kontrol speaker Clova ON+ real-time, kurva equalizer 5-band, pemutaran YouTube, dan update OTA.
         </p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="clova-pill" title="Request ID terakhir untuk pelacakan error">
-            Req ID: <code id="clovaLastReqId">{{ request_id }}</code>
-        </span>
+        <span class="clova-pill" title="Request ID terakhir">Req ID: <code id="clovaLastReqId">{{ request_id }}</code></span>
         <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="refreshClovaStatus()">Refresh</button>
     </div>
 </div>
 
 {% if gateway_error %}
-<div class="app-card" style="padding:14px 18px;margin-bottom:16px;border-color:#ef4444;background:rgba(239,68,68,0.08);font-size:13px;">
+<div class="app-card" style="padding:12px 16px;margin-bottom:14px;border-color:#ef4444;background:rgba(239,68,68,0.08);font-size:13px;">
     {{ gateway_error }}
 </div>
 {% endif %}
 
-<!-- Device Selector (untuk user dengan 1 atau banyak Clova ON+) -->
-<div class="app-card" style="padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+<!-- Device Selector Strip -->
+<div class="app-card clova-toolbar">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong style="font-size:13px;">Perangkat Aktif:</strong>
-        <select id="clovaDeviceSelect" class="app-input" style="min-width:230px;padding:6px 10px;font-size:13px;" onchange="onSelectClovaDevice()">
+        <strong style="font-size:12.5px;">Perangkat Aktif:</strong>
+        <select id="clovaDeviceSelect" class="app-input" style="min-width:240px;padding:6px 10px;font-size:13px;" onchange="onSelectClovaDevice()">
             {% if clova_devices %}
                 {% for d in clova_devices %}
                 <option value="{{ d.mac }}">{{ d.mac }} {% if d.lan_ip %}({{ d.lan_ip }}){% endif %}</option>
@@ -71,237 +509,293 @@
     <div id="clovaActionMsg" style="font-size:12.5px;color:var(--app-text-muted);font-weight:600;"></div>
 </div>
 
-<div class="clova-grid">
-    <!-- Card 1: Status & Resource Monitor (ala :8080) -->
-    <div class="app-card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Status &amp; Resource (:8080)</h2>
-            <span id="clovaTransportBadge" class="clova-pill">-</span>
-        </div>
-        <div id="clovaStatusPanel">
-            <div class="clova-kv">
-                <div class="clova-kv-label">MAC Address</div><div><code id="statMac">-</code></div>
-                <div class="clova-kv-label">IP DHCP</div><div><code id="statIp">-</code></div>
-                <div class="clova-kv-label">Wi-Fi SSID</div><div id="statSsid">-</div>
-                <div class="clova-kv-label">Sinyal (RSSI)</div><div id="statRssi">-</div>
-                <div class="clova-kv-label">Status Suara</div><div><span id="statActivityBadge" class="clova-pill">Offline</span></div>
-                <div class="clova-kv-label">LED Saat Ini</div><div><span id="statLedBadge" class="clova-pill">-</span></div>
-                <div class="clova-kv-label">Firmware</div><div id="statFw">-</div>
-                <div class="clova-kv-label">Uptime</div><div id="statUptime">-</div>
+<!-- ===== ASYMMETRIC BENTO GRID ===== -->
+<div class="clova-bento">
+
+    <!-- 1. WIDE FULL-ROW CARD: YouTube Audio Player + Live Animation + Stream Mode -->
+    <div id="clovaMusicBar" class="app-card clova-card-player" style="padding:16px 20px;">
+        <div class="clova-player-inner">
+            <div class="clova-player-left">
+                <div class="clova-vinyl-wrap" aria-hidden="true"></div>
+                <div class="clova-player-track">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
+                        <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--app-text-muted);">Pemutaran YouTube</span>
+                        <span id="statMusicBadge" class="clova-pill" style="font-size:10px;">IDLE</span>
+                        <span class="clova-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+                    </div>
+                    <div id="statMusicTitle" class="clova-player-title">Tidak ada lagu diputar</div>
+                    <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span id="statAudioModeBadge" class="clova-pill" style="font-size:10px;background:#2563eb;color:#fff;border-color:#2563eb;">MODE: VIA SERVER</span>
+                        <span id="statAudioModeHint">MP3 stream + cache server</span>
+                    </div>
+                </div>
             </div>
 
-            <div style="margin-top:14px;">
-                <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
-                    <span>RAM</span><span id="statRamText">-</span>
-                </div>
-                <div class="clova-meter-track"><div id="statRamBar" class="clova-meter-fill" style="width:0%;"></div></div>
-            </div>
-            <div style="margin-top:10px;">
-                <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
-                    <span>Storage</span><span id="statStorageText">-</span>
-                </div>
-                <div class="clova-meter-track"><div id="statStorageBar" class="clova-meter-fill" style="width:0%;"></div></div>
-            </div>
-
-            <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
-                <a id="btnLocalDash" href="#" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;text-decoration:none;display:none;">Buka Dashboard Lokal</a>
-                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="restartClovaXiaozhi()">Restart Xiaozhi (~2d)</button>
-                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="rebootClova()">Reboot Speaker</button>
-                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi()">Reset Wi-Fi ke Hotspot</button>
+            <div class="clova-player-right">
+                <button type="button" id="btnMusicPauseResume" class="app-button" style="font-size:12px;padding:7px 13px;font-weight:700;" onclick="toggleClovaMusicPause()">Jeda</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 13px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">Stop</button>
+                <div class="clova-player-divider"></div>
+                <button type="button" id="btnAudioModeServer" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('server')">Via Server</button>
+                <button type="button" id="btnAudioModeClova" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('clova')">Via Clova (Direct)</button>
             </div>
         </div>
     </div>
 
-    <!-- Card 2: Audio, LED & 5-Band Equalizer (ala :8080, Dua Arah Verified) -->
-    <div class="app-card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
-            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Audio, Speaker &amp; LED (Dua Arah)</h2>
-            <span class="clova-pill">Volume: <strong id="volValueLabel">70%</strong> <span id="volAckBadge" style="margin-left:4px;font-size:10.5px;"></span></span>
+    <!-- 2. LARGE FEATURE CARD (span 7): Interactive Curve Equalizer + Artwork Presets + 3 Custom Slots -->
+    <div class="app-card clova-card-eq" style="padding:18px 20px;">
+        <div class="clova-head">
+            <div>
+                <h2 class="clova-title">5-Band Curve Equalizer</h2>
+                <div class="clova-sub">Geser titik pada kurva (-12 dB s/d +12 dB), pilih preset, atau simpan hingga 3 profil custom.</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="resetEqFlat()">Reset 0 dB</button>
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 14px;font-weight:800;" onclick="sendClovaEq()">Terapkan EQ</button>
+            </div>
         </div>
 
-        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">Master Volume (0 - 100%)</label>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
-            <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;"
-                onpointerdown="clovaDraggingVol=true" onpointerup="clovaDraggingVol=false" onpointercancel="clovaDraggingVol=false"
-                oninput="document.getElementById('volValueLabel').textContent=this.value+'%'"
-                onchange="clovaDraggingVol=false;sendClovaVolume()">
-            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set Volume</button>
-        </div>
-        <div class="clova-preset-row" style="margin-bottom:10px;align-items:center;">
-            {% for pv in [25, 50, 75, 100] %}
-            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="setClovaVolumeQuick({{ pv }})">{{ pv }}%</button>
+        <!-- Hidden range inputs kept in sync for backward compatibility -->
+        <div style="display:none;">
+            {% for idx in range(5) %}
+            <input id="eqBand{{ idx }}" type="range" min="-12" max="12" value="0">
             {% endfor %}
-            <button type="button" id="btnMuteToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaMute()">Mute</button>
-            <button type="button" id="btnBtToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaBluetooth()">Bluetooth: OFF</button>
-        </div>
-        <div class="clova-preset-row" style="margin-bottom:12px;align-items:center;">
-            <button type="button" class="app-button app-button-primary" style="font-size:11.5px;padding:4px 10px;" onclick="sendCommand({action:'listen'})">Mulai Dengar</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;border-color:#ef4444;color:#ef4444;" onclick="sendCommand({action:'abort'})">Abort TTS</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="playClovaTest()">Test Suara</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="testClovaMic()">Test Mic</button>
-            <span id="micTestBadge" style="font-size:11px;font-weight:700;"></span>
         </div>
 
-        <div id="clovaMusicBar" style="border:1px solid var(--app-border);border-radius:10px;padding:8px 10px;margin-bottom:12px;background:var(--app-surface-muted);display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <div style="font-size:12px;min-width:140px;">
-                    <strong>YouTube Audio:</strong> <span id="statMusicTitle" style="color:var(--app-text-muted);">Tidak ada lagu diputar</span>
-                    <span id="statMusicBadge" class="clova-pill" style="margin-left:6px;font-size:10.5px;">IDLE</span>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" id="btnMusicPauseResume" class="app-button" style="font-size:11px;padding:4px 9px;" onclick="toggleClovaMusicPause()">Jeda</button>
-                    <button type="button" class="app-button" style="font-size:11px;padding:4px 9px;border-color:#ef4444;color:#ef4444;" onclick="sendCommand({action:'audio_stop'})">Stop Lagu</button>
-                </div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--app-border);padding-top:7px;">
-                <div style="font-size:11.5px;color:var(--app-text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong>Sumber Stream:</strong>
-                    <span id="statAudioModeBadge" class="clova-pill" style="font-size:10.5px;font-weight:800;background:#2563eb;color:#fff;border-color:#2563eb;">VIA SERVER</span>
-                    <span id="statAudioModeHint">MP3 stream + cache server</span>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" id="btnAudioModeServer" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="setClovaAudioMode('server')">Via Server</button>
-                    <button type="button" id="btnAudioModeClova" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="setClovaAudioMode('clova')">Via Clova (Direct)</button>
-                </div>
-            </div>
+        <!-- Smooth Golden Bezier SVG Curve (inspired by reference image) -->
+        <div class="clova-eq-stage">
+            <svg id="clovaEqSvg" class="clova-eq-svg" viewBox="0 0 560 215" preserveAspectRatio="none" aria-label="Kurva Equalizer 5 Band"></svg>
         </div>
 
-        <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px;">Kontrol Lampu LED</label>
-        <div class="clova-led-grid" style="margin-bottom:12px;">
-            {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('white','Putih','#f8fafc'),('off','Mati','#334155')] %}
-            <button type="button" class="clova-led-btn" data-led="{{ cname }}" onclick="setClovaLed('{{ cname }}')">
-                <span class="clova-led-dot" style="background:{{ hex }};"></span>{{ label }}
+        <!-- Built-in Presets with Local 3D Studio Artwork -->
+        <div class="clova-eq-section-label">Preset Audio</div>
+        <div id="clovaEqPresetGrid" class="clova-eq-presets">
+            <button type="button" class="clova-eq-preset-card" data-preset="flat" onclick="selectBuiltinPreset('flat', [0,0,0,0,0])">
+                <img src="/static/img/eq/flat.png" alt="Flat" loading="lazy">
+                <span>Flat</span>
             </button>
-            {% endfor %}
+            <button type="button" class="clova-eq-preset-card" data-preset="bass" onclick="selectBuiltinPreset('bass', [7,4,0,-1,-2])">
+                <img src="/static/img/eq/bass.png" alt="Bass" loading="lazy">
+                <span>Bass</span>
+            </button>
+            <button type="button" class="clova-eq-preset-card" data-preset="vocal" onclick="selectBuiltinPreset('vocal', [-2,1,6,4,0])">
+                <img src="/static/img/eq/vocal.png" alt="Vokal" loading="lazy">
+                <span>Vokal</span>
+            </button>
+            <button type="button" class="clova-eq-preset-card" data-preset="electronic" onclick="selectBuiltinPreset('electronic', [6,3,-1,4,6])">
+                <img src="/static/img/eq/electronic.png" alt="Elektronik" loading="lazy">
+                <span>Elektronik</span>
+            </button>
+            <button type="button" class="clova-eq-preset-card" data-preset="jazz" onclick="selectBuiltinPreset('jazz', [3,2,4,2,-1])">
+                <img src="/static/img/eq/jazz.png" alt="Jazz" loading="lazy">
+                <span>Jazz</span>
+            </button>
+            <button type="button" class="clova-eq-preset-card" data-preset="night" onclick="selectBuiltinPreset('night', [-5,-2,1,-2,-6])">
+                <img src="/static/img/eq/night.png" alt="Malam" loading="lazy">
+                <span>Malam</span>
+            </button>
         </div>
 
-        <label style="display:block;font-size:12.5px;font-weight:700;">5-Band Equalizer (-12 dB s/d +12 dB)</label>
-        <div class="clova-eq-grid">
-            {% for idx, freq in [(0,'60Hz'),(1,'230Hz'),(2,'910Hz'),(3,'3.6kHz'),(4,'14kHz')] %}
-            <div class="clova-eq-band">
-                <div style="font-size:11px;font-weight:800;">{{ freq }}</div>
-                <input id="eqBand{{ idx }}" type="range" min="-12" max="12" value="0" oninput="document.getElementById('eqVal{{ idx }}').textContent=(this.value>0?'+':'')+this.value+' dB'">
-                <div id="eqVal{{ idx }}" style="font-size:11px;color:var(--app-text-muted);">0 dB</div>
+        <!-- 3 Renameable Custom EQ Slots (strictly max 3) -->
+        <div class="clova-eq-section-label">Profil Custom (Maksimal 3 Slot)</div>
+        <div id="clovaEqCustomGrid" class="clova-eq-customs"></div>
+    </div>
+
+    <!-- 3. TALL COMPACT CARD (span 5): Master Volume, Voice Actions & LED -->
+    <div class="app-card clova-card-controls" style="padding:18px 20px;">
+        <div>
+            <div class="clova-head">
+                <h2 class="clova-title">Kontrol Speaker &amp; Suara</h2>
+                <span class="clova-pill">Vol: <strong id="volValueLabel">70%</strong> <span id="volAckBadge" style="margin-left:3px;font-size:10px;"></span></span>
             </div>
-            {% endfor %}
+
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;"
+                    onpointerdown="clovaDraggingVol=true" onpointerup="clovaDraggingVol=false" onpointercancel="clovaDraggingVol=false"
+                    oninput="document.getElementById('volValueLabel').textContent=this.value+'%'"
+                    onchange="clovaDraggingVol=false;sendClovaVolume()">
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set</button>
+            </div>
+
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+                {% for pv in [25, 50, 75, 100] %}
+                <button type="button" class="app-button" style="flex:1;font-size:11.5px;padding:5px 6px;" onclick="setClovaVolumeQuick({{ pv }})">{{ pv }}%</button>
+                {% endfor %}
+            </div>
+
+            <div class="clova-quick-grid" style="margin-bottom:14px;">
+                <button type="button" id="btnMuteToggle" class="app-button" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="toggleClovaMute()">Mute</button>
+                <button type="button" id="btnBtToggle" class="app-button" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="toggleClovaBluetooth()">Bluetooth: OFF</button>
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="sendCommand({action:'listen'})">Mulai Dengar</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'abort'})">Abort TTS</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;" onclick="playClovaTest()">Test Suara</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;" onclick="testClovaMic()">Test Mic</button>
+            </div>
+            <div id="micTestBadge" style="font-size:11.5px;font-weight:700;min-height:16px;margin-bottom:6px;"></div>
         </div>
-        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="sendClovaEq()">Terapkan EQ</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([0,0,0,0,0])">Flat</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([6,3,0,-1,-2])">Bass</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([-2,1,5,3,0])">Vokal</button>
-            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="applyEqPreset([-4,-2,0,-2,-5])">Malam</button>
+
+        <div style="padding-top:12px;border-top:1px solid var(--app-border);">
+            <div class="clova-head" style="margin-bottom:4px;">
+                <span style="font-size:12.5px;font-weight:800;">Lampu LED Ring</span>
+                <span id="statLedBadge" class="clova-pill">-</span>
+            </div>
+            <div class="clova-led-grid">
+                {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('white','Putih','#f8fafc'),('off','Mati','#334155')] %}
+                <button type="button" class="clova-led-btn" data-led="{{ cname }}" onclick="setClovaLed('{{ cname }}')">
+                    <span class="clova-led-dot" style="background:{{ hex }};"></span>{{ label }}
+                </button>
+                {% endfor %}
+            </div>
         </div>
     </div>
-</div>
 
-<div class="clova-grid">
-    <!-- Card 3: Generator Link MQTT 1 Baris (Aman SHA-256) & Klaim Speaker -->
-    <div class="app-card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            <h2 style="margin:0;font-size:15.5px;font-weight:800;">Link MQTT 1 Baris (Portal 192.168.4.1)</h2>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <span id="clovaQuotaBadge" class="clova-pill">Slot Aktif: 0 / {{ clova_max_tokens|default(5) }}</span>
-                <span class="clova-pill" style="color:#059669;">SHA-256 + ACL</span>
+    <!-- 4. COMPACT HARDWARE CARD (span 5): Status & Resource Monitor -->
+    <div class="app-card clova-card-telemetry" style="padding:18px 20px;">
+        <div class="clova-head">
+            <h2 class="clova-title">Status &amp; Hardware</h2>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <span id="statActivityBadge" class="clova-pill">Offline</span>
+                <span id="clovaTransportBadge" class="clova-pill">-</span>
             </div>
         </div>
-        <p style="margin:0 0 10px;font-size:12.5px;color:var(--app-text-muted);line-height:1.5;">
-            Buat hingga <strong>{{ clova_max_tokens|default(5) }}</strong> link MQTT over WSS (1 link per speaker Clova ON+) untuk ditempel ke portal <code>http://192.168.4.1</code>. Database hanya menyimpan hash SHA-256 dan terkunci pada topik <code>clova/&lt;owner_id&gt;/#</code>.
-        </p>
+
+        <div class="clova-stat-grid">
+            <div class="clova-stat-tile"><div class="clova-stat-k">MAC Address</div><div class="clova-stat-v"><code id="statMac">-</code></div></div>
+            <div class="clova-stat-tile"><div class="clova-stat-k">IP Lokal</div><div class="clova-stat-v"><code id="statIp">-</code></div></div>
+            <div class="clova-stat-tile"><div class="clova-stat-k">Wi-Fi SSID</div><div class="clova-stat-v" id="statSsid">-</div></div>
+            <div class="clova-stat-tile"><div class="clova-stat-k">Sinyal RSSI</div><div class="clova-stat-v" id="statRssi">-</div></div>
+            <div class="clova-stat-tile"><div class="clova-stat-k">Firmware</div><div class="clova-stat-v" id="statFw">-</div></div>
+            <div class="clova-stat-tile"><div class="clova-stat-k">Uptime</div><div class="clova-stat-v" id="statUptime">-</div></div>
+        </div>
+
+        <div style="margin-top:12px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+                <span>RAM</span><span id="statRamText">-</span>
+            </div>
+            <div class="clova-meter-track"><div id="statRamBar" class="clova-meter-fill" style="width:0%;"></div></div>
+        </div>
+        <div style="margin-top:9px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+                <span>Storage</span><span id="statStorageText">-</span>
+            </div>
+            <div class="clova-meter-track"><div id="statStorageBar" class="clova-meter-fill" style="width:0%;"></div></div>
+        </div>
+
+        <div style="margin-top:14px;display:flex;gap:7px;flex-wrap:wrap;">
+            <a id="btnLocalDash" href="#" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:11.5px;padding:6px 11px;text-decoration:none;display:none;">Dashboard Lokal</a>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 11px;" onclick="restartClovaXiaozhi()">Restart Xiaozhi</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 11px;" onclick="rebootClova()">Reboot</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:6px 11px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi()">Reset Wi-Fi</button>
+        </div>
+    </div>
+
+    <!-- 5. WIDE TOKEN CARD (span 7): Link MQTT 1 Baris & Klaim -->
+    <div class="app-card clova-card-tokens" style="padding:18px 20px;">
+        <div class="clova-head">
+            <div>
+                <h2 class="clova-title">Link Koneksi 1 Baris (Portal 192.168.4.1)</h2>
+                <div class="clova-sub">Maksimal {{ clova_max_tokens|default(5) }} speaker aktif &middot; SHA-256 + ACL terkunci per akun.</div>
+            </div>
+            <span id="clovaQuotaBadge" class="clova-pill">Slot Aktif: 0 / {{ clova_max_tokens|default(5) }}</span>
+        </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            <input id="mqttTokenLabel" type="text" class="app-input" placeholder="Label speaker (misal: Clova Kamar)" maxlength="60" style="flex:1;min-width:170px;font-size:12.5px;padding:7px 10px;">
-            <button id="btnGenMqttToken" type="button" class="app-button app-button-primary" style="font-size:12.5px;padding:7px 14px;" onclick="generateMqttToken()">Generate Link MQTT</button>
+            <input id="mqttTokenLabel" type="text" class="app-input" placeholder="Nama speaker (misal: Clova Kamar)" maxlength="60" style="flex:1;min-width:170px;font-size:12.5px;padding:7px 10px;">
+            <button id="btnGenMqttToken" type="button" class="app-button app-button-primary" style="font-size:12.5px;padding:7px 14px;" onclick="generateMqttToken()">Generate Link</button>
         </div>
 
         <div id="mqttOnceBox" class="clova-token-once" style="display:none;">
             <div style="font-size:12px;font-weight:800;color:#059669;margin-bottom:6px;">
-                Salin sekarang — link ini hanya tampil sekali dan tidak disimpan dalam bentuk plaintext:
+                Salin sekarang — link ini hanya tampil sekali:
             </div>
             <div style="display:flex;gap:8px;">
                 <input id="mqttOnceUrl" type="text" readonly class="app-input" style="flex:1;font-family:monospace;font-size:12px;padding:7px 10px;">
-                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="copyMqttOnce()">Salin 1 Baris</button>
+                <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;" onclick="copyMqttOnce()">Salin</button>
             </div>
         </div>
 
-        <div id="mqttTokenList" style="margin-top:10px;"></div>
+        <div id="mqttTokenList" style="margin-top:8px;"></div>
 
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--app-border);">
-            <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Klaim Clova Baru Online</div>
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--app-border);">
+            <div style="font-size:12.5px;font-weight:800;margin-bottom:6px;">Klaim Clova Baru Online</div>
             <div id="clovaUnclaimedBox">
                 {% if clova_unclaimed %}
                     {% for u in clova_unclaimed %}
                     <div class="clova-token-row" style="border-style:dashed;">
                         <div><strong>Clova baru</strong><br><code>{{ u.mac }}</code>{% if u.lan_ip %} &middot; <code>{{ u.lan_ip }}</code>{% endif %}</div>
-                        <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('{{ u.mac }}')">Klaim ke Akun</button>
+                        <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('{{ u.mac }}')">Klaim</button>
                     </div>
                     {% endfor %}
                 {% else %}
-                    <p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>
+                    <p style="margin:0;color:var(--app-text-muted);font-size:12px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>
                 {% endif %}
             </div>
         </div>
     </div>
 
-    <!-- Card 4: Live Log & Request Trace + OTA Komponen -->
-    <div class="app-card" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
-        <div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:15px;font-weight:800;">Log Kontrol &amp; ACK (Dua Arah: Web &harr; Clova)</h2>
-                <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="clearControlLogView()">Bersihkan</button>
+    <!-- 6. WIDE TABBED TERMINAL CARD (span 8): Log Kontrol & Log Sistem -->
+    <div class="app-card clova-card-logs" style="padding:18px 20px;">
+        <div class="clova-head">
+            <div class="clova-tab-bar" role="tablist">
+                <button type="button" id="tabBtnCtrlLog" class="clova-tab-btn is-active" onclick="switchLogTab('control')">Log Kontrol &amp; ACK</button>
+                <button type="button" id="tabBtnDevLog" class="clova-tab-btn" onclick="switchLogTab('device')">Log Sistem Clova</button>
             </div>
-            <div id="clovaControlLogBox" class="clova-log-box" style="max-height:175px;">
-                <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu perintah CMD / konfirmasi ACK / event SYNC...</div>
-            </div>
-        </div>
-
-        <div style="padding-top:10px;border-top:1px solid var(--app-border);">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:15px;font-weight:800;">Log Sistem Clova (Satu Arah: Clova &rarr; Web)</h2>
-                <div style="display:flex;gap:6px;">
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="requestClovaLogs()">Minta Log Terbaru</button>
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="clearDeviceLogView()">Bersihkan</button>
-                </div>
-            </div>
-            <div id="clovaDeviceLogBox" class="clova-log-box" style="max-height:175px;">
-                <div class="clova-log-line" style="color:#94a3b8;">[init] Stream satu arah otomatis dari /tmp/xiaozhi-live.log &amp; clova-agent...</div>
+            <div style="display:flex;gap:6px;">
+                <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="requestClovaLogs()">Minta Log</button>
+                <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="clearActiveLogView()">Bersihkan</button>
             </div>
         </div>
 
-        <div style="padding-top:12px;border-top:1px solid var(--app-border);">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-                <h2 style="margin:0;font-size:15px;font-weight:800;">Update Firmware OTA (1-Klik)</h2>
-                <span id="otaStatusBadge" class="clova-pill">Memeriksa versi...</span>
-            </div>
-            <div id="otaOneClickBox" style="background:var(--app-surface-2, rgba(15,23,42,0.04));border:1px solid var(--app-border);border-radius:10px;padding:12px;display:grid;gap:8px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;">
-                    <span>Clova Saat Ini: <strong id="otaCurVer">-</strong></span>
-                    <span>Terbaru di Server: <strong id="otaLatestVer">-</strong></span>
-                </div>
-                <div id="otaReleaseNotes" style="font-size:12px;color:var(--app-text-muted);line-height:1.45;">
-                    Memuat informasi rilis OTA dari server...
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <button id="btnOneClickOta" type="button" class="app-button" style="flex:1;font-size:13px;padding:9px 14px;font-weight:800;border-color:#10b981;color:#10b981;" disabled onclick="triggerOneClickOta()">
-                        Update Firmware (OTA)
-                    </button>
-                    <button type="button" class="app-button" style="font-size:12px;padding:9px 12px;" onclick="fetchClovaOtaLatest()">Cek Ulang</button>
-                </div>
-            </div>
-            <details style="margin-top:10px;">
-                <summary style="cursor:pointer;font-size:12px;color:var(--app-text-muted);font-weight:600;user-select:none;">Mode Manual OTA (Admin / URL Khusus)</summary>
-                <div style="display:grid;gap:8px;margin-top:8px;">
-                    <select id="otaComponent" class="app-input" style="font-size:12.5px;padding:7px 10px;">
-                        <option value="clova-agent">clova-agent (Agen Utama, Audio, Tombol &amp; OTA)</option>
-                        <option value="clova-xiaozhi-rs">clova-xiaozhi-rs (Binary Voice Client ~2,36 MB)</option>
-                    </select>
-                    <input id="otaUrl" type="url" class="app-input" placeholder="https://xiaozhiscig.biz.id/api/clova/ota/download/clova-agent" style="font-size:12.5px;padding:7px 10px;">
-                    <input id="otaSha256" type="text" class="app-input" placeholder="SHA-256 checksum (64 karakter hex)" maxlength="64" style="font-family:monospace;font-size:12px;padding:7px 10px;">
-                    <button type="button" class="app-button" style="font-size:12.5px;padding:8px 12px;border-color:#f59e0b;color:#d97706;font-weight:800;" onclick="sendClovaOta()">Kirim Perintah OTA Manual</button>
-                </div>
-            </details>
+        <div id="clovaControlLogBox" class="clova-log-box">
+            <div class="clova-log-line" style="color:#94a3b8;">[init] Menunggu perintah CMD / konfirmasi ACK / event SYNC...</div>
+        </div>
+        <div id="clovaDeviceLogBox" class="clova-log-box" style="display:none;">
+            <div class="clova-log-line" style="color:#94a3b8;">[init] Stream satu arah dari /tmp/xiaozhi-live.log &amp; clova-agent...</div>
         </div>
     </div>
+
+    <!-- 7. COMPACT VERTICAL CARD (span 4): Update Firmware OTA 1-Klik -->
+    <div class="app-card clova-card-ota" style="padding:18px 20px;">
+        <div>
+            <div class="clova-head">
+                <h2 class="clova-title">Update Firmware OTA</h2>
+                <span id="otaStatusBadge" class="clova-pill">Memeriksa...</span>
+            </div>
+
+            <div style="background:var(--app-surface-muted);border:1px solid var(--app-border);border-radius:12px;padding:12px;display:grid;gap:8px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;">
+                    <span style="color:var(--app-text-muted);">Versi Clova</span>
+                    <strong id="otaCurVer">-</strong>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;">
+                    <span style="color:var(--app-text-muted);">Terbaru Server</span>
+                    <strong id="otaLatestVer">-</strong>
+                </div>
+                <div id="otaReleaseNotes" style="font-size:11.5px;color:var(--app-text-muted);line-height:1.45;border-top:1px dashed var(--app-border);padding-top:8px;">
+                    Memuat informasi rilis OTA...
+                </div>
+                <div style="display:flex;gap:7px;">
+                    <button id="btnOneClickOta" type="button" class="app-button" style="flex:1;font-size:12.5px;padding:9px 12px;font-weight:800;border-color:#10b981;color:#10b981;" disabled onclick="triggerOneClickOta()">
+                        Update Firmware (OTA)
+                    </button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:9px 10px;" onclick="fetchClovaOtaLatest()">Cek</button>
+                </div>
+            </div>
+        </div>
+
+        <details style="margin-top:12px;">
+            <summary style="cursor:pointer;font-size:11.5px;color:var(--app-text-muted);font-weight:700;user-select:none;">Mode Manual OTA (Admin)</summary>
+            <div style="display:grid;gap:7px;margin-top:8px;">
+                <select id="otaComponent" class="app-input" style="font-size:12px;padding:6px 9px;">
+                    <option value="clova-agent">clova-agent</option>
+                    <option value="clova-xiaozhi-rs">clova-xiaozhi-rs</option>
+                </select>
+                <input id="otaUrl" type="url" class="app-input" placeholder="https://xiaozhiscig.biz.id/api/clova/ota/download/clova-agent" style="font-size:12px;padding:6px 9px;">
+                <input id="otaSha256" type="text" class="app-input" placeholder="SHA-256 (64 hex)" maxlength="64" style="font-family:monospace;font-size:11.5px;padding:6px 9px;">
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 10px;border-color:#f59e0b;color:#d97706;font-weight:800;" onclick="sendClovaOta()">Kirim OTA Manual</button>
+            </div>
+        </details>
+    </div>
+
 </div>
 
 <script>
@@ -315,7 +809,266 @@ let clovaState = {
 };
 let fallbackPollTimer = null;
 let clovaDraggingVol = false;
+let activeLogTab = 'control';
 
+/* ===== Curve Equalizer State (5 bands: -12..+12 dB) ===== */
+const EQ_FREQS = ['60', '230', '910', '3.6K', '14K'];
+const EQ_CUSTOM_STORAGE_KEY = 'clova_eq_custom_slots_v1';
+let eqValues = [0, 0, 0, 0, 0];
+let eqDraggingBand = -1;
+let activeEqPresetKey = 'flat';
+
+function loadCustomEqSlots() {
+    const defaults = [
+        { name: 'Custom 1', values: [2, 1, 0, 2, 3] },
+        { name: 'Custom 2', values: [4, 2, -1, 1, 2] },
+        { name: 'Custom 3', values: [-1, 0, 3, 2, 1] },
+    ];
+    try {
+        const raw = localStorage.getItem(EQ_CUSTOM_STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length !== 3) return defaults;
+        return parsed.slice(0, 3).map((item, idx) => ({
+            name: String((item && item.name) || `Custom ${idx + 1}`).slice(0, 24),
+            values: (item && Array.isArray(item.values) && item.values.length === 5)
+                ? item.values.map(v => Math.max(-12, Math.min(12, parseInt(v, 10) || 0)))
+                : defaults[idx].values.slice()
+        }));
+    } catch (e) {
+        return defaults;
+    }
+}
+
+let customEqSlots = loadCustomEqSlots();
+function persistCustomEqSlots() {
+    try { localStorage.setItem(EQ_CUSTOM_STORAGE_KEY, JSON.stringify(customEqSlots.slice(0, 3))); } catch (e) {}
+}
+
+function syncHiddenEqInputs() {
+    eqValues.forEach((v, i) => {
+        const inp = document.getElementById('eqBand' + i);
+        if (inp) inp.value = v;
+    });
+}
+
+function buildSmoothCurvePath(pts) {
+    if (!pts.length) return '';
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+}
+
+function renderEqCurve() {
+    const svg = document.getElementById('clovaEqSvg');
+    if (!svg) return;
+    syncHiddenEqInputs();
+
+    const W = 560, padL = 46, padR = 26, padT = 30, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = 215 - padT - padB;
+    const dbToY = (db) => padT + ((12 - db) / 24) * plotH;
+    const bandToX = (i) => padL + 42 + (i * ((plotW - 84) / 4));
+
+    const gridDbs = [12, 6, 0, -6, -12];
+    let html = '';
+    gridDbs.forEach(db => {
+        const y = dbToY(db);
+        const label = db > 0 ? `+${db}` : `${db}`;
+        html += `<line class="clova-eq-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" ${db === 0 ? 'stroke-dasharray="4 4" opacity="0.9"' : 'opacity="0.55"'} />`;
+        html += `<text class="clova-eq-axis-txt" x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${label}</text>`;
+    });
+
+    const nodePts = eqValues.map((v, i) => ({ x: bandToX(i), y: dbToY(v), v }));
+    const curvePts = [
+        { x: padL + 4, y: nodePts[0].y },
+        ...nodePts,
+        { x: W - padR - 4, y: nodePts[nodePts.length - 1].y }
+    ];
+    const curvePath = buildSmoothCurvePath(curvePts);
+    const zeroY = dbToY(0);
+    const areaPath = `${curvePath} L ${(W - padR - 4).toFixed(1)} ${zeroY.toFixed(1)} L ${(padL + 4).toFixed(1)} ${zeroY.toFixed(1)} Z`;
+
+    html += `<path class="clova-eq-area" d="${areaPath}" />`;
+    html += `<path class="clova-eq-curve" d="${curvePath}" />`;
+
+    nodePts.forEach((pt, i) => {
+        const valText = pt.v > 0 ? `+${pt.v}` : `${pt.v}`;
+        const labelY = Math.max(15, pt.y - 17);
+        html += `<text class="clova-eq-val-txt" x="${pt.x.toFixed(1)}" y="${labelY.toFixed(1)}">${valText}</text>`;
+        html += `<circle class="clova-eq-node ${eqDraggingBand === i ? 'is-dragging' : ''}" data-band="${i}" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="10.5" />`;
+        html += `<circle class="clova-eq-node-hit" data-band="${i}" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="22" />`;
+        html += `<text class="clova-eq-axis-txt" x="${pt.x.toFixed(1)}" y="205" text-anchor="middle">${EQ_FREQS[i]}</text>`;
+    });
+
+    svg.innerHTML = html;
+}
+
+function updateBandFromPointer(clientX, clientY, forcedBand) {
+    const svg = document.getElementById('clovaEqSvg');
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / rect.width) * 560;
+    const relY = ((clientY - rect.top) / rect.height) * 215;
+
+    const padL = 46, padR = 26, padT = 30, padB = 34;
+    const plotW = 560 - padL - padR;
+    const plotH = 215 - padT - padB;
+
+    let idx = forcedBand;
+    if (idx < 0 || idx > 4) {
+        let bestDist = Infinity;
+        for (let i = 0; i < 5; i++) {
+            const bx = padL + 42 + (i * ((plotW - 84) / 4));
+            const dist = Math.abs(relX - bx);
+            if (dist < bestDist) { bestDist = dist; idx = i; }
+        }
+    }
+    const rawDb = 12 - ((relY - padT) / plotH) * 24;
+    const clamped = Math.max(-12, Math.min(12, Math.round(rawDb)));
+    if (eqValues[idx] !== clamped) {
+        eqValues[idx] = clamped;
+        activeEqPresetKey = '';
+        updateActiveEqPresetHighlight();
+        renderEqCurve();
+    }
+}
+
+(function initEqSvgInteraction() {
+    const svg = document.getElementById('clovaEqSvg');
+    if (!svg) return;
+    svg.addEventListener('pointerdown', (e) => {
+        const bandAttr = e.target && e.target.getAttribute ? e.target.getAttribute('data-band') : null;
+        eqDraggingBand = bandAttr !== null ? parseInt(bandAttr, 10) : -1;
+        svg.setPointerCapture(e.pointerId);
+        updateBandFromPointer(e.clientX, e.clientY, eqDraggingBand);
+        if (eqDraggingBand < 0) {
+            // Find nearest band for continuous drag
+            const rect = svg.getBoundingClientRect();
+            const relX = ((e.clientX - rect.left) / rect.width) * 560;
+            let best = 0, bestD = Infinity;
+            for (let i = 0; i < 5; i++) {
+                const bx = 46 + 42 + (i * ((560 - 46 - 26 - 84) / 4));
+                if (Math.abs(relX - bx) < bestD) { bestD = Math.abs(relX - bx); best = i; }
+            }
+            eqDraggingBand = best;
+        }
+        renderEqCurve();
+    });
+    svg.addEventListener('pointermove', (e) => {
+        if (eqDraggingBand < 0) return;
+        updateBandFromPointer(e.clientX, e.clientY, eqDraggingBand);
+    });
+    const endDrag = () => {
+        if (eqDraggingBand >= 0) {
+            eqDraggingBand = -1;
+            renderEqCurve();
+        }
+    };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+})();
+
+function updateActiveEqPresetHighlight() {
+    document.querySelectorAll('.clova-eq-preset-card').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.preset === activeEqPresetKey);
+    });
+    document.querySelectorAll('.clova-custom-slot').forEach(el => {
+        el.classList.toggle('is-active', el.dataset.customKey === activeEqPresetKey);
+    });
+}
+
+function renderCustomEqSlots() {
+    const grid = document.getElementById('clovaEqCustomGrid');
+    if (!grid) return;
+    grid.innerHTML = customEqSlots.slice(0, 3).map((slot, idx) => {
+        const key = 'custom_' + idx;
+        const valsTxt = slot.values.map(v => (v > 0 ? '+' + v : '' + v)).join(' ');
+        return `
+            <div class="clova-custom-slot ${activeEqPresetKey === key ? 'is-active' : ''}" data-custom-key="${key}">
+                <div class="clova-custom-top" onclick="applyCustomEqSlot(${idx})" title="Klik untuk menerapkan ${escapeHtml(slot.name)}">
+                    <img src="/static/img/eq/custom.png" alt="Custom ${idx + 1}" loading="lazy">
+                    <div style="min-width:0;flex:1;">
+                        <div class="clova-custom-name">${escapeHtml(slot.name)}</div>
+                        <div class="clova-custom-vals">${escapeHtml(valsTxt)}</div>
+                    </div>
+                </div>
+                <div class="clova-custom-actions">
+                    <button type="button" class="app-button" onclick="saveCurrentToCustomSlot(${idx})">Simpan</button>
+                    <button type="button" class="app-button" onclick="renameCustomEqSlot(${idx})">✎ Nama</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function selectBuiltinPreset(key, vals) {
+    activeEqPresetKey = key;
+    eqValues = vals.slice(0, 5);
+    renderEqCurve();
+    updateActiveEqPresetHighlight();
+    sendClovaEq();
+}
+
+function applyCustomEqSlot(idx) {
+    if (idx < 0 || idx > 2) return;
+    activeEqPresetKey = 'custom_' + idx;
+    eqValues = customEqSlots[idx].values.slice(0, 5);
+    renderEqCurve();
+    updateActiveEqPresetHighlight();
+    sendClovaEq();
+}
+
+function saveCurrentToCustomSlot(idx) {
+    if (idx < 0 || idx > 2) return;
+    customEqSlots[idx].values = eqValues.slice(0, 5);
+    activeEqPresetKey = 'custom_' + idx;
+    persistCustomEqSlots();
+    renderCustomEqSlots();
+    setMsg(`Kurva EQ tersimpan ke "${customEqSlots[idx].name}".`, true);
+}
+
+function renameCustomEqSlot(idx) {
+    if (idx < 0 || idx > 2) return;
+    const cur = customEqSlots[idx].name;
+    const next = prompt(`Beri nama untuk Slot Custom ${idx + 1} (maks 24 karakter):`, cur);
+    if (next === null) return;
+    const cleaned = next.trim().slice(0, 24);
+    if (!cleaned) return setMsg('Nama profil custom tidak boleh kosong.', false);
+    customEqSlots[idx].name = cleaned;
+    persistCustomEqSlots();
+    renderCustomEqSlots();
+    setMsg(`Slot Custom ${idx + 1} diubah menjadi "${cleaned}".`, true);
+}
+
+/* ===== Tabbed Logs ===== */
+function switchLogTab(tab) {
+    activeLogTab = tab === 'device' ? 'device' : 'control';
+    const cBox = document.getElementById('clovaControlLogBox');
+    const dBox = document.getElementById('clovaDeviceLogBox');
+    const cBtn = document.getElementById('tabBtnCtrlLog');
+    const dBtn = document.getElementById('tabBtnDevLog');
+    if (cBox) cBox.style.display = activeLogTab === 'control' ? 'block' : 'none';
+    if (dBox) dBox.style.display = activeLogTab === 'device' ? 'block' : 'none';
+    if (cBtn) cBtn.classList.toggle('is-active', activeLogTab === 'control');
+    if (dBtn) dBtn.classList.toggle('is-active', activeLogTab === 'device');
+}
+function clearActiveLogView() {
+    if (activeLogTab === 'device') clearDeviceLogView();
+    else clearControlLogView();
+}
+
+/* ===== Core Helpers & Live Telemetry ===== */
 function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -422,17 +1175,18 @@ function renderSelectedDevice() {
     }
     const mState = d && d.music_state ? d.music_state : 'idle';
     const mTitle = d && d.music_title ? d.music_title : 'Tidak ada lagu diputar';
+    const mBarEl = document.getElementById('clovaMusicBar');
     const mTitleEl = document.getElementById('statMusicTitle');
     const mBadgeEl = document.getElementById('statMusicBadge');
     const mPauseBtn = document.getElementById('btnMusicPauseResume');
+    if (mBarEl) mBarEl.classList.toggle('is-playing', mState === 'playing');
     if (mTitleEl) mTitleEl.textContent = mTitle;
     if (mBadgeEl) {
         mBadgeEl.textContent = mState.toUpperCase();
         mBadgeEl.style.color = mState === 'playing' ? '#10b981' : mState === 'paused' ? '#f59e0b' : 'var(--app-text-muted)';
     }
-    if (mPauseBtn) {
-        mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
-    }
+    if (mPauseBtn) mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
+
     const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
@@ -470,37 +1224,29 @@ function renderSelectedDevice() {
 
     const dashBtn = document.getElementById('btnLocalDash');
     if (dashBtn) {
-        if (d && d.dashboard_url) {
-            dashBtn.href = d.dashboard_url;
-            dashBtn.style.display = 'inline-flex';
-        } else {
-            dashBtn.style.display = 'none';
-        }
+        if (d && d.dashboard_url) { dashBtn.href = d.dashboard_url; dashBtn.style.display = 'inline-flex'; }
+        else { dashBtn.style.display = 'none'; }
     }
     if (d && typeof d.volume === 'number' && d.volume >= 0 && !clovaDraggingVol) {
         document.getElementById('clovaVolSlider').value = d.volume;
         document.getElementById('volValueLabel').textContent = d.volume + '%';
     }
-    if (d && Array.isArray(d.eq) && d.eq.length === 5) {
-        d.eq.forEach((v, i) => {
-            const inp = document.getElementById('eqBand' + i);
-            const lbl = document.getElementById('eqVal' + i);
-            if (inp) inp.value = v;
-            if (lbl) lbl.textContent = (v > 0 ? '+' : '') + v + ' dB';
-        });
+    if (d && Array.isArray(d.eq) && d.eq.length === 5 && eqDraggingBand < 0) {
+        eqValues = d.eq.map(v => Math.max(-12, Math.min(12, parseInt(v, 10) || 0)));
+        renderEqCurve();
     }
 }
 function renderUnclaimed() {
     const unBox = document.getElementById('clovaUnclaimedBox');
     if (!unBox) return;
     if (!clovaState.unclaimed.length) {
-        unBox.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:12.5px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>`;
+        unBox.innerHTML = `<p style="margin:0;color:var(--app-text-muted);font-size:12px;">Tidak ada Clova baru menunggu diklaim. Cloud URL: <code>{{ cloud_server_url }}</code></p>`;
         return;
     }
     unBox.innerHTML = clovaState.unclaimed.map(u => `
         <div class="clova-token-row" style="border-style:dashed;">
             <div><strong>Clova baru</strong><br><code>${escapeHtml(u.mac)}</code>${u.lan_ip ? ' &middot; <code>' + escapeHtml(u.lan_ip) + '</code>' : ''}</div>
-            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('${escapeHtml(u.mac)}')">Klaim ke Akun</button>
+            <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="claimClova('${escapeHtml(u.mac)}')">Klaim</button>
         </div>
     `).join('');
 }
@@ -539,10 +1285,6 @@ function onSelectClovaDevice() {
     const sel = document.getElementById('clovaDeviceSelect');
     clovaState.selectedMac = sel ? sel.value : '';
     renderSelectedDevice();
-    const ctrlBox = document.getElementById('clovaControlLogBox');
-    const devBox = document.getElementById('clovaDeviceLogBox');
-    if (ctrlBox) ctrlBox.innerHTML = `<div class="clova-log-line" style="color:#94a3b8;">[switch] Memuat log kontrol ${escapeHtml(clovaState.selectedMac || '-')}...</div>`;
-    if (devBox) devBox.innerHTML = `<div class="clova-log-line" style="color:#94a3b8;">[switch] Memuat log sistem ${escapeHtml(clovaState.selectedMac || '-')}...</div>`;
     fetchClovaLogs();
 }
 async function refreshClovaStatus() {
@@ -584,10 +1326,7 @@ async function fetchClovaLogs() {
 }
 async function sendCommand(payload) {
     const d = activeDevice();
-    if (!d) {
-        setMsg('Belum ada Clova ON+ yang online.', false);
-        return;
-    }
+    if (!d) { setMsg('Belum ada Clova ON+ yang online.', false); return; }
     payload.mac = d.mac;
     try {
         const r = await fetch('/api/clova/command', {
@@ -606,14 +1345,14 @@ async function sendCommand(payload) {
 async function sendClovaVolume() {
     const vol = parseInt(document.getElementById('clovaVolSlider').value, 10);
     const ackEl = document.getElementById('volAckBadge');
-    if (ackEl) { ackEl.textContent = '⏳ menunggu...'; ackEl.style.color = '#f59e0b'; }
+    if (ackEl) { ackEl.textContent = '⏳'; ackEl.style.color = '#f59e0b'; }
     const res = await sendCommand({action: 'set_volume', volume: vol});
     if (ackEl) {
         if (res && res.success && res.verified) {
-            ackEl.textContent = `✓ terverifikasi${res.rtt_ms != null ? ' ' + res.rtt_ms + 'ms' : ''}`;
+            ackEl.textContent = `✓${res.rtt_ms != null ? ' ' + res.rtt_ms + 'ms' : ''}`;
             ackEl.style.color = '#10b981';
         } else {
-            ackEl.textContent = '✗ gagal/timeout';
+            ackEl.textContent = '✗';
             ackEl.style.color = '#ef4444';
         }
     }
@@ -625,18 +1364,15 @@ function setClovaVolumeQuick(vol) {
 }
 function toggleClovaMute() {
     const d = activeDevice();
-    const nextMuted = !(d && d.muted);
-    sendCommand({action: 'set_mute', muted: nextMuted});
+    sendCommand({action: 'set_mute', muted: !(d && d.muted)});
 }
 function toggleClovaBluetooth() {
     const d = activeDevice();
-    const nextBt = !(d && d.bluetooth_active);
-    sendCommand({action: 'set_bluetooth', enabled: nextBt});
+    sendCommand({action: 'set_bluetooth', enabled: !(d && d.bluetooth_active)});
 }
 function toggleClovaMusicPause() {
     const d = activeDevice();
-    const isPaused = d && d.music_state === 'paused';
-    sendCommand({action: isPaused ? 'audio_resume' : 'audio_pause'});
+    sendCommand({action: (d && d.music_state === 'paused') ? 'audio_resume' : 'audio_pause'});
 }
 async function setClovaAudioMode(mode) {
     if (mode !== 'server' && mode !== 'clova') return;
@@ -650,45 +1386,30 @@ async function setClovaAudioMode(mode) {
     if (!res || !res.success) {
         if (btnSrv) btnSrv.disabled = false;
         if (btnClv) btnClv.disabled = false;
-        renderDevice();
+        renderSelectedDevice();
     }
 }
-function playClovaTest() {
-    sendCommand({action: 'play_test'});
-}
+function playClovaTest() { sendCommand({action: 'play_test'}); }
 async function testClovaMic() {
     const b = document.getElementById('micTestBadge');
     if (b) { b.textContent = '⏳ merekam 1d...'; b.style.color = '#f59e0b'; }
     const res = await sendCommand({action: 'test_mic'});
     if (b) {
-        if (res && res.success && res.verified) {
-            b.textContent = `✓ ${res.ack_detail || 'mic ok'}`;
-            b.style.color = '#10b981';
-        } else {
-            b.textContent = `✗ ${(res && res.message) || 'mic gagal'}`;
-            b.style.color = '#ef4444';
-        }
+        if (res && res.success && res.verified) { b.textContent = `✓ ${res.ack_detail || 'mic ok'}`; b.style.color = '#10b981'; }
+        else { b.textContent = `✗ ${(res && res.message) || 'mic gagal'}`; b.style.color = '#ef4444'; }
     }
 }
-function setClovaLed(color) {
-    sendCommand({action: 'set_led', led: color});
-}
+function setClovaLed(color) { sendCommand({action: 'set_led', led: color}); }
 function sendClovaEq() {
-    const eq = [0,1,2,3,4].map(i => parseInt(document.getElementById('eqBand' + i).value, 10));
-    sendCommand({action: 'set_eq', eq});
+    syncHiddenEqInputs();
+    sendCommand({action: 'set_eq', eq: eqValues.slice(0, 5)});
 }
 function applyEqPreset(vals) {
-    vals.forEach((v, i) => {
-        const inp = document.getElementById('eqBand' + i);
-        const lbl = document.getElementById('eqVal' + i);
-        if (inp) inp.value = v;
-        if (lbl) lbl.textContent = (v > 0 ? '+' : '') + v + ' dB';
-    });
+    eqValues = vals.slice(0, 5);
+    renderEqCurve();
     sendClovaEq();
 }
-function resetEqFlat() {
-    applyEqPreset([0,0,0,0,0]);
-}
+function resetEqFlat() { selectBuiltinPreset('flat', [0, 0, 0, 0, 0]); }
 function restartClovaXiaozhi() {
     const d = activeDevice();
     if (!d) return setMsg('Belum ada Clova ON+ online.', false);
@@ -698,25 +1419,20 @@ function restartClovaXiaozhi() {
 function rebootClova() {
     const d = activeDevice();
     if (!d) return setMsg('Belum ada Clova ON+ online.', false);
-    if (!confirm('Reboot penuh speaker Clova ON+ ' + d.mac + '?')) return;
+    if (!confirm('Reboot penuh speaker Clova ON+ ' + d.mac + ' (~25 detik)?')) return;
     sendCommand({action: 'reboot', confirmed: true});
 }
-function requestClovaLogs() {
-    sendCommand({action: 'req_log', lines: 50});
-    setTimeout(fetchClovaLogs, 800);
-}
+function requestClovaLogs() { sendCommand({action: 'req_log', lines: 60}); }
 function resetClovaWifi() {
     const d = activeDevice();
     if (!d) return setMsg('Belum ada Clova ON+ online.', false);
     if (!confirm('Reset Wi-Fi Clova ' + d.mac + ' ke hotspot Clova-Xiaozhi-Setup (tanpa password, lampu ungu)?')) return;
     sendCommand({action: 'reset_wifi', confirmed: true});
 }
+
+/* ===== 1-Click OTA ===== */
 let clovaOtaLatest = null;
-
-function normalizeVer(v) {
-    return String(v || '').trim().replace(/^v/i, '');
-}
-
+function normalizeVer(v) { return String(v || '').trim().replace(/^v/i, ''); }
 async function fetchClovaOtaLatest() {
     try {
         const r = await fetch('/api/clova/ota/latest', {credentials: 'same-origin'});
@@ -726,7 +1442,6 @@ async function fetchClovaOtaLatest() {
     }
     renderOtaPanel();
 }
-
 function renderOtaPanel() {
     const d = activeDevice();
     const curEl = document.getElementById('otaCurVer');
@@ -736,56 +1451,45 @@ function renderOtaPanel() {
     const btnEl = document.getElementById('btnOneClickOta');
     if (!curEl || !latEl || !badgeEl || !notesEl || !btnEl) return;
 
-    const curRaw = d && d.fw_version ? d.fw_version : '';
-    const curNorm = normalizeVer(curRaw);
+    const curNorm = normalizeVer(d && d.fw_version ? d.fw_version : '');
     curEl.textContent = curNorm ? ('v' + curNorm) : (d ? '-' : 'Offline');
 
     if (!clovaOtaLatest || !clovaOtaLatest.available) {
         latEl.textContent = '-';
         badgeEl.textContent = 'Belum Ada Rilis';
-        badgeEl.style.background = '';
-        badgeEl.style.color = '';
+        badgeEl.style.background = ''; badgeEl.style.color = '';
         notesEl.textContent = (clovaOtaLatest && clovaOtaLatest.reason) || 'Belum ada firmware OTA di server.';
         btnEl.disabled = true;
-        btnEl.textContent = 'Update OTA Belum Tersedia';
+        btnEl.textContent = 'OTA Belum Tersedia';
         return;
     }
 
     const latNorm = normalizeVer(clovaOtaLatest.version);
     latEl.textContent = `v${latNorm} (${clovaOtaLatest.size_mb || '?'} MB)`;
-    const notes = clovaOtaLatest.notes ? `Catatan: ${clovaOtaLatest.notes}` : `Komponen: ${clovaOtaLatest.component} (HTTPS + SHA-256 terverifikasi)`;
-    notesEl.textContent = notes;
+    notesEl.textContent = clovaOtaLatest.notes || `Komponen: ${clovaOtaLatest.component} (HTTPS + SHA-256)`;
 
     if (!d) {
         badgeEl.textContent = 'Clova Offline';
-        badgeEl.style.background = '';
-        badgeEl.style.color = '';
+        badgeEl.style.background = ''; badgeEl.style.color = '';
         btnEl.disabled = true;
-        btnEl.textContent = `Update ke v${latNorm} (Clova Offline)`;
+        btnEl.textContent = `Update v${latNorm} (Offline)`;
         return;
     }
 
     const isSame = curNorm && curNorm === latNorm;
     btnEl.disabled = false;
     if (isSame) {
-        badgeEl.textContent = '✓ Sudah Versi Terbaru';
-        badgeEl.style.background = '#10b981';
-        badgeEl.style.color = '#ffffff';
-        btnEl.style.background = '';
-        btnEl.style.color = '#10b981';
-        btnEl.style.borderColor = '#10b981';
-        btnEl.textContent = `Pasang Ulang v${latNorm} (OTA)`;
+        badgeEl.textContent = '✓ Terbaru';
+        badgeEl.style.background = '#10b981'; badgeEl.style.color = '#ffffff';
+        btnEl.style.background = ''; btnEl.style.color = '#10b981'; btnEl.style.borderColor = '#10b981';
+        btnEl.textContent = `Pasang Ulang v${latNorm}`;
     } else {
         badgeEl.textContent = `Tersedia v${latNorm}`;
-        badgeEl.style.background = '#f59e0b';
-        badgeEl.style.color = '#ffffff';
-        btnEl.style.background = '#10b981';
-        btnEl.style.color = '#ffffff';
-        btnEl.style.borderColor = '#10b981';
-        btnEl.textContent = `Update Firmware ke v${latNorm} (OTA)`;
+        badgeEl.style.background = '#f59e0b'; badgeEl.style.color = '#ffffff';
+        btnEl.style.background = '#10b981'; btnEl.style.color = '#ffffff'; btnEl.style.borderColor = '#10b981';
+        btnEl.textContent = `Update ke v${latNorm} (OTA)`;
     }
 }
-
 async function triggerOneClickOta() {
     const d = activeDevice();
     if (!d) return setMsg('Belum ada Clova ON+ online.', false);
@@ -793,7 +1497,7 @@ async function triggerOneClickOta() {
     const v = normalizeVer(clovaOtaLatest.version);
     if (!confirm(`Update Clova ON+ (${d.mac}) ke firmware v${v} (${clovaOtaLatest.component}, ${clovaOtaLatest.size_mb} MB) via OTA?\n\nClova akan mengunduh, memverifikasi SHA-256, dan restart otomatis (~15 detik).`)) return;
     const btn = document.getElementById('btnOneClickOta');
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengirim Update OTA ke Clova...'; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengirim OTA...'; }
     await sendCommand({
         action: 'ota',
         confirmed: true,
@@ -803,7 +1507,6 @@ async function triggerOneClickOta() {
     });
     setTimeout(() => { renderOtaPanel(); refreshClovaStatus(); }, 4000);
 }
-
 function sendClovaOta() {
     const component = document.getElementById('otaComponent').value;
     const url = document.getElementById('otaUrl').value.trim();
@@ -813,21 +1516,18 @@ function sendClovaOta() {
     if (!confirm(`Kirim update OTA komponen ${component} ke Clova ON+?`)) return;
     sendCommand({action: 'ota', confirmed: true, component, url, sha256});
 }
+
+/* ===== Claim & Tokens ===== */
 async function claimClova(mac) {
     setMsg('Menyambungkan Clova...', null);
     try {
         const r = await fetch('/api/clova/claim', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            credentials: 'same-origin',
-            body: JSON.stringify({mac})
+            method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({mac})
         });
         const j = await r.json();
         setMsg(j.message || (j.success ? 'Berhasil diklaim.' : 'Gagal mengklaim.'), !!j.success, j.request_id || r.headers.get('X-Request-ID'));
         refreshClovaStatus();
-    } catch (e) {
-        setMsg('Gagal menghubungi server.', false);
-    }
+    } catch (e) { setMsg('Gagal menghubungi server.', false); }
 }
 function renderMqttTokens() {
     const tokens = clovaState.tokens || [];
@@ -838,14 +1538,11 @@ function renderMqttTokens() {
         quotaEl.style.color = activeCount >= CLOVA_MAX_TOKENS ? '#ef4444' : '';
     }
     const genBtn = document.getElementById('btnGenMqttToken');
-    if (genBtn) {
-        genBtn.disabled = activeCount >= CLOVA_MAX_TOKENS;
-        genBtn.title = activeCount >= CLOVA_MAX_TOKENS ? `Batas maksimal ${CLOVA_MAX_TOKENS} perangkat Clova aktif tercapai.` : '';
-    }
+    if (genBtn) genBtn.disabled = activeCount >= CLOVA_MAX_TOKENS;
     const list = document.getElementById('mqttTokenList');
     if (!list) return;
     if (!tokens.length) {
-        list.innerHTML = '<p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova. Klik <strong>Generate Link MQTT</strong> untuk membuat.</p>';
+        list.innerHTML = '<p style="margin:6px 0 0;font-size:12px;color:var(--app-text-muted);">Belum ada token MQTT Clova. Klik <strong>Generate Link</strong> untuk membuat.</p>';
         return;
     }
     list.innerHTML = tokens.map(t => {
@@ -859,9 +1556,9 @@ function renderMqttTokens() {
                     <code>${escapeHtml(t.token_prefix)}...</code> &middot; <span style="color:var(--app-text-muted);">${escapeHtml(t.topic_prefix)}/#</span>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;" onclick="renameMqttToken(${t.id}, ${jsLabel})">Ubah Nama</button>
-                    ${t.is_active ? `<button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#f59e0b;color:#d97706;" onclick="revokeMqttToken(${t.id}, ${jsLabel})">Cabut</button>` : ''}
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#ef4444;color:#ef4444;" onclick="deleteMqttToken(${t.id}, ${jsLabel}, ${t.is_active ? 'true' : 'false'})">Hapus</button>
+                    <button type="button" class="app-button" style="font-size:11px;padding:4px 8px;" onclick="renameMqttToken(${t.id}, ${jsLabel})">Ubah Nama</button>
+                    ${t.is_active ? `<button type="button" class="app-button" style="font-size:11px;padding:4px 8px;border-color:#f59e0b;color:#d97706;" onclick="revokeMqttToken(${t.id}, ${jsLabel})">Cabut</button>` : ''}
+                    <button type="button" class="app-button" style="font-size:11px;padding:4px 8px;border-color:#ef4444;color:#ef4444;" onclick="deleteMqttToken(${t.id}, ${jsLabel}, ${t.is_active ? 'true' : 'false'})">Hapus</button>
                 </div>
             </div>
         `;
@@ -879,19 +1576,13 @@ async function refreshMqttTokens() {
 }
 async function generateMqttToken() {
     const activeCount = (clovaState.tokens || []).filter(t => t.is_active).length;
-    if (activeCount >= CLOVA_MAX_TOKENS) {
-        setMsg(`Batas maksimal ${CLOVA_MAX_TOKENS} perangkat Clova aktif sudah tercapai. Cabut atau hapus salah satu dulu.`, false);
-        return;
-    }
+    if (activeCount >= CLOVA_MAX_TOKENS) return setMsg(`Batas maksimal ${CLOVA_MAX_TOKENS} perangkat aktif tercapai.`, false);
     const label = (document.getElementById('mqttTokenLabel').value || `Clova ON+ #${activeCount + 1}`).trim();
-    if (!confirm(`Generate link MQTT Clova baru untuk "${label}" (slot ${activeCount + 1}/${CLOVA_MAX_TOKENS})?\n\nToken hanya ditampilkan sekali setelah dibuat.`)) return;
-    setMsg('Membuat link MQTT 1 baris...', null);
+    if (!confirm(`Generate link MQTT baru untuk "${label}" (slot ${activeCount + 1}/${CLOVA_MAX_TOKENS})?`)) return;
+    setMsg('Membuat link MQTT...', null);
     try {
         const r = await fetch('/api/clova/mqtt-tokens', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            credentials: 'same-origin',
-            body: JSON.stringify({label, mac: ''})
+            method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({label, mac: ''})
         });
         const j = await r.json();
         setMsg(j.message || 'Link MQTT dibuat.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
@@ -901,17 +1592,13 @@ async function generateMqttToken() {
             document.getElementById('mqttTokenLabel').value = '';
             refreshMqttTokens();
         }
-    } catch (e) {
-        setMsg('Gagal membuat token MQTT.', false);
-    }
+    } catch (e) { setMsg('Gagal membuat token MQTT.', false); }
 }
 function copyMqttOnce() {
     const inp = document.getElementById('mqttOnceUrl');
     if (!inp || !inp.value) return;
-    navigator.clipboard.writeText(inp.value).then(() => setMsg('Link MQTT 1 baris disalin ke clipboard.', true)).catch(() => {
-        inp.select();
-        document.execCommand('copy');
-        setMsg('Link MQTT 1 baris disalin ke clipboard.', true);
+    navigator.clipboard.writeText(inp.value).then(() => setMsg('Link disalin ke clipboard.', true)).catch(() => {
+        inp.select(); document.execCommand('copy'); setMsg('Link disalin ke clipboard.', true);
     });
 }
 async function renameMqttToken(id, currentLabel) {
@@ -921,55 +1608,38 @@ async function renameMqttToken(id, currentLabel) {
     if (!cleaned) return setMsg('Nama perangkat tidak boleh kosong.', false);
     try {
         const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), {
-            method: 'PATCH',
-            headers: {'Content-Type': 'application/json'},
-            credentials: 'same-origin',
-            body: JSON.stringify({label: cleaned})
+            method: 'PATCH', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({label: cleaned})
         });
         const j = await r.json();
         setMsg(j.message || 'Nama diubah.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
         refreshMqttTokens();
-    } catch (e) {
-        setMsg('Gagal mengubah nama Clova.', false);
-    }
+    } catch (e) { setMsg('Gagal mengubah nama Clova.', false); }
 }
 async function revokeMqttToken(id, label) {
-    if (!confirm(`Cabut token MQTT "${label || 'Clova ON+'}"?\n\nSpeaker yang memakai link ini akan langsung diputus dan tidak bisa terhubung lagi.`)) return;
+    if (!confirm(`Cabut token MQTT "${label || 'Clova ON+'}"?`)) return;
     try {
-        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), {
-            method: 'DELETE',
-            credentials: 'same-origin'
-        });
+        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' });
         const j = await r.json();
         setMsg(j.message || 'Token dicabut.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
-        refreshMqttTokens();
-        refreshClovaStatus();
-    } catch (e) {
-        setMsg('Gagal mencabut token.', false);
-    }
+        refreshMqttTokens(); refreshClovaStatus();
+    } catch (e) { setMsg('Gagal mencabut token.', false); }
 }
 async function deleteMqttToken(id, label, isActive) {
-    const warn = isActive
-        ? `Token "${label || 'Clova ON+'}" masih AKTIF. Menghapus permanen akan langsung memutus speaker dan menghapus entri ini dari daftar.\n\nLanjutkan hapus permanen?`
-        : `Hapus permanen token "${label || 'Clova ON+'}" dari daftar? Aksi ini tidak bisa dibatalkan.`;
+    const warn = isActive ? `Token "${label || 'Clova ON+'}" masih AKTIF. Hapus permanen?` : `Hapus permanen token "${label || 'Clova ON+'}"?`;
     if (!confirm(warn)) return;
     try {
-        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id) + '?permanent=1', {
-            method: 'DELETE',
-            credentials: 'same-origin'
-        });
+        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id) + '?permanent=1', { method: 'DELETE', credentials: 'same-origin' });
         const j = await r.json();
         setMsg(j.message || 'Token dihapus permanen.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
-        refreshMqttTokens();
-        refreshClovaStatus();
-    } catch (e) {
-        setMsg('Gagal menghapus token.', false);
-    }
+        refreshMqttTokens(); refreshClovaStatus();
+    } catch (e) { setMsg('Gagal menghapus token.', false); }
 }
+
+/* ===== SSE Live Stream ===== */
 function startClovaSSE() {
     const badge = document.getElementById('clovaSseBadge');
     if (!SSE_STREAM_TOKEN || typeof EventSource === 'undefined') {
-        if (badge) badge.textContent = 'Fallback Polling (30d)';
+        if (badge) badge.textContent = 'Polling (30d)';
         fallbackPollTimer = setInterval(refreshClovaStatus, 30000);
         return;
     }
@@ -1007,7 +1677,7 @@ function startClovaSSE() {
             if (data.mac && cur && data.mac !== cur.mac) return;
             if (data.action === 'set_volume' && data.status === 'ok') {
                 const ackEl = document.getElementById('volAckBadge');
-                if (ackEl) { ackEl.textContent = '✓ terverifikasi'; ackEl.style.color = '#10b981'; }
+                if (ackEl) { ackEl.textContent = '✓'; ackEl.style.color = '#10b981'; }
             }
         } catch (e) {}
     });
@@ -1017,6 +1687,9 @@ function startClovaSSE() {
     };
 }
 
+renderEqCurve();
+renderCustomEqSlots();
+updateActiveEqPresetHighlight();
 renderMqttTokens();
 renderSelectedDevice();
 renderUnclaimed();
