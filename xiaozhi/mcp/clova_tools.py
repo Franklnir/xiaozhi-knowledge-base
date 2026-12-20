@@ -95,10 +95,53 @@ def _gateway_disconnect_clova(owner_id: int, mac: str = "", token_hash: str = ""
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
+    """Parse flexible opts string (JSON, key=val, track number, or title query)."""
+    raw = (opts or "").strip()
+    track_number, query, shuffle, repeat_count = 0, "", False, 1
+    if not raw:
+        return track_number, query, shuffle, repeat_count
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                track_number = int(obj.get("track_number") or obj.get("track") or 0)
+                query = str(obj.get("query") or obj.get("title") or "").strip()
+                shuffle = bool(obj.get("shuffle", False))
+                repeat_count = int(obj.get("repeat_count") or obj.get("repeat") or 1)
+                return track_number, query, shuffle, repeat_count
+        except Exception:
+            pass
+    if "=" in raw:
+        for part in raw.replace(";", ",").split(","):
+            if "=" not in part:
+                continue
+            k, v = [p.strip() for p in part.split("=", 1)]
+            kl = k.lower()
+            if kl in ("track", "track_number", "no"):
+                try:
+                    track_number = int(v)
+                except ValueError:
+                    pass
+            elif kl in ("repeat", "repeat_count", "ulang"):
+                try:
+                    repeat_count = int(v)
+                except ValueError:
+                    pass
+            elif kl in ("shuffle", "acak"):
+                shuffle = v.lower() in ("1", "true", "yes", "on", "ya")
+            elif kl in ("query", "q", "title", "judul"):
+                query = v
+        return track_number, query, shuffle, repeat_count
+    if raw.isdigit():
+        return int(raw), "", False, 1
+    return 0, raw, False, 1
+
+
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
-    def clova_device(action: str = "info", confirmed: bool = False) -> dict:
-        """Clova ON+: info (IP/URL), claim (ikat MAC baru), reset_wifi (tanya dulu)."""
+    def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
+        """Clova: info, claim, reset_wifi, playlist_* (opts: repeat=1-10)."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
@@ -107,30 +150,23 @@ def register_clova_tools(mcp_server, store, record_mcp_tool_history):
             return _handle_claim_clova(owner_id, confirmed, record_mcp_tool_history)
         if act == "reset_wifi":
             return _handle_reset_clova(owner_id, confirmed, record_mcp_tool_history)
+        if act.startswith("playlist_"):
+            sub = act[len("playlist_"):]
+            track_number, query, shuffle, repeat_count = _parse_clova_playlist_opts(opts)
+            if sub == "shuffle":
+                sub = "play"
+                shuffle = True
+            return _handle_clova_playlist(
+                owner_id,
+                store=store,
+                action=sub,
+                track_number=track_number,
+                query=query,
+                shuffle=shuffle,
+                repeat_count=repeat_count,
+                record_mcp_tool_history=record_mcp_tool_history,
+            )
         return _handle_info_clova(owner_id, record_mcp_tool_history)
-
-    @mcp_server.tool()
-    def clova_playlist(
-        action: str = "play",
-        track_number: int = 0,
-        query: str = "",
-        shuffle: bool = False,
-        repeat_count: int = 1,
-    ) -> dict:
-        """Khusus Clova ON+ Direct Playlist (TIDAK menyentuh ESP32): play, next, prev, mode (acak/ulang maks 10x), stop, list."""
-        owner_id = mcp_active_owner_ctx.get()
-        if owner_id is None:
-            return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
-        return _handle_clova_playlist(
-            owner_id,
-            store=store,
-            action=action,
-            track_number=track_number,
-            query=query,
-            shuffle=shuffle,
-            repeat_count=repeat_count,
-            record_mcp_tool_history=record_mcp_tool_history,
-        )
 
 
 def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
