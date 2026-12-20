@@ -237,6 +237,13 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 						changes = append(changes, "muted=false")
 					}
 				}
+				if updated.BluetoothActive != prev.BluetoothActive {
+					if updated.BluetoothActive {
+						changes = append(changes, "bluetooth=on")
+					} else {
+						changes = append(changes, "bluetooth=off")
+					}
+				}
 				if len(changes) > 0 {
 					syncEntry := h.deviceHub.AppendClovaLogWithSource(
 						normMAC,

@@ -139,6 +139,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		EQ        []int  `json:"eq,omitempty"`
 		LED       string `json:"led,omitempty"`
 		Muted     *bool  `json:"muted,omitempty"`
+		Enabled   *bool  `json:"enabled,omitempty"`
 		Lines     int    `json:"lines,omitempty"`
 		Component string `json:"component,omitempty"`
 		URL       string `json:"url,omitempty"`
@@ -202,6 +203,16 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			return
 		}
 		cmdObj["muted"] = *req.Muted
+	case "set_bluetooth":
+		if req.Enabled == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "enabled boolean is required", "request_id": reqID})
+			return
+		}
+		cmdObj["enabled"] = *req.Enabled
+	case "listen":
+		// Triggers active listening ('o') on clova-xiaozhi-rs
+	case "abort":
+		// Aborts current TTS playback on clova-xiaozhi-rs
 	case "play_test":
 		// Plays short test prompt through softvol so user can verify volume immediately
 	case "test_mic":

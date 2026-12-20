@@ -38,12 +38,13 @@ type ClovaTelemetry struct {
 	StorageTotalMB int    `json:"storage_total_mb,omitempty"`
 	RSSI           int    `json:"rssi,omitempty"`
 	UptimeSec      int64  `json:"uptime_sec,omitempty"`
-	Volume         int    `json:"volume,omitempty"`
-	EQ             []int  `json:"eq,omitempty"`
-	LEDState       string `json:"led_state,omitempty"`
-	State          string `json:"state,omitempty"`
-	Muted          *bool  `json:"muted,omitempty"`
-	Transport      string `json:"transport,omitempty"`
+	Volume          int    `json:"volume,omitempty"`
+	EQ              []int  `json:"eq,omitempty"`
+	LEDState        string `json:"led_state,omitempty"`
+	State           string `json:"state,omitempty"`
+	Muted           *bool  `json:"muted,omitempty"`
+	BluetoothActive *bool  `json:"bluetooth_active,omitempty"`
+	Transport       string `json:"transport,omitempty"`
 }
 
 // ConnectedDevice represents an active ESP32 or Clova ON+ board connection.
@@ -68,10 +69,11 @@ type ConnectedDevice struct {
 	UptimeSec      int64     `json:"uptime_sec,omitempty"`
 	Volume         int       `json:"volume,omitempty"`
 	EQ             []int     `json:"eq,omitempty"`
-	LEDState       string    `json:"led_state,omitempty"`
-	State          string    `json:"state,omitempty"`
-	Muted          bool      `json:"muted,omitempty"`
-	Transport      string    `json:"transport,omitempty"`
+	LEDState        string    `json:"led_state,omitempty"`
+	State           string    `json:"state,omitempty"`
+	Muted           bool      `json:"muted,omitempty"`
+	BluetoothActive bool      `json:"bluetooth_active,omitempty"`
+	Transport       string    `json:"transport,omitempty"`
 	StatusAt       time.Time `json:"status_at,omitempty"`
 	LastAckAt      time.Time `json:"last_ack_at,omitempty"`
 	cmdCh          chan []byte
@@ -229,6 +231,9 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	}
 	if t.Muted != nil {
 		dev.Muted = *t.Muted
+	}
+	if t.BluetoothActive != nil {
+		dev.BluetoothActive = *t.BluetoothActive
 	}
 	if t.Transport != "" {
 		dev.Transport = t.Transport

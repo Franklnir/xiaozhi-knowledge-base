@@ -122,14 +122,20 @@
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
             <input id="clovaVolSlider" type="range" min="0" max="100" value="70" style="flex:1;"
                 onpointerdown="clovaDraggingVol=true" onpointerup="clovaDraggingVol=false" onpointercancel="clovaDraggingVol=false"
-                oninput="document.getElementById('volValueLabel').textContent=this.value+'%'">
+                oninput="document.getElementById('volValueLabel').textContent=this.value+'%'"
+                onchange="clovaDraggingVol=false;sendClovaVolume()">
             <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 12px;" onclick="sendClovaVolume()">Set Volume</button>
         </div>
-        <div class="clova-preset-row" style="margin-bottom:12px;align-items:center;">
+        <div class="clova-preset-row" style="margin-bottom:10px;align-items:center;">
             {% for pv in [25, 50, 75, 100] %}
             <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="setClovaVolumeQuick({{ pv }})">{{ pv }}%</button>
             {% endfor %}
             <button type="button" id="btnMuteToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaMute()">Mute</button>
+            <button type="button" id="btnBtToggle" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="toggleClovaBluetooth()">Bluetooth: OFF</button>
+        </div>
+        <div class="clova-preset-row" style="margin-bottom:12px;align-items:center;">
+            <button type="button" class="app-button app-button-primary" style="font-size:11.5px;padding:4px 10px;" onclick="sendCommand({action:'listen'})">Mulai Dengar</button>
+            <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;border-color:#ef4444;color:#ef4444;" onclick="sendCommand({action:'abort'})">Abort TTS</button>
             <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="playClovaTest()">Test Suara</button>
             <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="testClovaMic()">Test Mic</button>
             <span id="micTestBadge" style="font-size:11px;font-weight:700;"></span>
@@ -137,7 +143,7 @@
 
         <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px;">Kontrol Lampu LED</label>
         <div class="clova-led-grid" style="margin-bottom:12px;">
-            {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('off','Mati','#334155')] %}
+            {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('white','Putih','#f8fafc'),('off','Mati','#334155')] %}
             <button type="button" class="clova-led-btn" data-led="{{ cname }}" onclick="setClovaLed('{{ cname }}')">
                 <span class="clova-led-dot" style="background:{{ hex }};"></span>{{ label }}
             </button>
@@ -350,9 +356,9 @@ function renderSelectedDevice() {
 
     const actBadge = document.getElementById('statActivityBadge');
     if (actBadge) {
-        const st = d ? (d.state || (d.muted ? 'muted' : 'idle')) : 'offline';
-        const labels = {idle:'Idle', listening:'Listening', speaking:'Speaking', thinking:'Thinking', muted:'Muted', offline:'Offline'};
-        const colors = {idle:'#10b981', listening:'#3b82f6', speaking:'#a855f7', thinking:'#f59e0b', muted:'#ef4444', offline:'var(--app-text-muted)'};
+        const st = d ? (d.state || (d.muted ? 'muted' : (d.bluetooth_active ? 'bluetooth' : 'idle'))) : 'offline';
+        const labels = {idle:'Idle', listening:'Listening', speaking:'Speaking', thinking:'Thinking', bluetooth:'Bluetooth', muted:'Muted', offline:'Offline'};
+        const colors = {idle:'#10b981', listening:'#3b82f6', speaking:'#a855f7', thinking:'#f59e0b', bluetooth:'#8b5cf6', muted:'#ef4444', offline:'var(--app-text-muted)'};
         actBadge.textContent = labels[st] || st;
         actBadge.style.color = colors[st] || 'var(--app-text)';
     }
@@ -370,6 +376,13 @@ function renderSelectedDevice() {
         muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
         muteBtn.style.borderColor = isMuted ? '#ef4444' : '';
         muteBtn.style.color = isMuted ? '#ef4444' : '';
+    }
+    const btBtn = document.getElementById('btnBtToggle');
+    if (btBtn) {
+        const isBt = !!(d && d.bluetooth_active);
+        btBtn.textContent = isBt ? 'Bluetooth: ON' : 'Bluetooth: OFF';
+        btBtn.style.borderColor = isBt ? '#8b5cf6' : '';
+        btBtn.style.color = isBt ? '#8b5cf6' : '';
     }
     setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
     setMeter('statStorageBar', 'statStorageText', d ? d.storage_used_mb : 0, d ? d.storage_total_mb : 0);
@@ -529,6 +542,11 @@ function toggleClovaMute() {
     const d = activeDevice();
     const nextMuted = !(d && d.muted);
     sendCommand({action: 'set_mute', muted: nextMuted});
+}
+function toggleClovaBluetooth() {
+    const d = activeDevice();
+    const nextBt = !(d && d.bluetooth_active);
+    sendCommand({action: 'set_bluetooth', enabled: nextBt});
 }
 function playClovaTest() {
     sendCommand({action: 'play_test'});
