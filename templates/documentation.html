@@ -390,6 +390,7 @@
     <!-- Tabs -->
     {% set doc_topics = [
         ('quickstart', '🚀 Alur Cara Penggunaan XiaoZhi AI'),
+        ('clova', '🔊 Speaker Clova ON+'),
         ('hardware', '⚡ Pinout ESP32-S3 & Layar'),
         ('hardware-es3c28p', '📱 ES3C28P 2.8" Touchscreen'),
         ('hardware-c3', '🔌 Pinout ESP32-C3'),
@@ -4927,6 +4928,85 @@
                     <a href="https://wa.me/6289531832365?text=Halo%20Admin%2C%20saya%20ingin%20tanya%20seputar%20Preset%20Firmware%20dan%20MCP%20Xiaozhi" target="_blank" rel="noopener noreferrer" class="app-button" style="font-size:13px; font-weight:750; padding:10px 18px; text-decoration:none; background:#25d366; color:#fff; border-color:#22c55e;">
                         <span>💬 Tanya Admin via WhatsApp</span>
                     </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB: 🔊 PANDUAN INSTALASI & SETUP SPEAKER CLOVA ON+      -->
+    <!-- ======================================================== -->
+    <div id="tab-clova" class="doc-tab-content">
+        <div class="app-card">
+            <div class="doc-section">
+                <div class="doc-section-title" style="margin-bottom:6px;">
+                    <span>🔊</span> Panduan Instalasi &amp; Aktivasi Speaker Clova ON+
+                </div>
+                <p style="font-size:13.5px; color:var(--app-muted); line-height:1.65; margin:0 0 18px;">
+                    Panduan lengkap mengubah speaker Naver/LINE <strong>Clova ON+</strong> menjadi asisten suara <strong>Xiaozhi Indonesia</strong> — mulai dari mengunduh paket ZIP, ekstrak di PC lokal, flashing via USB, hingga menyambungkan Wi-Fi dan Link MQTT dari halaman <code>/clova</code>.
+                </p>
+
+                <div style="display:flex; flex-direction:column; gap:14px;">
+                    <!-- LANGKAH 1 -->
+                    <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border); border-left:4px solid #2563eb; border-radius:var(--app-radius); padding:15px 18px;">
+                        <h3 style="margin:0 0 6px; font-size:15.5px; font-weight:800; color:var(--app-text);">
+                            1. Unduh Folder Paket Clova (.ZIP)
+                        </h3>
+                        <p style="margin:0 0 10px; font-size:13px; color:var(--app-text); line-height:1.65;">
+                            Masuk ke akun Anda, lalu buka menu <strong>Web Flasher</strong> (<code>/web-flasher</code>), pilih preset <strong>Clova ON+</strong>, dan klik tombol <strong>Unduh Paket Clova (.ZIP)</strong>.
+                        </p>
+                        <a href="/web-flasher" class="app-button app-button-primary" style="font-size:12.5px; font-weight:750; padding:8px 14px; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                            <span>📦 Buka Web Flasher &amp; Unduh ZIP Clova</span>
+                        </a>
+                    </div>
+
+                    <!-- LANGKAH 2 -->
+                    <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border); border-left:4px solid #0ea5e9; border-radius:var(--app-radius); padding:15px 18px;">
+                        <h3 style="margin:0 0 6px; font-size:15.5px; font-weight:800; color:var(--app-text);">
+                            2. Ekstrak File .ZIP di PC Lokal
+                        </h3>
+                        <p style="margin:0; font-size:13px; color:var(--app-text); line-height:1.65;">
+                            <strong>Ekstrak seluruh isi file <code>.ZIP</code></strong> ke folder biasa di komputer/laptop lokal Anda (misalnya <code>Downloads\Clova-Xiaozhi</code>). Jangan menjalankan installer langsung dari dalam jendela arsip ZIP agar semua file firmware dan driver terbaca dengan benar.
+                        </p>
+                    </div>
+
+                    <!-- LANGKAH 3 -->
+                    <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border); border-left:4px solid #8b5cf6; border-radius:var(--app-radius); padding:15px 18px;">
+                        <h3 style="margin:0 0 6px; font-size:15.5px; font-weight:800; color:var(--app-text);">
+                            3. Jalankan Installer, Colok USB &amp; Flash Clova
+                        </h3>
+                        <ol style="margin:0 0 0 18px; padding:0; font-size:13px; color:var(--app-text); line-height:1.7;">
+                            <li><strong>Khusus pertama kali di Windows:</strong> buka <code>drivers\zadig-2.9.exe</code> &rarr; klik menu <em>Options &rarr; List All Devices</em> &rarr; pilih perangkat <code>1B8E:C003</code> &rarr; pastikan kolom target driver sebelah kanan adalah <strong>WinUSB</strong> &rarr; klik <strong>Install / Replace Driver</strong>.</li>
+                            <li>Klik kanan <strong><code>KLIK-INI-Installer-Clova-Windows.exe</code></strong> &rarr; pilih <em>Run as Administrator</em> (untuk macOS jalankan <code>Jalankan-macOS.command</code>, Linux jalankan <code>bash jalankan-linux.sh</code>).</li>
+                            <li>Colokkan kabel data USB dari speaker Clova ON+ ke PC sesuai instruksi di layar installer, lalu tunggu proses flashing hingga <strong>100% selesai</strong>.</li>
+                        </ol>
+                    </div>
+
+                    <!-- LANGKAH 4 -->
+                    <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border); border-left:4px solid #f59e0b; border-radius:var(--app-radius); padding:15px 18px;">
+                        <h3 style="margin:0 0 6px; font-size:15.5px; font-weight:800; color:var(--app-text);">
+                            4. Nyalakan Clova &amp; Aktifkan Mode Konfigurasi Wi-Fi
+                        </h3>
+                        <p style="margin:0; font-size:13px; color:var(--app-text); line-height:1.65;">
+                            Setelah flash selesai 100%, <strong>cabut kabel USB dari PC</strong> lalu hubungkan speaker Clova ON+ ke adaptor charger 5V biasa. Clova akan menyala dan otomatis mengaktifkan hotspot Wi-Fi konfigurasi bernama <strong><code>Clova-Xiaozhi-Setup</code></strong> (tanpa password, lampu indikator menyala ungu).
+                        </p>
+                    </div>
+
+                    <!-- LANGKAH 5 -->
+                    <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border); border-left:4px solid #10b981; border-radius:var(--app-radius); padding:15px 18px;">
+                        <h3 style="margin:0 0 6px; font-size:15.5px; font-weight:800; color:var(--app-text);">
+                            5. Generate Link MQTT di Halaman <code>/clova</code> &amp; Sambungkan Wi-Fi
+                        </h3>
+                        <ol style="margin:0 0 12px 18px; padding:0; font-size:13px; color:var(--app-text); line-height:1.7;">
+                            <li>Buka halaman <strong><a href="/clova" style="color:#2563eb; text-decoration:underline;">/clova</a></strong> di browser, lalu pada kartu <strong>Link MQTT</strong> klik <strong>Generate Link MQTT</strong> dan tekan <strong>Salin Link</strong>.</li>
+                            <li>Sambungkan HP atau laptop Anda ke Wi-Fi <strong><code>Clova-Xiaozhi-Setup</code></strong>, lalu buka alamat <strong><code>http://192.168.4.1</code></strong> di browser.</li>
+                            <li>Pilih jaringan <strong>Wi-Fi rumah Anda (2.4 GHz)</strong>, masukkan password Wi-Fi, lalu <strong>tempel Link MQTT</strong> yang sudah disalin dari halaman <code>/clova</code> tadi, kemudian klik <strong>Simpan</strong>.</li>
+                            <li>Speaker Clova akan otomatis tersambung ke Wi-Fi dan muncul <strong>Online</strong> di dashboard <code>/clova</code> — siap dipakai untuk asisten suara Xiaozhi, kontrol EQ/volume, update OTA, dan pemutaran musik <strong>Via Clova (Direct)</strong> maupun <strong>Via Server</strong>.</li>
+                        </ol>
+                        <a href="/clova" class="app-button app-button-primary" style="font-size:12.5px; font-weight:750; padding:8px 14px; text-decoration:none; display:inline-flex; align-items:center; gap:6px; background:#059669; border-color:#059669;">
+                            <span>🔊 Buka Dashboard Clova &amp; Generate Link MQTT</span>
+                        </a>
+                    </div>
                 </div>
             </div>
         </div>

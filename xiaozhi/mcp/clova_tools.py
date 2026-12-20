@@ -141,7 +141,7 @@ def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
-        """Clova: info, claim, reset_wifi, playlist_* (opts: repeat=1-10)."""
+        """Clova: info/musik, claim, reset_wifi, playlist_* (repeat)."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
@@ -190,8 +190,33 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
         ssid = dev.get("ssid") or "-"
         dash = dev.get("dashboard_url") or (f"http://{lan_ip}/" if lan_ip else "")
         hostname = dev.get("hostname") or "clova.local"
+
+        raw_audio_mode = str(dev.get("audio_mode") or "server").strip().lower()
+        audio_mode = "clova" if raw_audio_mode == "clova" else "server"
+        music_state = str(dev.get("music_state") or "idle").strip().lower()
+        music_title = str(dev.get("music_title") or "").strip()
+        is_direct = audio_mode == "clova"
+        playback_source = "clova_direct" if is_direct else "server"
+        playback_source_label = (
+            "Diputar langsung di Clova (Direct)" if is_direct else "Diputar melalui Server"
+        )
+        if music_state == "playing":
+            audio_summary = (
+                f"Status musik: sedang diputar — \"{music_title or 'Tanpa judul'}\" "
+                f"({playback_source_label})."
+            )
+        elif music_state == "paused":
+            audio_summary = (
+                f"Status musik: dijeda — \"{music_title or 'Tanpa judul'}\" "
+                f"({playback_source_label})."
+            )
+        else:
+            mode_label = "Clova (Direct)" if is_direct else "Via Server"
+            audio_summary = f"Status musik: tidak ada lagu yang sedang diputar (mode aktif: {mode_label})."
+
         msg = (
             f"Speaker Clova ON+ terhubung ke Wi-Fi {ssid}. "
+            f"{audio_summary} "
             f"IP DHCP terbaru: {lan_ip or 'belum dilaporkan'}. "
             f"Alamat dashboard terpadu: {dash or 'http://clova.local/'} (atau http://{hostname}/)."
         )
@@ -203,8 +228,17 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
             "ssid": ssid,
             "dashboard_url": dash,
             "hostname": hostname,
+            "audio_mode": audio_mode,
+            "music_state": music_state,
+            "music_title": music_title,
+            "playback_source": playback_source,
+            "playback_source_label": playback_source_label,
             "message": msg,
-            "instructions": "Ucapkan alamat IP DHCP terbaru dan URL dashboard tersebut dengan jelas kepada pengguna.",
+            "instructions": (
+                "Jawab sesuai pertanyaan pengguna: sebutkan sumber pemutaran lagu "
+                "(Diputar langsung di Clova (Direct) vs Diputar melalui Server) beserta judul dan status lagu "
+                "jika ditanya soal pemutaran musik, atau sebutkan IP DHCP dan URL dashboard jika ditanya soal jaringan Clova."
+            ),
         }
         record_mcp_tool_history(owner_id, "clova_device", "info", {}, resp)
         return resp
@@ -361,8 +395,11 @@ def _handle_clova_playlist(
             st = res.get("playlist_state") or {}
             resp = {
                 "success": True,
+                "audio_mode": "clova",
+                "playback_source": "clova_direct",
+                "playback_source_label": "Diputar langsung di Clova (Direct)",
                 "playlist_state": st,
-                "message": f"Memutar lagu {'berikutnya' if act == 'next' else 'sebelumnya'} di Clova (Direct): {st.get('active_title') or '-'}.",
+                "message": f"Memutar lagu {'berikutnya' if act == 'next' else 'sebelumnya'} langsung di Clova (Direct): {st.get('active_title') or '-'}.",
             }
             record_mcp_tool_history(owner_id, "clova_playlist", act, {}, resp)
             return resp
@@ -443,6 +480,9 @@ def _handle_clova_playlist(
         title = st.get("active_title") or tracks[0]["title"]
         resp = {
             "success": True,
+            "audio_mode": "clova",
+            "playback_source": "clova_direct",
+            "playback_source_label": "Diputar langsung di Clova (Direct)",
             "playlist_state": st,
             "message": f"Memutar langsung di Clova (Direct): {title}, ulang {req_rep}x{clamped_note}, acak {'aktif' if shuffle else 'mati'}.",
         }

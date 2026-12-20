@@ -694,6 +694,7 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
                         <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--app-text-muted);">Pemutaran YouTube</span>
                         <span id="statMusicBadge" class="clova-pill" style="font-size:10px;">IDLE</span>
+                        <span id="statPlaybackSourceBadge" class="clova-pill" style="font-size:10px;font-weight:700;background:rgba(37,99,235,0.12);color:#2563eb;border-color:rgba(37,99,235,0.35);">Mode: Server</span>
                         <span class="clova-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
                     </div>
                     <div id="statMusicTitle" class="clova-player-title">Tidak ada lagu diputar</div>
@@ -1473,9 +1474,29 @@ function renderSelectedDevice() {
         modeBadge.style.borderColor = aMode === 'clova' ? '#059669' : '#2563eb';
         modeBadge.style.color = '#ffffff';
     }
+    const srcBadge = document.getElementById('statPlaybackSourceBadge');
+    if (srcBadge) {
+        const isDirect = aMode === 'clova';
+        if (mState === 'playing') {
+            srcBadge.textContent = isDirect ? 'Diputar di Clova (Direct)' : 'Diputar di Server';
+            srcBadge.style.background = isDirect ? '#059669' : '#2563eb';
+            srcBadge.style.borderColor = isDirect ? '#059669' : '#2563eb';
+            srcBadge.style.color = '#ffffff';
+        } else if (mState === 'paused') {
+            srcBadge.textContent = isDirect ? 'Dijeda · di Clova (Direct)' : 'Dijeda · di Server';
+            srcBadge.style.background = isDirect ? 'rgba(5,150,105,0.16)' : 'rgba(37,99,235,0.16)';
+            srcBadge.style.borderColor = isDirect ? 'rgba(5,150,105,0.45)' : 'rgba(37,99,235,0.45)';
+            srcBadge.style.color = isDirect ? '#047857' : '#1d4ed8';
+        } else {
+            srcBadge.textContent = isDirect ? 'Mode: Clova (Direct)' : 'Mode: Server';
+            srcBadge.style.background = isDirect ? 'rgba(5,150,105,0.12)' : 'rgba(37,99,235,0.12)';
+            srcBadge.style.borderColor = isDirect ? 'rgba(5,150,105,0.35)' : 'rgba(37,99,235,0.35)';
+            srcBadge.style.color = isDirect ? '#059669' : '#2563eb';
+        }
+    }
     if (modeHint) {
         modeHint.textContent = aMode === 'clova'
-            ? 'Direct Opus 48kHz dari Wi-Fi Clova (+ auto-fallback Server)'
+            ? 'Direct Opus 48kHz langsung dari Wi-Fi Clova (tanpa lewat VPS)'
             : 'MP3 stream + cache server';
     }
     setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
