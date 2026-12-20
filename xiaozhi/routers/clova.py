@@ -193,7 +193,7 @@ async def api_clova_command(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "restart_xiaozhi", "reboot", "req_log", "ota"}:
+    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "audio_pause", "audio_resume", "audio_stop", "restart_xiaozhi", "reboot", "req_log", "ota"}:
         return JSONResponse({"success": False, "request_id": req_id, "message": f"Perintah '{action}' tidak diizinkan."}, status_code=400)
 
     payload = {

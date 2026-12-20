@@ -68,6 +68,7 @@ func main() {
 	clovaHandler := handler.NewClovaHandler(cfg, deviceHub)
 	clovaHandler.AttachRealtime(userEventHub, mqttRelay)
 	clovaHandler.AttachTokenVerifier(clovaTokenStore)
+	clovaHandler.AttachAudioStore(audioStore)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
 	researchService := research.NewService()

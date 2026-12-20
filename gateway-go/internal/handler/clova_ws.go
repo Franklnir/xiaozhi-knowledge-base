@@ -144,10 +144,21 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 		return conn.WriteMessage(websocket.PongMessage, []byte(appData))
 	})
 
-	// Writer goroutine: pushes whitelisted commands from DeviceHub down to Clova in real time
+	// Writer goroutine: pushes whitelisted commands & YouTube audio_queue commands down to Clova in real time
 	go func() {
 		pingTicker := time.NewTicker(30 * time.Second)
+		audioTicker := time.NewTicker(1 * time.Second)
 		defer pingTicker.Stop()
+		defer audioTicker.Stop()
+
+		baseURL := ""
+		if h.cfg != nil {
+			baseURL = strings.TrimRight(strings.TrimSpace(h.cfg.ServerBaseURL), "/")
+		}
+		if baseURL == "" {
+			baseURL = "https://xiaozhiscig.biz.id"
+		}
+
 		cmdCh := dev.CommandChannel()
 		for {
 			select {
@@ -161,6 +172,44 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 				if err != nil {
 					_ = conn.Close()
 					return
+				}
+			case <-audioTicker.C:
+				if h.audioStore == nil || ownerID <= 0 {
+					continue
+				}
+				commands, err := h.audioStore.GetPendingCommands(r.Context(), ownerID)
+				if err != nil || len(commands) == 0 {
+					continue
+				}
+				cmd := commands[0]
+				streamURL := fmt.Sprintf("%s/api/audio/stream/%s?mac=%s&chip=clova&owner_id=%d&fmt=mp3", baseURL, cmd.VideoID, normMAC, ownerID)
+				_ = h.audioStore.AckCommand(r.Context(), ownerID, cmd.ID)
+
+				audioPayload, _ := json.Marshal(map[string]any{
+					"type":       "audio_command",
+					"action":     "play",
+					"command_id": cmd.ID,
+					"video_id":   cmd.VideoID,
+					"title":      cmd.Title,
+					"stream_url": streamURL,
+					"duration":   cmd.Duration,
+				})
+				writeMu.Lock()
+				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				wErr := conn.WriteMessage(websocket.TextMessage, audioPayload)
+				writeMu.Unlock()
+				if wErr != nil {
+					_ = conn.Close()
+					return
+				}
+				log.Printf("[%s] [CLOVA-AUDIO] Dispatched YouTube track to %s (owner=%d): %s (%s)", reqID, normMAC, ownerID, cmd.Title, cmd.VideoID)
+				entry := h.deviceHub.AppendClovaLogWithSource(normMAC, "control", "cmd", fmt.Sprintf("→ Putar YouTube: %s", cmd.Title), reqID)
+				if h.userEventHub != nil {
+					h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
+						"mac":    normMAC,
+						"source": "control",
+						"entry":  entry,
+					})
 				}
 			case <-pingTicker.C:
 				writeMu.Lock()
@@ -193,6 +242,8 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 			Action    string              `json:"action"`
 			Status    string              `json:"status"`
 			Detail    string              `json:"detail"`
+			VideoID   string              `json:"video_id"`
+			Title     string              `json:"title"`
 			Telemetry *hub.ClovaTelemetry `json:"telemetry"`
 		}
 		if err := json.Unmarshal(raw, &env); err != nil {
@@ -284,6 +335,30 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 				h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
 					"mac":    normMAC,
 					"source": src,
+					"entry":  entry,
+				})
+			}
+
+		case "audio_status":
+			st := strings.ToLower(strings.TrimSpace(env.Status))
+			if h.audioStore != nil && env.VideoID != "" && st != "" {
+				_ = h.audioStore.UpdatePlaybackStatus(r.Context(), ownerID, env.VideoID, st)
+			}
+			lvl := "sync"
+			if st == "error" {
+				lvl = "error"
+			} else if st == "playing" || st == "finished" {
+				lvl = "ack"
+			}
+			msg := fmt.Sprintf("← AUDIO %s: %s", st, strings.TrimSpace(env.Detail))
+			if env.Title != "" && !strings.Contains(msg, env.Title) {
+				msg = fmt.Sprintf("← AUDIO %s: %s (%s)", st, env.Title, strings.TrimSpace(env.Detail))
+			}
+			entry := h.deviceHub.AppendClovaLogWithSource(normMAC, "control", lvl, msg, env.RequestID)
+			if h.userEventHub != nil {
+				h.userEventHub.Broadcast(ownerID, "clova_log", map[string]any{
+					"mac":    normMAC,
+					"source": "control",
 					"entry":  entry,
 				})
 			}

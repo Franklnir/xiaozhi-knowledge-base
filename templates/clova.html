@@ -142,6 +142,17 @@
             <span id="micTestBadge" style="font-size:11px;font-weight:700;"></span>
         </div>
 
+        <div id="clovaMusicBar" style="border:1px solid var(--app-border);border-radius:10px;padding:8px 10px;margin-bottom:12px;background:var(--app-surface-muted);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:12px;min-width:140px;">
+                <strong>YouTube Audio:</strong> <span id="statMusicTitle" style="color:var(--app-text-muted);">Tidak ada lagu diputar</span>
+                <span id="statMusicBadge" class="clova-pill" style="margin-left:6px;font-size:10.5px;">IDLE</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="btnMusicPauseResume" class="app-button" style="font-size:11px;padding:4px 9px;" onclick="toggleClovaMusicPause()">Jeda</button>
+                <button type="button" class="app-button" style="font-size:11px;padding:4px 9px;border-color:#ef4444;color:#ef4444;" onclick="sendCommand({action:'audio_stop'})">Stop Lagu</button>
+            </div>
+        </div>
+
         <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px;">Kontrol Lampu LED</label>
         <div class="clova-led-grid" style="margin-bottom:12px;">
             {% for cname, label, hex in [('green','Hijau','#10b981'),('blue','Biru','#3b82f6'),('purple','Ungu','#a855f7'),('yellow','Kuning','#f59e0b'),('red','Merah','#ef4444'),('cyan','Cyan','#06b6d4'),('white','Putih','#f8fafc'),('off','Mati','#334155')] %}
@@ -377,6 +388,19 @@ function renderSelectedDevice() {
         btBtn.style.borderColor = isBt ? '#8b5cf6' : '';
         btBtn.style.color = isBt ? '#8b5cf6' : '';
     }
+    const mState = d && d.music_state ? d.music_state : 'idle';
+    const mTitle = d && d.music_title ? d.music_title : 'Tidak ada lagu diputar';
+    const mTitleEl = document.getElementById('statMusicTitle');
+    const mBadgeEl = document.getElementById('statMusicBadge');
+    const mPauseBtn = document.getElementById('btnMusicPauseResume');
+    if (mTitleEl) mTitleEl.textContent = mTitle;
+    if (mBadgeEl) {
+        mBadgeEl.textContent = mState.toUpperCase();
+        mBadgeEl.style.color = mState === 'playing' ? '#10b981' : mState === 'paused' ? '#f59e0b' : 'var(--app-text-muted)';
+    }
+    if (mPauseBtn) {
+        mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
+    }
     setMeter('statRamBar', 'statRamText', d ? d.ram_used_mb : 0, d ? d.ram_total_mb : 0);
     setMeter('statStorageBar', 'statStorageText', d ? d.storage_used_mb : 0, d ? d.storage_total_mb : 0);
 
@@ -544,6 +568,11 @@ function toggleClovaBluetooth() {
     const d = activeDevice();
     const nextBt = !(d && d.bluetooth_active);
     sendCommand({action: 'set_bluetooth', enabled: nextBt});
+}
+function toggleClovaMusicPause() {
+    const d = activeDevice();
+    const isPaused = d && d.music_state === 'paused';
+    sendCommand({action: isPaused ? 'audio_resume' : 'audio_pause'});
 }
 function playClovaTest() {
     sendCommand({action: 'play_test'});

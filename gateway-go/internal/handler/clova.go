@@ -27,10 +27,15 @@ type ClovaHandler struct {
 	userEventHub  *hub.UserEventHub
 	mqttPub       ClovaMQTTPublisher
 	tokenVerifier ClovaTokenVerifier
+	audioStore    *store.AudioStore
 }
 
 func NewClovaHandler(cfg *config.Config, deviceHub *hub.DeviceHub) *ClovaHandler {
 	return &ClovaHandler{cfg: cfg, deviceHub: deviceHub}
+}
+
+func (h *ClovaHandler) AttachAudioStore(audioStore *store.AudioStore) {
+	h.audioStore = audioStore
 }
 
 func (h *ClovaHandler) AttachRealtime(userEventHub *hub.UserEventHub, mqttPub ClovaMQTTPublisher) {
@@ -217,6 +222,8 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		// Plays short test prompt through softvol so user can verify volume immediately
 	case "test_mic":
 		// Captures short 1s mic sample in RAM and returns RMS dB + peak %
+	case "audio_pause", "audio_resume", "audio_stop":
+		// Controls YouTube audio playback on Clova ON+
 	case "restart_xiaozhi":
 		if !req.Confirmed {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for restart_xiaozhi", "request_id": reqID})

@@ -442,6 +442,7 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 
 	bitrate := ResolveBitrate(requestedBr, rssi, chip)
 	sampleRate := ResolveSampleRate(chip)
+	wantMP3 := strings.EqualFold(strings.TrimSpace(q.Get("fmt")), "mp3")
 	isVideo := q.Get("mode") == "video" && youtubeVideoID.MatchString(videoID)
 	var videoCommandID int64
 	// Some firmware rebuilds the stream URL and drops the playback mode.
@@ -496,7 +497,23 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 			var streamReader io.Reader
 			var cmd *exec.Cmd
 
-			if startSec == 0 {
+			if wantMP3 {
+				ffArgs := []string{}
+				if startSec > 0 {
+					ffArgs = append(ffArgs, "-ss", fmt.Sprintf("%.2f", startSec))
+				}
+				ffArgs = append(ffArgs, "-i", cachedFile, "-vn", "-ac", "2", "-ar", "24000", "-c:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", "pipe:1")
+				cmd = exec.CommandContext(r.Context(), "ffmpeg", ffArgs...)
+				stdout, pErr := cmd.StdoutPipe()
+				if pErr != nil || cmd.Start() != nil {
+					log.Printf("[AUDIO CACHE ERROR] Failed to start ffmpeg mp3 transcode for %s: %v", videoID, pErr)
+					http.Error(w, "Failed to transcode audio", http.StatusInternalServerError)
+					return
+				}
+				streamReader = stdout
+				cacheBitrate = "96k"
+				cacheSampleRate = 24000
+			} else if startSec == 0 {
 				f, fErr := os.Open(cachedFile)
 				if fErr == nil {
 					defer f.Close()
@@ -528,7 +545,11 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 			}
 
 			if streamReader != nil {
-				w.Header().Set("Content-Type", "audio/ogg")
+				if wantMP3 {
+					w.Header().Set("Content-Type", "audio/mpeg")
+				} else {
+					w.Header().Set("Content-Type", "audio/ogg")
+				}
 				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 				w.Header().Set("Pragma", "no-cache")
 				w.Header().Set("Expires", "0")
@@ -635,22 +656,37 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 	if isVideo {
 		vbr = "constrained"
 	}
-	args = append(args,
-		"-i", resolveData.SourceURL,
-		"-vn",
-		"-ac", "1",
-		"-ar", strconv.Itoa(sampleRate),
-		"-c:a", "libopus",
-		"-b:a", bitrate,
-		"-vbr", vbr,
-		"-compression_level", "5",
-		"-application", "audio",
-		"-flush_packets", "1",
-		"-frame_duration", "60",
-		"-page_duration", "60000",
-		"-f", "ogg",
-		"pipe:1",
-	)
+	if wantMP3 {
+		bitrate = "96k"
+		sampleRate = 24000
+		args = append(args,
+			"-i", resolveData.SourceURL,
+			"-vn",
+			"-ac", "2",
+			"-ar", "24000",
+			"-c:a", "libmp3lame",
+			"-b:a", "96k",
+			"-f", "mp3",
+			"pipe:1",
+		)
+	} else {
+		args = append(args,
+			"-i", resolveData.SourceURL,
+			"-vn",
+			"-ac", "1",
+			"-ar", strconv.Itoa(sampleRate),
+			"-c:a", "libopus",
+			"-b:a", bitrate,
+			"-vbr", vbr,
+			"-compression_level", "5",
+			"-application", "audio",
+			"-flush_packets", "1",
+			"-frame_duration", "60",
+			"-page_duration", "60000",
+			"-f", "ogg",
+			"pipe:1",
+		)
+	}
 
 	cmd := exec.CommandContext(r.Context(), ffmpegBin, args...)
 	stdout, err := cmd.StdoutPipe()
@@ -716,8 +752,12 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 		h.notifyPlaybackEnd(ownerID, sessionID, reason, totalBytes)
 	}()
 
-	// Set audio headers for ESP32 and flush immediately so ESP32 client timer does not time out
-	w.Header().Set("Content-Type", "audio/ogg")
+	// Set audio headers for ESP32/Clova and flush immediately so client timer does not time out
+	if wantMP3 {
+		w.Header().Set("Content-Type", "audio/mpeg")
+	} else {
+		w.Header().Set("Content-Type", "audio/ogg")
+	}
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
