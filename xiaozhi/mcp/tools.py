@@ -371,7 +371,6 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             if not trial_res.get("allowed", True):
                 return {"success": False, "message": "Silakan hubungi admin untuk mengaktifkan pemutaran audio YouTube."}
         from xiaozhi.services.youtube_playback_service import take_playback_choice
-        from xiaozhi.mcp.context import mcp_active_mac_ctx
         from urllib.parse import urlencode
         video = take_playback_choice(owner, slot, request_id, choice)
         if not video:
@@ -960,8 +959,6 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 return response
 
             if is_radio_id(matched.get("video_id")):
-                from xiaozhi.mcp.context import mcp_active_mac_ctx
-
                 mac = mcp_active_mac_ctx.get() or store.get_user_mac_address(owner_id) or ""
                 base_url = os.getenv("SERVER_BASE_URL", "").rstrip("/") or "https://xiaozhiscig.biz.id"
                 queue_radio_track(store, owner_id, matched, base_url, mac)
@@ -1344,7 +1341,6 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
         Bedakan stream yang teramati dari permintaan yang pemutarannya belum terverifikasi.
         Tool ini tidak menjalankan pemutaran.
         """
-        from xiaozhi.mcp.context import mcp_active_mac_ctx
         from xiaozhi.services.playback_tracker import playback_tracker
         from xiaozhi.services.youtube_playback_history import get_last_requested_video
 
