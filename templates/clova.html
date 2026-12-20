@@ -109,6 +109,114 @@
     from { transform: rotate(0deg); }
     to   { transform: rotate(360deg); }
 }
+@keyframes clovaOtaPulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.45; }
+}
+.clova-ota-progress {
+    display: none;
+    margin-top: 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(59, 130, 246, 0.35);
+    background: rgba(59, 130, 246, 0.08);
+    gap: 8px;
+}
+.clova-ota-progress.is-visible { display: grid; }
+.clova-ota-progress.is-done {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.12);
+}
+.clova-ota-progress.is-error {
+    border-color: rgba(239, 68, 68, 0.55);
+    background: rgba(239, 68, 68, 0.10);
+}
+.clova-ota-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+.clova-ota-head-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.clova-ota-spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgba(59, 130, 246, 0.25);
+    border-top-color: #2563eb;
+    animation: clovaSpin 0.8s linear infinite;
+    flex-shrink: 0;
+}
+.clova-ota-progress.is-done .clova-ota-spinner,
+.clova-ota-progress.is-error .clova-ota-spinner {
+    display: none;
+}
+.clova-ota-icon {
+    display: none;
+    font-size: 13px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+.clova-ota-progress.is-done .clova-ota-icon,
+.clova-ota-progress.is-error .clova-ota-icon {
+    display: inline-block;
+}
+.clova-ota-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.24);
+    overflow: hidden;
+}
+.clova-ota-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #10b981);
+    transition: width 0.45s ease;
+}
+.clova-ota-progress.is-running .clova-ota-fill {
+    animation: clovaOtaPulse 1.4s ease-in-out infinite;
+}
+.clova-ota-progress.is-done .clova-ota-fill {
+    background: #10b981;
+    animation: none;
+}
+.clova-ota-progress.is-error .clova-ota-fill {
+    background: #ef4444;
+    animation: none;
+}
+.clova-ota-steps {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    font-size: 10px;
+    text-align: center;
+}
+.clova-ota-step {
+    padding: 3px 4px;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--app-text-muted);
+    font-weight: 600;
+}
+.clova-ota-step.is-active {
+    background: rgba(37, 99, 235, 0.18);
+    color: #2563eb;
+    font-weight: 800;
+}
+.clova-ota-step.is-done {
+    background: rgba(16, 185, 129, 0.20);
+    color: #059669;
+    font-weight: 800;
+}
 .clova-wave {
     display: inline-flex;
     align-items: flex-end;
@@ -984,6 +1092,25 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                     </button>
                     <button type="button" class="app-button" style="font-size:11.5px;padding:9px 10px;" onclick="fetchClovaOtaLatest()">Cek</button>
                 </div>
+                <div id="otaProgressBox" class="clova-ota-progress" aria-live="polite">
+                    <div class="clova-ota-head">
+                        <span class="clova-ota-head-left">
+                            <span class="clova-ota-spinner" aria-hidden="true"></span>
+                            <span id="otaProgressIcon" class="clova-ota-icon" aria-hidden="true">✓</span>
+                            <span id="otaProgressText">Menyiapkan update OTA...</span>
+                        </span>
+                        <span id="otaProgressPct" style="font-family:monospace;font-size:11.5px;">0%</span>
+                    </div>
+                    <div class="clova-ota-track">
+                        <div id="otaProgressFill" class="clova-ota-fill"></div>
+                    </div>
+                    <div class="clova-ota-steps">
+                        <span id="otaStep1" class="clova-ota-step">1. Unduh</span>
+                        <span id="otaStep2" class="clova-ota-step">2. Verifikasi</span>
+                        <span id="otaStep3" class="clova-ota-step">3. Restart</span>
+                        <span id="otaStep4" class="clova-ota-step">4. Selesai</span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1781,6 +1908,131 @@ function resetClovaWifi() {
 
 /* ===== 1-Click OTA ===== */
 let clovaOtaLatest = null;
+const clovaOtaFlow = {
+    active: false,
+    stage: 0, // 0=idle, 1=downloading, 2=verifying, 3=restarting, 4=done, -1=error
+    targetVer: '',
+    startedAt: 0,
+    timeoutTimer: null,
+};
+function setOtaProgressUI({visible = true, mode = 'running', stage = 1, pct = 15, text = ''}) {
+    const box = document.getElementById('otaProgressBox');
+    const txt = document.getElementById('otaProgressText');
+    const pctEl = document.getElementById('otaProgressPct');
+    const fill = document.getElementById('otaProgressFill');
+    const icon = document.getElementById('otaProgressIcon');
+    if (!box) return;
+    box.classList.toggle('is-visible', !!visible);
+    box.classList.toggle('is-running', mode === 'running');
+    box.classList.toggle('is-done', mode === 'done');
+    box.classList.toggle('is-error', mode === 'error');
+    if (txt && text) txt.textContent = text;
+    if (pctEl) pctEl.textContent = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+    if (fill) fill.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+    if (icon) {
+        if (mode === 'done') { icon.textContent = '✅'; icon.style.color = '#059669'; }
+        else if (mode === 'error') { icon.textContent = '❌'; icon.style.color = '#dc2626'; }
+    }
+    for (let i = 1; i <= 4; i++) {
+        const stEl = document.getElementById('otaStep' + i);
+        if (!stEl) continue;
+        stEl.classList.remove('is-active', 'is-done');
+        if (mode === 'done') {
+            stEl.classList.add('is-done');
+        } else if (mode === 'running') {
+            if (i < stage) stEl.classList.add('is-done');
+            else if (i === stage) stEl.classList.add('is-active');
+        }
+    }
+}
+function startOtaProgressFlow(targetVer) {
+    if (clovaOtaFlow.timeoutTimer) { clearTimeout(clovaOtaFlow.timeoutTimer); clovaOtaFlow.timeoutTimer = null; }
+    clovaOtaFlow.active = true;
+    clovaOtaFlow.stage = 1;
+    clovaOtaFlow.targetVer = normalizeVer(targetVer || '');
+    clovaOtaFlow.startedAt = Date.now();
+    setOtaProgressUI({
+        visible: true,
+        mode: 'running',
+        stage: 1,
+        pct: 15,
+        text: `Mengirim perintah OTA${clovaOtaFlow.targetVer ? ' v' + clovaOtaFlow.targetVer : ''} ke Clova...`,
+    });
+    clovaOtaFlow.timeoutTimer = setTimeout(() => {
+        if (!clovaOtaFlow.active) return;
+        clovaOtaFlow.active = false;
+        clovaOtaFlow.stage = -1;
+        setOtaProgressUI({
+            visible: true,
+            mode: 'error',
+            stage: clovaOtaFlow.stage,
+            pct: 100,
+            text: 'Waktu tunggu OTA habis — cek log & status koneksi Clova.',
+        });
+        renderOtaPanel();
+    }, 90000);
+}
+function finishOtaProgressFlow(ok, message) {
+    if (clovaOtaFlow.timeoutTimer) { clearTimeout(clovaOtaFlow.timeoutTimer); clovaOtaFlow.timeoutTimer = null; }
+    clovaOtaFlow.active = false;
+    clovaOtaFlow.stage = ok ? 4 : -1;
+    setOtaProgressUI({
+        visible: true,
+        mode: ok ? 'done' : 'error',
+        stage: ok ? 4 : 1,
+        pct: 100,
+        text: message || (ok ? 'Update OTA berhasil! Clova kembali online.' : 'Update OTA gagal.'),
+    });
+    if (ok) {
+        setMsg(message || 'Update OTA berhasil diterapkan!', true);
+        setTimeout(() => { refreshClovaStatus(); renderOtaPanel(); }, 800);
+    } else {
+        setMsg(message || 'Update OTA gagal.', false);
+        renderOtaPanel();
+    }
+}
+function handleClovaOtaProgressEvent(kind, payload) {
+    if (!clovaOtaFlow.active) return;
+    if (kind === 'ack') {
+        if (payload.action !== 'ota') return;
+        const st = String(payload.status || '').toLowerCase();
+        const msg = String(payload.message || '');
+        if (st === 'downloading' || /mengunduh|downloading/i.test(msg)) {
+            clovaOtaFlow.stage = Math.max(clovaOtaFlow.stage, 1);
+            setOtaProgressUI({visible: true, mode: 'running', stage: 1, pct: 32, text: 'Sedang mengunduh firmware OTA di Clova...'});
+        } else if (st === 'ok' || /diterapkan|restarting/i.test(msg)) {
+            clovaOtaFlow.stage = Math.max(clovaOtaFlow.stage, 3);
+            setOtaProgressUI({visible: true, mode: 'running', stage: 3, pct: 82, text: 'Firmware terpasang — Clova sedang restart (~7 detik)...'});
+        } else if (st === 'error' || st === 'failed' || /gagal|error/i.test(msg)) {
+            finishOtaProgressFlow(false, msg || 'OTA gagal diterapkan di Clova.');
+        }
+        return;
+    }
+    if (kind === 'log') {
+        const msg = String(payload.message || '');
+        if (!/ota/i.test(msg)) return;
+        if (/mengunduh|downloading/i.test(msg) && /verifikasi|sha-256/i.test(msg)) {
+            clovaOtaFlow.stage = Math.max(clovaOtaFlow.stage, 2);
+            setOtaProgressUI({visible: true, mode: 'running', stage: 2, pct: 55, text: 'Memverifikasi SHA-256 & header ELF...'});
+        } else if (/verifikasi ok|backup \.bak|me-restart|diterapkan/i.test(msg)) {
+            clovaOtaFlow.stage = Math.max(clovaOtaFlow.stage, 3);
+            setOtaProgressUI({visible: true, mode: 'running', stage: 3, pct: 82, text: 'Verifikasi OK — menyimpan backup & restart Clova...'});
+        } else if (/gagal|error|rollback/i.test(msg)) {
+            finishOtaProgressFlow(false, msg);
+        }
+        return;
+    }
+    if (kind === 'sync') {
+        const dev = payload && payload.device ? payload.device : null;
+        if (!dev) return;
+        const verNow = normalizeVer(dev.fw_version || '');
+        const elapsed = Date.now() - clovaOtaFlow.startedAt;
+        if (clovaOtaFlow.stage >= 3 || (clovaOtaFlow.targetVer && verNow === clovaOtaFlow.targetVer && elapsed > 3000)) {
+            const verLabel = verNow ? `v${verNow}` : (clovaOtaFlow.targetVer ? `v${clovaOtaFlow.targetVer}` : 'terbaru');
+            finishOtaProgressFlow(true, `Update OTA berhasil! Clova online dengan ${verLabel}.`);
+        }
+    }
+}
 function normalizeVer(v) { return String(v || '').trim().replace(/^v/i, ''); }
 async function fetchClovaOtaLatest() {
     try {
@@ -1827,6 +2079,13 @@ function renderOtaPanel() {
     }
 
     const isSame = curNorm && curNorm === latNorm;
+    if (clovaOtaFlow.active) {
+        badgeEl.textContent = 'Sedang Flash OTA...';
+        badgeEl.style.background = '#2563eb'; badgeEl.style.color = '#ffffff';
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳ Memasang OTA...';
+        return;
+    }
     btnEl.disabled = false;
     if (isSame) {
         badgeEl.textContent = '✓ Terbaru';
@@ -1855,16 +2114,19 @@ async function triggerOneClickOta() {
         renderOtaPanel();
         return;
     }
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Memasang OTA (Tetap Online)...'; }
+    startOtaProgressFlow(v);
+    renderOtaPanel();
     setMsg('Memulai update firmware OTA — pastikan Clova tetap dalam kondisi online selama proses update berlangsung!', true);
-    await sendCommand({
+    const res = await sendCommand({
         action: 'ota',
         confirmed: true,
         component: clovaOtaLatest.component,
         url: clovaOtaLatest.url,
         sha256: clovaOtaLatest.sha256
     });
-    setTimeout(() => { renderOtaPanel(); refreshClovaStatus(); }, 4000);
+    if (res && res.success === false) {
+        finishOtaProgressFlow(false, res.message || 'Gagal mengirim perintah OTA.');
+    }
 }
 async function sendClovaOta() {
     try { await refreshClovaStatus(); } catch (_) {}
@@ -1876,8 +2138,13 @@ async function sendClovaOta() {
     if (!url.startsWith('https://')) return setMsg('URL OTA wajib memakai https://', false);
     if (!/^[a-fA-F0-9]{64}$/.test(sha256)) return setMsg('SHA-256 harus 64 karakter hex.', false);
     if (!confirm(`Kirim update OTA komponen ${component} ke Clova ON+ (${d.mac})?\n\nPENTING: Pastikan Clova tetap dalam kondisi ONLINE selama proses update firmware berlangsung.`)) return;
+    startOtaProgressFlow('');
+    renderOtaPanel();
     setMsg('Memulai update firmware OTA — pastikan Clova tetap dalam kondisi online selama proses update berlangsung!', true);
-    sendCommand({action: 'ota', confirmed: true, component, url, sha256});
+    const res = await sendCommand({action: 'ota', confirmed: true, component, url, sha256});
+    if (res && res.success === false) {
+        finishOtaProgressFlow(false, res.message || 'Gagal mengirim perintah OTA.');
+    }
 }
 
 /* ===== Claim & Tokens ===== */
@@ -2326,6 +2593,9 @@ function startClovaSSE() {
                         }
                     }, 1500);
                 }
+                if (typeof handleClovaOtaProgressEvent === 'function') {
+                    handleClovaOtaProgressEvent('sync', {device: data.device});
+                }
             } else if (data.mac && data.online === false) {
                 clovaState.devices = clovaState.devices.filter(x => x.mac !== data.mac);
             }
@@ -2351,7 +2621,12 @@ function startClovaSSE() {
             const data = JSON.parse(ev.data || '{}');
             const cur = activeDevice();
             if (data.mac && cur && data.mac !== cur.mac) return;
-            if (data.entry) appendLogEntry(data.entry, data.source || data.entry.source);
+            if (data.entry) {
+                appendLogEntry(data.entry, data.source || data.entry.source);
+                if (typeof handleClovaOtaProgressEvent === 'function') {
+                    handleClovaOtaProgressEvent('log', data.entry);
+                }
+            }
         } catch (e) {}
     });
     es.addEventListener('clova_ack', (ev) => {
@@ -2362,6 +2637,9 @@ function startClovaSSE() {
             if (data.action === 'set_volume' && data.status === 'ok') {
                 const ackEl = document.getElementById('volAckBadge');
                 if (ackEl) { ackEl.textContent = '✓'; ackEl.style.color = '#10b981'; }
+            }
+            if (data.action === 'ota' && typeof handleClovaOtaProgressEvent === 'function') {
+                handleClovaOtaProgressEvent('ack', data);
             }
         } catch (e) {}
     });
