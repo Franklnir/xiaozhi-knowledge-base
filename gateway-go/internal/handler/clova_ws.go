@@ -159,6 +159,7 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 			baseURL = "https://xiaozhiscig.biz.id"
 		}
 
+		var lastDispatchedCmdID int64
 		cmdCh := dev.CommandChannel()
 		for {
 			select {
@@ -182,8 +183,14 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					continue
 				}
 				cmd := commands[0]
+				if cmd.ID > 0 && cmd.ID == lastDispatchedCmdID {
+					continue
+				}
+				if ackErr := h.audioStore.AckCommand(r.Context(), ownerID, cmd.ID); ackErr != nil {
+					log.Printf("[%s] [CLOVA-AUDIO] AckCommand failed for id=%d owner=%d: %v", reqID, cmd.ID, ownerID, ackErr)
+				}
+				lastDispatchedCmdID = cmd.ID
 				streamURL := fmt.Sprintf("%s/api/audio/stream/%s?mac=%s&chip=clova&owner_id=%d&fmt=mp3", baseURL, cmd.VideoID, normMAC, ownerID)
-				_ = h.audioStore.AckCommand(r.Context(), ownerID, cmd.ID)
 
 				audioPayload, _ := json.Marshal(map[string]any{
 					"type":       "audio_command",
@@ -280,7 +287,13 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					changes = append(changes, fmt.Sprintf("volume=%d%%", updated.Volume))
 				}
 				if updated.LEDState != "" && updated.LEDState != prev.LEDState {
-					changes = append(changes, fmt.Sprintf("led=%s", updated.LEDState))
+					// Suppress repetitive red/off LED blink spam during active listening while keeping UI live
+					isListeningBlink := updated.State == "listening" && prev.State == "listening" &&
+						(updated.LEDState == "red" || updated.LEDState == "off") &&
+						(prev.LEDState == "red" || prev.LEDState == "off")
+					if !isListeningBlink {
+						changes = append(changes, fmt.Sprintf("led=%s", updated.LEDState))
+					}
 				}
 				if updated.State != "" && updated.State != prev.State {
 					changes = append(changes, fmt.Sprintf("state=%s", updated.State))
