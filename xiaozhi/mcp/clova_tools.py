@@ -83,6 +83,18 @@ def _gateway_claim_clova(owner_id: int, confirmed: bool, mac: str = "", request_
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def _gateway_disconnect_clova(owner_id: int, mac: str = "", token_hash: str = "", request_id: str = "") -> dict:
+    url = f"{_gateway_base_url()}/api/internal/clova/disconnect"
+    body = json.dumps({
+        "owner_id": int(owner_id),
+        "mac": mac or "",
+        "token_hash": token_hash or "",
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False) -> dict:

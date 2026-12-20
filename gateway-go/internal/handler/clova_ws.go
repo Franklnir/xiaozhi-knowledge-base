@@ -97,7 +97,11 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 		ConnectedAt: now,
 		LastPing:    now,
 		Transport:   "mqtt-wss",
+		TokenHash:   store.HashClovaToken(token),
 	}
+	dev.SetCloseFunc(func() {
+		_ = conn.Close()
+	})
 	h.deviceHub.Register(dev)
 	log.Printf("[%s] [CLOVA-WSS] Connected owner=%d mac=%s remote=%s", reqID, ownerID, normMAC, r.RemoteAddr)
 

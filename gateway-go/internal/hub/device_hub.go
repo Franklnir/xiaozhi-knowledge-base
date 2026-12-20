@@ -36,9 +36,9 @@ type ClovaTelemetry struct {
 	RAMTotalMB     int    `json:"ram_total_mb,omitempty"`
 	StorageUsedMB  int    `json:"storage_used_mb,omitempty"`
 	StorageTotalMB int    `json:"storage_total_mb,omitempty"`
-	RSSI           int    `json:"rssi,omitempty"`
-	UptimeSec      int64  `json:"uptime_sec,omitempty"`
-	Volume          int    `json:"volume,omitempty"`
+	RSSI            int    `json:"rssi,omitempty"`
+	UptimeSec       int64  `json:"uptime_sec,omitempty"`
+	Volume          *int   `json:"volume,omitempty"`
 	EQ              []int  `json:"eq,omitempty"`
 	LEDState        string `json:"led_state,omitempty"`
 	State           string `json:"state,omitempty"`
@@ -67,16 +67,23 @@ type ConnectedDevice struct {
 	StorageTotalMB int       `json:"storage_total_mb,omitempty"`
 	RSSI           int       `json:"rssi,omitempty"`
 	UptimeSec      int64     `json:"uptime_sec,omitempty"`
-	Volume         int       `json:"volume,omitempty"`
-	EQ             []int     `json:"eq,omitempty"`
+	Volume          int       `json:"volume"`
+	EQ              []int     `json:"eq,omitempty"`
 	LEDState        string    `json:"led_state,omitempty"`
 	State           string    `json:"state,omitempty"`
-	Muted           bool      `json:"muted,omitempty"`
-	BluetoothActive bool      `json:"bluetooth_active,omitempty"`
+	Muted           bool      `json:"muted"`
+	BluetoothActive bool      `json:"bluetooth_active"`
 	Transport       string    `json:"transport,omitempty"`
-	StatusAt       time.Time `json:"status_at,omitempty"`
-	LastAckAt      time.Time `json:"last_ack_at,omitempty"`
-	cmdCh          chan []byte
+	StatusAt        time.Time `json:"status_at,omitempty"`
+	LastAckAt       time.Time `json:"last_ack_at,omitempty"`
+	TokenHash       string    `json:"-"`
+	cmdCh           chan []byte
+	closeFn         func()
+}
+
+// SetCloseFunc registers a callback to forcibly terminate an active device connection.
+func (d *ConnectedDevice) SetCloseFunc(fn func()) {
+	d.closeFn = fn
 }
 
 // CommandChannel returns the device's buffered outbound command channel.
@@ -215,8 +222,8 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	if t.UptimeSec > 0 {
 		dev.UptimeSec = t.UptimeSec
 	}
-	if t.Volume >= 0 && t.Volume <= 100 {
-		dev.Volume = t.Volume
+	if t.Volume != nil && *t.Volume >= 0 && *t.Volume <= 100 {
+		dev.Volume = *t.Volume
 	}
 	if len(t.EQ) == 5 {
 		eqCopy := make([]int, 5)
@@ -243,7 +250,38 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 
 	cp := *dev
 	cp.cmdCh = nil
+	cp.closeFn = nil
 	return cp
+}
+
+// DisconnectClova immediately closes active Clova connections for ownerID matching mac or tokenHash.
+func (h *DeviceHub) DisconnectClova(ownerID int64, mac string, tokenHash string) int {
+	if ownerID <= 0 {
+		return 0
+	}
+	var closers []func()
+	h.mu.RLock()
+	for _, dev := range h.devices {
+		if dev.Chip != "clova" || dev.OwnerID != ownerID {
+			continue
+		}
+		match := false
+		if tokenHash != "" && dev.TokenHash == tokenHash {
+			match = true
+		} else if mac != "" && dev.MAC == mac {
+			match = true
+		} else if tokenHash == "" && mac == "" {
+			match = true
+		}
+		if match && dev.closeFn != nil {
+			closers = append(closers, dev.closeFn)
+		}
+	}
+	h.mu.RUnlock()
+	for _, fn := range closers {
+		fn()
+	}
+	return len(closers)
 }
 
 // RegisterClovaAck creates a waiter channel for a bidirectional command ACK keyed by request_id.

@@ -7,6 +7,7 @@ from typing import Any
 from xiaozhi.core.utils import normalize_mac_address, utc_now
 
 CLOVA_TOKEN_PREFIX = "clv_live_"
+MAX_CLOVA_TOKENS = 5
 
 
 def hash_clova_mqtt_token(plain_token: str) -> str:
@@ -127,6 +128,79 @@ class PostgresClovaTokenMixin:
             for r in rows
         ]
 
+    def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
+        oid = int(owner_id)
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM clova_mqtt_tokens WHERE owner_id = %s AND is_active = TRUE",
+                (oid,),
+            )
+            row = cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def get_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, owner_id, label, mac, token_hash, is_active
+                FROM clova_mqtt_tokens
+                WHERE id = %s AND owner_id = %s
+                LIMIT 1
+                """,
+                (tid, oid),
+            )
+            r = cur.fetchone()
+            if not r:
+                return None
+            return {
+                "id": int(r["id"]),
+                "owner_id": int(r["owner_id"]),
+                "label": r["label"],
+                "mac": r["mac"] or "",
+                "token_hash": r["token_hash"] or "",
+                "is_active": bool(r["is_active"]),
+            }
+
+    def rename_clova_mqtt_token(self, owner_id: int, token_id: int, label: str) -> bool:
+        oid = int(owner_id)
+        tid = int(token_id)
+        lbl = _clean_label(label)
+        with self._get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE clova_mqtt_tokens SET label = %s WHERE id = %s AND owner_id = %s",
+                    (lbl, tid, oid),
+                )
+                updated = cur.rowcount > 0
+            conn.commit()
+        return updated
+
+    def delete_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM clova_mqtt_tokens
+                    WHERE id = %s AND owner_id = %s
+                    RETURNING id, label, mac, token_hash
+                    """,
+                    (tid, oid),
+                )
+                r = cur.fetchone()
+            conn.commit()
+        if not r:
+            return None
+        return {
+            "id": int(r["id"]),
+            "label": r["label"],
+            "mac": r["mac"] or "",
+            "token_hash": r["token_hash"] or "",
+        }
+
     def revoke_clova_mqtt_token(self, owner_id: int, token_id: int) -> bool:
         oid = int(owner_id)
         tid = int(token_id)
@@ -246,6 +320,67 @@ class SQLiteClovaTokenMixin:
             for r in rows
         ]
 
+    def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
+        oid = int(owner_id)
+        conn = self._get_conn()
+        row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM clova_mqtt_tokens WHERE owner_id = ? AND is_active = 1",
+            (oid,),
+        ).fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def get_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        conn = self._get_conn()
+        r = conn.execute(
+            """
+            SELECT id, owner_id, label, mac, token_hash, is_active
+            FROM clova_mqtt_tokens
+            WHERE id = ? AND owner_id = ?
+            LIMIT 1
+            """,
+            (tid, oid),
+        ).fetchone()
+        if not r:
+            return None
+        return {
+            "id": int(r["id"]),
+            "owner_id": int(r["owner_id"]),
+            "label": r["label"],
+            "mac": r["mac"] or "",
+            "token_hash": r["token_hash"] or "",
+            "is_active": bool(r["is_active"]),
+        }
+
+    def rename_clova_mqtt_token(self, owner_id: int, token_id: int, label: str) -> bool:
+        oid = int(owner_id)
+        tid = int(token_id)
+        lbl = _clean_label(label)
+        conn = self._get_conn()
+        cur = conn.execute(
+            "UPDATE clova_mqtt_tokens SET label = ? WHERE id = ? AND owner_id = ?",
+            (lbl, tid, oid),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+    def delete_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        rec = self.get_clova_mqtt_token(oid, tid)
+        if not rec:
+            return None
+        conn = self._get_conn()
+        cur = conn.execute(
+            "DELETE FROM clova_mqtt_tokens WHERE id = ? AND owner_id = ?",
+            (tid, oid),
+        )
+        conn.commit()
+        if cur.rowcount <= 0:
+            return None
+        return rec
+
     def revoke_clova_mqtt_token(self, owner_id: int, token_id: int) -> bool:
         oid = int(owner_id)
         tid = int(token_id)
@@ -361,6 +496,71 @@ class HFClovaTokenMixin:
             }
             for i in items[:30]
         ]
+
+    def count_active_clova_mqtt_tokens(self, owner_id: int) -> int:
+        oid = int(owner_id)
+        with self._lock:
+            data = self._load()
+            return sum(
+                1 for i in data.get("clova_mqtt_tokens", [])
+                if int(i.get("owner_id", 0)) == oid and i.get("is_active")
+            )
+
+    def get_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._lock:
+            data = self._load()
+            for item in data.get("clova_mqtt_tokens", []):
+                if int(item.get("id", 0)) == tid and int(item.get("owner_id", 0)) == oid:
+                    return {
+                        "id": int(item["id"]),
+                        "owner_id": int(item["owner_id"]),
+                        "label": item.get("label", "Clova ON+"),
+                        "mac": item.get("mac", ""),
+                        "token_hash": item.get("token_hash", ""),
+                        "is_active": bool(item.get("is_active")),
+                    }
+        return None
+
+    def rename_clova_mqtt_token(self, owner_id: int, token_id: int, label: str) -> bool:
+        oid = int(owner_id)
+        tid = int(token_id)
+        lbl = _clean_label(label)
+        with self._lock:
+            data = self._load()
+            changed = False
+            for item in data.get("clova_mqtt_tokens", []):
+                if int(item.get("id", 0)) == tid and int(item.get("owner_id", 0)) == oid:
+                    item["label"] = lbl
+                    changed = True
+                    break
+            if changed:
+                self._save(data)
+            return changed
+
+    def delete_clova_mqtt_token(self, owner_id: int, token_id: int) -> dict[str, Any] | None:
+        oid = int(owner_id)
+        tid = int(token_id)
+        with self._lock:
+            data = self._load()
+            items = data.get("clova_mqtt_tokens", [])
+            removed = None
+            kept = []
+            for item in items:
+                if removed is None and int(item.get("id", 0)) == tid and int(item.get("owner_id", 0)) == oid:
+                    removed = {
+                        "id": int(item["id"]),
+                        "label": item.get("label", "Clova ON+"),
+                        "mac": item.get("mac", ""),
+                        "token_hash": item.get("token_hash", ""),
+                    }
+                else:
+                    kept.append(item)
+            if removed is not None:
+                data["clova_mqtt_tokens"] = kept
+                self._save(data)
+            return removed
 
     def revoke_clova_mqtt_token(self, owner_id: int, token_id: int) -> bool:
         oid = int(owner_id)

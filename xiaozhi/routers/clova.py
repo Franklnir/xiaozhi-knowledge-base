@@ -10,9 +10,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from xiaozhi.core.request_id import new_request_id
+from xiaozhi.database.clova_tokens import MAX_CLOVA_TOKENS
 from xiaozhi.dependencies import get_store, render, require_user
 from xiaozhi.mcp.clova_tools import (
     _gateway_claim_clova,
+    _gateway_disconnect_clova,
     _gateway_get_clova_logs,
     _gateway_get_clova_status,
     _gateway_get_clova_unclaimed,
@@ -96,6 +98,7 @@ async def clova_page(request: Request):
             "clova_devices": snap["devices"],
             "clova_unclaimed": snap["unclaimed"],
             "clova_mqtt_tokens": tokens,
+            "clova_max_tokens": MAX_CLOVA_TOKENS,
             "gateway_error": snap["gateway_error"],
         },
     )
@@ -190,7 +193,7 @@ async def api_clova_command(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "reboot", "req_log", "ota"}:
+    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "restart_xiaozhi", "reboot", "req_log", "ota"}:
         return JSONResponse({"success": False, "request_id": req_id, "message": f"Perintah '{action}' tidak diizinkan."}, status_code=400)
 
     payload = {
@@ -313,13 +316,33 @@ async def api_list_clova_mqtt_tokens(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
     tokens = get_store().list_clova_mqtt_tokens(user["id"])
-    return JSONResponse({"success": True, "request_id": req_id, "tokens": tokens})
+    active_count = sum(1 for t in tokens if t.get("is_active"))
+    return JSONResponse({
+        "success": True,
+        "request_id": req_id,
+        "tokens": tokens,
+        "active_count": active_count,
+        "max_tokens": MAX_CLOVA_TOKENS,
+    })
 
 
 @router.post("/api/clova/mqtt-tokens")
 async def api_create_clova_mqtt_token(request: Request):
     user = require_user(request)
     req_id = _req_id(request)
+    store = get_store()
+    active_count = store.count_active_clova_mqtt_tokens(user["id"])
+    if active_count >= MAX_CLOVA_TOKENS:
+        return JSONResponse(
+            {
+                "success": False,
+                "request_id": req_id,
+                "active_count": active_count,
+                "max_tokens": MAX_CLOVA_TOKENS,
+                "message": f"Batas maksimal {MAX_CLOVA_TOKENS} perangkat Clova aktif sudah tercapai. Cabut atau hapus salah satu perangkat dulu.",
+            },
+            status_code=409,
+        )
     label = "Clova ON+"
     mac = ""
     try:
@@ -329,36 +352,96 @@ async def api_create_clova_mqtt_token(request: Request):
             mac = str(body.get("mac") or "").strip()
     except Exception:
         pass
-    created = get_store().create_clova_mqtt_token(
+    created = store.create_clova_mqtt_token(
         user["id"],
         label=label,
         mac=mac,
         cloud_base_url=_default_cloud_url(),
     )
-    logger.info("[%s] Created Clova MQTT token id=%s prefix=%s owner=%s", req_id, created["id"], created["token_prefix"], user["id"])
+    logger.info("[%s] Created Clova MQTT token id=%s prefix=%s owner=%s (%d/%d)", req_id, created["id"], created["token_prefix"], user["id"], active_count + 1, MAX_CLOVA_TOKENS)
     return JSONResponse(
         {
             "success": True,
             "request_id": req_id,
             "token": created,
+            "active_count": active_count + 1,
+            "max_tokens": MAX_CLOVA_TOKENS,
             "message": "Link MQTT 1 baris berhasil dibuat. Salin sekarang — token ini hanya ditampilkan sekali.",
         },
         headers={"Cache-Control": "no-store"},
     )
 
 
-@router.delete("/api/clova/mqtt-tokens/{token_id}")
-async def api_revoke_clova_mqtt_token(token_id: int, request: Request):
+@router.patch("/api/clova/mqtt-tokens/{token_id}")
+async def api_rename_clova_mqtt_token(token_id: int, request: Request):
     user = require_user(request)
     req_id = _req_id(request)
-    ok = get_store().revoke_clova_mqtt_token(user["id"], token_id)
+    label = ""
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            label = str(body.get("label") or "").strip()
+    except Exception:
+        pass
+    if not label:
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Nama perangkat tidak boleh kosong."},
+            status_code=400,
+        )
+    ok = get_store().rename_clova_mqtt_token(user["id"], token_id, label)
+    if not ok:
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Token tidak ditemukan."},
+            status_code=404,
+        )
+    return JSONResponse({"success": True, "request_id": req_id, "message": f"Nama Clova diubah menjadi '{label}'."})
+
+
+@router.delete("/api/clova/mqtt-tokens/{token_id}")
+async def api_revoke_or_delete_clova_mqtt_token(token_id: int, request: Request):
+    user = require_user(request)
+    req_id = _req_id(request)
+    permanent = str(request.query_params.get("permanent") or "").strip().lower() in ("1", "true", "yes")
+    store = get_store()
+
+    if permanent:
+        removed = store.delete_clova_mqtt_token(user["id"], token_id)
+        if not removed:
+            return JSONResponse(
+                {"success": False, "request_id": req_id, "message": "Token tidak ditemukan."},
+                status_code=404,
+            )
+        try:
+            _gateway_disconnect_clova(
+                user["id"],
+                mac=removed.get("mac", ""),
+                token_hash=removed.get("token_hash", ""),
+                request_id=req_id,
+            )
+        except Exception as exc:
+            logger.warning("[%s] gateway disconnect after delete failed: %s", req_id, exc)
+        logger.info("[%s] Permanently deleted Clova MQTT token id=%s owner=%s", req_id, token_id, user["id"])
+        return JSONResponse({"success": True, "request_id": req_id, "message": "Token Clova berhasil dihapus permanen."})
+
+    existing = store.get_clova_mqtt_token(user["id"], token_id)
+    ok = store.revoke_clova_mqtt_token(user["id"], token_id)
     if not ok:
         return JSONResponse(
             {"success": False, "request_id": req_id, "message": "Token tidak ditemukan atau sudah dicabut."},
             status_code=404,
         )
+    if existing:
+        try:
+            _gateway_disconnect_clova(
+                user["id"],
+                mac=existing.get("mac", ""),
+                token_hash=existing.get("token_hash", ""),
+                request_id=req_id,
+            )
+        except Exception as exc:
+            logger.warning("[%s] gateway disconnect after revoke failed: %s", req_id, exc)
     logger.info("[%s] Revoked Clova MQTT token id=%s owner=%s", req_id, token_id, user["id"])
-    return JSONResponse({"success": True, "request_id": req_id, "message": "Token MQTT berhasil dicabut."})
+    return JSONResponse({"success": True, "request_id": req_id, "message": "Token MQTT berhasil dicabut dan koneksi aktif diputus."})
 
 
 @router.post("/api/internal/clova/mqtt-auth")

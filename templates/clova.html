@@ -105,7 +105,8 @@
 
             <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
                 <a id="btnLocalDash" href="#" target="_blank" rel="noopener" class="app-button app-button-primary" style="font-size:12px;padding:7px 12px;text-decoration:none;display:none;">Buka Dashboard Lokal</a>
-                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="rebootClova()">Restart Speaker</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="restartClovaXiaozhi()">Restart Xiaozhi (~2d)</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;" onclick="rebootClova()">Reboot Speaker</button>
                 <button type="button" class="app-button" style="font-size:12px;padding:7px 12px;border-color:#ef4444;color:#ef4444;" onclick="resetClovaWifi()">Reset Wi-Fi ke Hotspot</button>
             </div>
         </div>
@@ -175,15 +176,18 @@
     <div class="app-card" style="padding:18px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <h2 style="margin:0;font-size:15.5px;font-weight:800;">Link MQTT 1 Baris (Portal 192.168.4.1)</h2>
-            <span class="clova-pill" style="color:#059669;">SHA-256 + ACL</span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span id="clovaQuotaBadge" class="clova-pill">Slot Aktif: 0 / {{ clova_max_tokens|default(5) }}</span>
+                <span class="clova-pill" style="color:#059669;">SHA-256 + ACL</span>
+            </div>
         </div>
         <p style="margin:0 0 10px;font-size:12.5px;color:var(--app-text-muted);line-height:1.5;">
-            Buat 1 baris link MQTT over WSS untuk ditempel ke portal offline <code>http://192.168.4.1</code> saat setup Wi-Fi. Database hanya menyimpan hash SHA-256 dan terkunci pada topik <code>clova/&lt;owner_id&gt;/#</code>.
+            Buat hingga <strong>{{ clova_max_tokens|default(5) }}</strong> link MQTT over WSS (1 link per speaker Clova ON+) untuk ditempel ke portal <code>http://192.168.4.1</code>. Database hanya menyimpan hash SHA-256 dan terkunci pada topik <code>clova/&lt;owner_id&gt;/#</code>.
         </p>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <input id="mqttTokenLabel" type="text" class="app-input" placeholder="Label speaker (misal: Clova Kamar)" maxlength="60" style="flex:1;min-width:170px;font-size:12.5px;padding:7px 10px;">
-            <button type="button" class="app-button app-button-primary" style="font-size:12.5px;padding:7px 14px;" onclick="generateMqttToken()">Generate Link MQTT</button>
+            <button id="btnGenMqttToken" type="button" class="app-button app-button-primary" style="font-size:12.5px;padding:7px 14px;" onclick="generateMqttToken()">Generate Link MQTT</button>
         </div>
 
         <div id="mqttOnceBox" class="clova-token-once" style="display:none;">
@@ -196,26 +200,7 @@
             </div>
         </div>
 
-        <div id="mqttTokenList" style="margin-top:10px;">
-            {% if clova_mqtt_tokens %}
-                {% for t in clova_mqtt_tokens %}
-                <div class="clova-token-row">
-                    <div>
-                        <strong>{{ t.label }}</strong>
-                        <span class="app-badge {% if t.is_active %}app-badge-success{% else %}app-badge-muted{% endif %}" style="margin-left:6px;font-size:10px;">
-                            {% if t.is_active %}Aktif{% else %}Dicabut{% endif %}
-                        </span><br>
-                        <code>{{ t.token_prefix }}...</code> &middot; <span style="color:var(--app-text-muted);">{{ t.topic_prefix }}/#</span>
-                    </div>
-                    {% if t.is_active %}
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;border-color:#ef4444;color:#ef4444;" onclick="revokeMqttToken({{ t.id }})">Cabut</button>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            {% else %}
-                <p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova. Klik <strong>Generate Link MQTT</strong> untuk membuat.</p>
-            {% endif %}
-        </div>
+        <div id="mqttTokenList" style="margin-top:10px;"></div>
 
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--app-border);">
             <div style="font-size:13px;font-weight:800;margin-bottom:8px;">Klaim Clova Baru Online</div>
@@ -279,9 +264,11 @@
 
 <script>
 const SSE_STREAM_TOKEN = {{ sse_stream_token|tojson }};
+const CLOVA_MAX_TOKENS = {{ clova_max_tokens|default(5)|tojson }};
 let clovaState = {
     devices: {{ clova_devices|tojson }},
     unclaimed: {{ clova_unclaimed|tojson }},
+    tokens: {{ clova_mqtt_tokens|tojson }},
     selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
 };
 let fallbackPollTimer = null;
@@ -329,6 +316,12 @@ function activeDevice() {
     if (!clovaState.devices.length) return null;
     return clovaState.devices.find(d => d.mac === clovaState.selectedMac) || clovaState.devices[0];
 }
+function deviceFriendlyName(item) {
+    if (!item) return '';
+    const tok = (clovaState.tokens || []).find(t => t.mac && item.mac && t.mac.toUpperCase() === item.mac.toUpperCase());
+    const prefix = tok && tok.label ? `${tok.label} — ` : '';
+    return `${prefix}${item.mac}${item.lan_ip ? ' (' + item.lan_ip + ')' : ''}`;
+}
 function renderSelectedDevice() {
     const d = activeDevice();
     const badge = document.getElementById('clovaLiveBadge');
@@ -342,7 +335,7 @@ function renderSelectedDevice() {
             sel.innerHTML = '<option value="">Belum ada Clova ON+ online</option>';
         } else {
             sel.innerHTML = clovaState.devices.map(item =>
-                `<option value="${escapeHtml(item.mac)}" ${item.mac === (d && d.mac) ? 'selected' : ''}>${escapeHtml(item.mac)}${item.lan_ip ? ' (' + escapeHtml(item.lan_ip) + ')' : ''}</option>`
+                `<option value="${escapeHtml(item.mac)}" ${item.mac === (d && d.mac) ? 'selected' : ''}>${escapeHtml(deviceFriendlyName(item))}</option>`
             ).join('');
         }
     }
@@ -458,6 +451,10 @@ function onSelectClovaDevice() {
     const sel = document.getElementById('clovaDeviceSelect');
     clovaState.selectedMac = sel ? sel.value : '';
     renderSelectedDevice();
+    const ctrlBox = document.getElementById('clovaControlLogBox');
+    const devBox = document.getElementById('clovaDeviceLogBox');
+    if (ctrlBox) ctrlBox.innerHTML = `<div class="clova-log-line" style="color:#94a3b8;">[switch] Memuat log kontrol ${escapeHtml(clovaState.selectedMac || '-')}...</div>`;
+    if (devBox) devBox.innerHTML = `<div class="clova-log-line" style="color:#94a3b8;">[switch] Memuat log sistem ${escapeHtml(clovaState.selectedMac || '-')}...</div>`;
     fetchClovaLogs();
 }
 async function refreshClovaStatus() {
@@ -584,10 +581,16 @@ function applyEqPreset(vals) {
 function resetEqFlat() {
     applyEqPreset([0,0,0,0,0]);
 }
+function restartClovaXiaozhi() {
+    const d = activeDevice();
+    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    if (!confirm('Restart layanan suara Xiaozhi (clova-xiaozhi-rs, ~2 detik) di ' + d.mac + '?')) return;
+    sendCommand({action: 'restart_xiaozhi', confirmed: true});
+}
 function rebootClova() {
     const d = activeDevice();
     if (!d) return setMsg('Belum ada Clova ON+ online.', false);
-    if (!confirm('Restart speaker Clova ON+ ' + d.mac + '?')) return;
+    if (!confirm('Reboot penuh speaker Clova ON+ ' + d.mac + '?')) return;
     sendCommand({action: 'reboot', confirmed: true});
 }
 function requestClovaLogs() {
@@ -625,46 +628,76 @@ async function claimClova(mac) {
         setMsg('Gagal menghubungi server.', false);
     }
 }
+function renderMqttTokens() {
+    const tokens = clovaState.tokens || [];
+    const activeCount = tokens.filter(t => t.is_active).length;
+    const quotaEl = document.getElementById('clovaQuotaBadge');
+    if (quotaEl) {
+        quotaEl.textContent = `Slot Aktif: ${activeCount} / ${CLOVA_MAX_TOKENS}`;
+        quotaEl.style.color = activeCount >= CLOVA_MAX_TOKENS ? '#ef4444' : '';
+    }
+    const genBtn = document.getElementById('btnGenMqttToken');
+    if (genBtn) {
+        genBtn.disabled = activeCount >= CLOVA_MAX_TOKENS;
+        genBtn.title = activeCount >= CLOVA_MAX_TOKENS ? `Batas maksimal ${CLOVA_MAX_TOKENS} perangkat Clova aktif tercapai.` : '';
+    }
+    const list = document.getElementById('mqttTokenList');
+    if (!list) return;
+    if (!tokens.length) {
+        list.innerHTML = '<p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova. Klik <strong>Generate Link MQTT</strong> untuk membuat.</p>';
+        return;
+    }
+    list.innerHTML = tokens.map(t => {
+        const safeLabel = escapeHtml(t.label || 'Clova ON+');
+        const jsLabel = JSON.stringify(t.label || 'Clova ON+').replace(/"/g, '&quot;');
+        return `
+            <div class="clova-token-row">
+                <div>
+                    <strong>${safeLabel}</strong>
+                    <span class="app-badge ${t.is_active ? 'app-badge-success' : 'app-badge-muted'}" style="margin-left:6px;font-size:10px;">${t.is_active ? 'Aktif' : 'Dicabut'}</span><br>
+                    <code>${escapeHtml(t.token_prefix)}...</code> &middot; <span style="color:var(--app-text-muted);">${escapeHtml(t.topic_prefix)}/#</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;" onclick="renameMqttToken(${t.id}, ${jsLabel})">Ubah Nama</button>
+                    ${t.is_active ? `<button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#f59e0b;color:#d97706;" onclick="revokeMqttToken(${t.id}, ${jsLabel})">Cabut</button>` : ''}
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#ef4444;color:#ef4444;" onclick="deleteMqttToken(${t.id}, ${jsLabel}, ${t.is_active ? 'true' : 'false'})">Hapus</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
 async function refreshMqttTokens() {
     try {
         const r = await fetch('/api/clova/mqtt-tokens', {credentials: 'same-origin'});
         const j = await r.json();
         updateReqId(j.request_id || r.headers.get('X-Request-ID'));
-        const list = document.getElementById('mqttTokenList');
-        if (!list) return;
-        const tokens = j.tokens || [];
-        if (!tokens.length) {
-            list.innerHTML = '<p style="margin:6px 0 0;font-size:12.5px;color:var(--app-text-muted);">Belum ada token MQTT Clova.</p>';
-            return;
-        }
-        list.innerHTML = tokens.map(t => `
-            <div class="clova-token-row">
-                <div>
-                    <strong>${escapeHtml(t.label)}</strong>
-                    <span class="app-badge ${t.is_active ? 'app-badge-success' : 'app-badge-muted'}" style="margin-left:6px;font-size:10px;">${t.is_active ? 'Aktif' : 'Dicabut'}</span><br>
-                    <code>${escapeHtml(t.token_prefix)}...</code> &middot; <span style="color:var(--app-text-muted);">${escapeHtml(t.topic_prefix)}/#</span>
-                </div>
-                ${t.is_active ? `<button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;border-color:#ef4444;color:#ef4444;" onclick="revokeMqttToken(${t.id})">Cabut</button>` : ''}
-            </div>
-        `).join('');
+        clovaState.tokens = j.tokens || [];
+        renderMqttTokens();
+        renderSelectedDevice();
     } catch (e) {}
 }
 async function generateMqttToken() {
-    const label = (document.getElementById('mqttTokenLabel').value || 'Clova ON+').trim();
-    const d = activeDevice();
+    const activeCount = (clovaState.tokens || []).filter(t => t.is_active).length;
+    if (activeCount >= CLOVA_MAX_TOKENS) {
+        setMsg(`Batas maksimal ${CLOVA_MAX_TOKENS} perangkat Clova aktif sudah tercapai. Cabut atau hapus salah satu dulu.`, false);
+        return;
+    }
+    const label = (document.getElementById('mqttTokenLabel').value || `Clova ON+ #${activeCount + 1}`).trim();
+    if (!confirm(`Generate link MQTT Clova baru untuk "${label}" (slot ${activeCount + 1}/${CLOVA_MAX_TOKENS})?\n\nToken hanya ditampilkan sekali setelah dibuat.`)) return;
     setMsg('Membuat link MQTT 1 baris...', null);
     try {
         const r = await fetch('/api/clova/mqtt-tokens', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             credentials: 'same-origin',
-            body: JSON.stringify({label, mac: d ? d.mac : ''})
+            body: JSON.stringify({label, mac: ''})
         });
         const j = await r.json();
         setMsg(j.message || 'Link MQTT dibuat.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
         if (j.success && j.token && j.token.mqtt_url) {
             document.getElementById('mqttOnceUrl').value = j.token.mqtt_url;
             document.getElementById('mqttOnceBox').style.display = 'block';
+            document.getElementById('mqttTokenLabel').value = '';
             refreshMqttTokens();
         }
     } catch (e) {
@@ -680,8 +713,27 @@ function copyMqttOnce() {
         setMsg('Link MQTT 1 baris disalin ke clipboard.', true);
     });
 }
-async function revokeMqttToken(id) {
-    if (!confirm('Cabut token MQTT ini? Clova yang memakai link ini tidak akan bisa terhubung lagi.')) return;
+async function renameMqttToken(id, currentLabel) {
+    const nextLabel = prompt('Ubah nama perangkat Clova:', currentLabel || 'Clova ON+');
+    if (nextLabel === null) return;
+    const cleaned = nextLabel.trim();
+    if (!cleaned) return setMsg('Nama perangkat tidak boleh kosong.', false);
+    try {
+        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), {
+            method: 'PATCH',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({label: cleaned})
+        });
+        const j = await r.json();
+        setMsg(j.message || 'Nama diubah.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        refreshMqttTokens();
+    } catch (e) {
+        setMsg('Gagal mengubah nama Clova.', false);
+    }
+}
+async function revokeMqttToken(id, label) {
+    if (!confirm(`Cabut token MQTT "${label || 'Clova ON+'}"?\n\nSpeaker yang memakai link ini akan langsung diputus dan tidak bisa terhubung lagi.`)) return;
     try {
         const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id), {
             method: 'DELETE',
@@ -690,8 +742,27 @@ async function revokeMqttToken(id) {
         const j = await r.json();
         setMsg(j.message || 'Token dicabut.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
         refreshMqttTokens();
+        refreshClovaStatus();
     } catch (e) {
         setMsg('Gagal mencabut token.', false);
+    }
+}
+async function deleteMqttToken(id, label, isActive) {
+    const warn = isActive
+        ? `Token "${label || 'Clova ON+'}" masih AKTIF. Menghapus permanen akan langsung memutus speaker dan menghapus entri ini dari daftar.\n\nLanjutkan hapus permanen?`
+        : `Hapus permanen token "${label || 'Clova ON+'}" dari daftar? Aksi ini tidak bisa dibatalkan.`;
+    if (!confirm(warn)) return;
+    try {
+        const r = await fetch('/api/clova/mqtt-tokens/' + encodeURIComponent(id) + '?permanent=1', {
+            method: 'DELETE',
+            credentials: 'same-origin'
+        });
+        const j = await r.json();
+        setMsg(j.message || 'Token dihapus permanen.', !!j.success, j.request_id || r.headers.get('X-Request-ID'));
+        refreshMqttTokens();
+        refreshClovaStatus();
+    } catch (e) {
+        setMsg('Gagal menghapus token.', false);
     }
 }
 function startClovaSSE() {
@@ -723,12 +794,16 @@ function startClovaSSE() {
     es.addEventListener('clova_log', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
+            const cur = activeDevice();
+            if (data.mac && cur && data.mac !== cur.mac) return;
             if (data.entry) appendLogEntry(data.entry, data.source || data.entry.source);
         } catch (e) {}
     });
     es.addEventListener('clova_ack', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
+            const cur = activeDevice();
+            if (data.mac && cur && data.mac !== cur.mac) return;
             if (data.action === 'set_volume' && data.status === 'ok') {
                 const ackEl = document.getElementById('volAckBadge');
                 if (ackEl) { ackEl.textContent = '✓ terverifikasi'; ackEl.style.color = '#10b981'; }
@@ -741,6 +816,7 @@ function startClovaSSE() {
     };
 }
 
+renderMqttTokens();
 renderSelectedDevice();
 renderUnclaimed();
 fetchClovaLogs();

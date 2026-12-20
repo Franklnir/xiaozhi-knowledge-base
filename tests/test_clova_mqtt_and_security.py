@@ -64,6 +64,16 @@ def test_clova_mqtt_token_hashed_storage_and_isolation(tmp_path):
     # Owner revoke succeeds and immediately invalidates verification
     assert st.revoke_clova_mqtt_token(10, created["id"]) is True
     assert st.verify_clova_mqtt_token(plain) is None
+    assert st.count_active_clova_mqtt_tokens(10) == 0
+
+    # Rename & permanent delete with tenant isolation
+    assert st.rename_clova_mqtt_token(20, created["id"], "Hijacked") is False
+    assert st.rename_clova_mqtt_token(10, created["id"], "Clova Ruang Tamu") is True
+    assert st.list_clova_mqtt_tokens(10)[0]["label"] == "Clova Ruang Tamu"
+    assert st.delete_clova_mqtt_token(20, created["id"]) is None
+    deleted = st.delete_clova_mqtt_token(10, created["id"])
+    assert deleted is not None and deleted["id"] == created["id"]
+    assert st.list_clova_mqtt_tokens(10) == []
 
 
 def test_clova_templates_and_sidebar_device_position():

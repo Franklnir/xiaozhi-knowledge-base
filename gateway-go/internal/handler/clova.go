@@ -217,6 +217,11 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		// Plays short test prompt through softvol so user can verify volume immediately
 	case "test_mic":
 		// Captures short 1s mic sample in RAM and returns RMS dB + peak %
+	case "restart_xiaozhi":
+		if !req.Confirmed {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for restart_xiaozhi", "request_id": reqID})
+			return
+		}
 	case "reboot":
 		if !req.Confirmed {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "explicit confirmation required for reboot", "request_id": reqID})
@@ -473,4 +478,35 @@ func (h *ClovaHandler) HandleClovaClaim(w http.ResponseWriter, r *http.Request) 
 			"error":      "no unclaimed clova device connected",
 		})
 	}
+}
+
+// HandleClovaDisconnect handles POST /api/internal/clova/disconnect
+// Immediately terminates active Clova WSS sessions when a token is revoked or permanently deleted.
+func (h *ClovaHandler) HandleClovaDisconnect(w http.ResponseWriter, r *http.Request) {
+	reqID := reqIDFrom(r)
+	if !h.authorizeInternal(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized", "request_id": reqID})
+		return
+	}
+	var req struct {
+		OwnerID   int64  `json:"owner_id"`
+		MAC       string `json:"mac"`
+		TokenHash string `json:"token_hash"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json", "request_id": reqID})
+		return
+	}
+	if req.OwnerID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "valid owner_id is required", "request_id": reqID})
+		return
+	}
+	targetMAC := store.NormalizeMAC(req.MAC)
+	n := h.deviceHub.DisconnectClova(req.OwnerID, targetMAC, strings.TrimSpace(req.TokenHash))
+	log.Printf("[%s] [CLOVA] Force-disconnected %d active session(s) for owner=%d mac=%s", reqID, n, req.OwnerID, targetMAC)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":      true,
+		"request_id":   reqID,
+		"disconnected": n,
+	})
 }
