@@ -290,56 +290,67 @@ class PostgresEntitlementsMixin:
                            COUNT(*) AS mat_cnt,
                            COUNT(*) FILTER (WHERE source_type = %s) AS api_cnt
                     FROM materials
+                    WHERE owner_id IS NOT NULL
                     GROUP BY owner_id
                     """,
                     (LIVE_API_SOURCE_TYPE,),
                 )
                 for r in cur.fetchall():
-                    mat_counts[int(r["owner_id"])] = (int(r["mat_cnt"] or 0), int(r["api_cnt"] or 0))
+                    if r.get("owner_id") is not None:
+                        mat_counts[int(r["owner_id"])] = (int(r["mat_cnt"] or 0), int(r["api_cnt"] or 0))
 
-                cur.execute("SELECT owner_id, COUNT(*) AS cnt FROM relay_rooms GROUP BY owner_id")
+                cur.execute(
+                    "SELECT owner_id, COUNT(*) AS cnt FROM relay_rooms WHERE owner_id IS NOT NULL GROUP BY owner_id"
+                )
                 for r in cur.fetchall():
-                    relay_counts[int(r["owner_id"])] = int(r["cnt"] or 0)
+                    if r.get("owner_id") is not None:
+                        relay_counts[int(r["owner_id"])] = int(r["cnt"] or 0)
 
-                cur.execute("SELECT * FROM user_limits")
+                cur.execute("SELECT * FROM user_limits WHERE user_id IS NOT NULL")
                 for r in cur.fetchall():
-                    limits_by_uid[int(r["user_id"])] = {
-                        k: r.get(k, v) for k, v in USER_LIMIT_DEFAULTS.items()
-                    }
+                    if r.get("user_id") is not None:
+                        limits_by_uid[int(r["user_id"])] = {
+                            k: r.get(k, v) for k, v in USER_LIMIT_DEFAULTS.items()
+                        }
 
                 cur.execute(
                     """
                     SELECT DISTINCT ON (owner_id) owner_id, device_id, device_name
                     FROM registered_devices
+                    WHERE owner_id IS NOT NULL
                     ORDER BY owner_id, id DESC
                     """
                 )
                 for r in cur.fetchall():
-                    mac = str(r["device_id"]).upper() if r.get("device_id") else ""
-                    devices_by_uid[int(r["owner_id"])] = (mac, r.get("device_name") or "")
+                    if r.get("owner_id") is not None:
+                        mac = str(r["device_id"]).upper() if r.get("device_id") else ""
+                        devices_by_uid[int(r["owner_id"])] = (mac, r.get("device_name") or "")
 
                 cur.execute(
                     """
                     SELECT user_id, slot_number, device_label, board_mac, token_hash
                     FROM xiaozhi_tokens
+                    WHERE user_id IS NOT NULL
                     ORDER BY user_id, slot_number ASC
                     """
                 )
                 for tr in cur.fetchall():
-                    tokens_by_uid.setdefault(int(tr["user_id"]), []).append(tr)
+                    if tr.get("user_id") is not None:
+                        tokens_by_uid.setdefault(int(tr["user_id"]), []).append(tr)
 
-                cur.execute("SELECT * FROM feature_settings")
+                cur.execute("SELECT * FROM feature_settings WHERE user_id IS NOT NULL")
                 for fr in cur.fetchall():
-                    features_by_uid[int(fr["user_id"])] = {
-                        "virtual_smarthome_enabled": bool(fr["virtual_smarthome_enabled"]),
-                        "youtube_music_enabled": bool(fr["youtube_music_enabled"]),
-                        "is_trial": bool(fr.get("is_trial", False)),
-                        "trial_plays_max": int(fr.get("trial_plays_max", 0) or 0),
-                        "trial_plays_used": int(fr.get("trial_plays_used", 0) or 0),
-                        "trial_unlocked_at": (
-                            str(fr.get("trial_unlocked_at") or "") if fr.get("trial_unlocked_at") else None
-                        ),
-                    }
+                    if fr.get("user_id") is not None:
+                        features_by_uid[int(fr["user_id"])] = {
+                            "virtual_smarthome_enabled": bool(fr["virtual_smarthome_enabled"]),
+                            "youtube_music_enabled": bool(fr["youtube_music_enabled"]),
+                            "is_trial": bool(fr.get("is_trial", False)),
+                            "trial_plays_max": int(fr.get("trial_plays_max", 0) or 0),
+                            "trial_plays_used": int(fr.get("trial_plays_used", 0) or 0),
+                            "trial_unlocked_at": (
+                                str(fr.get("trial_unlocked_at") or "") if fr.get("trial_unlocked_at") else None
+                            ),
+                        }
 
         default_feature_settings = {
             "virtual_smarthome_enabled": True,
