@@ -103,6 +103,7 @@
 .clova-card-player.is-playing .clova-vinyl-wrap {
     animation: clovaSpin 3.6s linear infinite;
     border-color: #f5b81d;
+    will-change: transform;
 }
 @keyframes clovaSpin {
     from { transform: rotate(0deg); }
@@ -115,18 +116,22 @@
     height: 18px;
     margin-left: 6px;
     vertical-align: middle;
+    contain: layout style paint;
 }
 .clova-wave span {
     width: 3px;
-    height: 4px;
+    height: 17px;
     border-radius: 2px;
     background: var(--app-text-muted);
     opacity: 0.45;
-    transition: height 0.2s ease;
+    transform-origin: bottom center;
+    transform: scaleY(0.24);
+    transition: transform 0.2s ease, opacity 0.2s ease;
 }
 .clova-card-player.is-playing .clova-wave span {
     background: #f5b81d;
     opacity: 1;
+    will-change: transform;
     animation: clovaWave 0.9s ease-in-out infinite;
 }
 .clova-card-player.is-playing .clova-wave span:nth-child(2) { animation-delay: 0.15s; }
@@ -134,8 +139,12 @@
 .clova-card-player.is-playing .clova-wave span:nth-child(4) { animation-delay: 0.45s; }
 .clova-card-player.is-playing .clova-wave span:nth-child(5) { animation-delay: 0.22s; }
 @keyframes clovaWave {
-    0%, 100% { height: 4px; }
-    50%      { height: 17px; }
+    0%, 100% { transform: scaleY(0.24); }
+    50%      { transform: scaleY(1); }
+}
+body.clova-tab-hidden .clova-card-player.is-playing .clova-vinyl-wrap,
+body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
+    animation-play-state: paused !important;
 }
 .clova-player-track {
     min-width: 0;
@@ -2271,23 +2280,51 @@ function startClovaSSE() {
         if (badge) { badge.textContent = 'SSE: Live'; badge.style.color = '#059669'; }
         if (fallbackPollTimer) { clearInterval(fallbackPollTimer); fallbackPollTimer = null; }
     });
+    let _clovaNewDevTimer = null;
     es.addEventListener('clova_update', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
+            let isNewDevice = false;
             if (data.online && data.device) {
                 const idx = clovaState.devices.findIndex(x => x.mac === data.device.mac);
-                if (idx >= 0) clovaState.devices[idx] = data.device;
-                else clovaState.devices.push(data.device);
+                if (idx >= 0) {
+                    clovaState.devices[idx] = Object.assign({}, clovaState.devices[idx], data.device);
+                } else {
+                    clovaState.devices.push(data.device);
+                    isNewDevice = true;
+                }
                 if (!clovaState.selectedMac) clovaState.selectedMac = data.device.mac;
-                refreshClovaStatus();
-                refreshMqttTokens();
+                // Only refresh token/status metadata when a brand-new device appears (debounced),
+                // never on routine playback/EQ/volume/heartbeat SSE updates.
+                if (isNewDevice) {
+                    if (_clovaNewDevTimer) clearTimeout(_clovaNewDevTimer);
+                    _clovaNewDevTimer = setTimeout(() => {
+                        if (!document.hidden) {
+                            refreshClovaStatus();
+                            refreshMqttTokens();
+                        }
+                    }, 1500);
+                }
             } else if (data.mac && data.online === false) {
                 clovaState.devices = clovaState.devices.filter(x => x.mac !== data.mac);
             }
-            renderSelectedDevice();
-            syncClovaGateState(false);
+            if (!document.hidden) {
+                renderSelectedDevice();
+                syncClovaGateState(false);
+            }
         } catch (e) {}
     });
+
+    if (!window._clovaVisBound) {
+        window._clovaVisBound = true;
+        document.addEventListener('visibilitychange', () => {
+            document.body.classList.toggle('clova-tab-hidden', document.hidden);
+            if (!document.hidden) {
+                renderSelectedDevice();
+                syncClovaGateState(false);
+            }
+        });
+    }
     es.addEventListener('clova_log', (ev) => {
         try {
             const data = JSON.parse(ev.data || '{}');
