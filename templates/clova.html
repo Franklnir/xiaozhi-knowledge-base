@@ -1687,6 +1687,14 @@ function toggleClovaMusicPause() {
 }
 async function setClovaAudioMode(mode) {
     if (mode !== 'server' && mode !== 'clova') return;
+    const d = activeDevice();
+    if (!d) return setMsg('Perangkat Clova Anda sedang offline.', false);
+    const curMode = (d.audio_mode === 'clova') ? 'clova' : 'server';
+    const isPlaying = (d.music_state === 'playing' || d.music_state === 'paused' || (typeof clovaPlaylistState !== 'undefined' && clovaPlaylistState && clovaPlaylistState.active));
+    if (isPlaying && mode !== curMode) {
+        setMsg('Harap stop lagu terlebih dahulu sebelum mengubah mode pemutaran.', false);
+        return;
+    }
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
     const modeHint = document.getElementById('statAudioModeHint');
@@ -1782,8 +1790,9 @@ function renderOtaPanel() {
     if (!d) {
         badgeEl.textContent = 'Clova Offline';
         badgeEl.style.background = ''; badgeEl.style.color = '';
-        btnEl.disabled = true;
-        btnEl.textContent = `Update v${latNorm} (Offline)`;
+        btnEl.disabled = false;
+        btnEl.style.background = ''; btnEl.style.color = ''; btnEl.style.borderColor = '';
+        btnEl.textContent = `Pasang / Update v${latNorm} (Offline)`;
         return;
     }
 
@@ -1802,13 +1811,22 @@ function renderOtaPanel() {
     }
 }
 async function triggerOneClickOta() {
-    const d = activeDevice();
-    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
     if (!clovaOtaLatest || !clovaOtaLatest.available) return setMsg('Rilis OTA belum tersedia di server.', false);
-    const v = normalizeVer(clovaOtaLatest.version);
-    if (!confirm(`Update Clova ON+ (${d.mac}) ke firmware v${v} (${clovaOtaLatest.component}, ${clovaOtaLatest.size_mb} MB) via OTA?\n\nClova akan mengunduh, memverifikasi SHA-256, dan restart otomatis (~15 detik).`)) return;
     const btn = document.getElementById('btnOneClickOta');
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengirim OTA...'; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Memverifikasi status online...'; }
+    try { await refreshClovaStatus(); } catch (_) {}
+    const d = activeDevice();
+    if (!d) {
+        renderOtaPanel();
+        return setMsg('Perangkat Anda sedang offline. Nyalakan dan pastikan Clova terhubung sebelum memasang update firmware.', false);
+    }
+    const v = normalizeVer(clovaOtaLatest.version);
+    if (!confirm(`Update Clova ON+ (${d.mac}) ke firmware v${v} (${clovaOtaLatest.component}, ${clovaOtaLatest.size_mb} MB) via OTA?\n\nPENTING: Pastikan Clova tetap dalam kondisi ONLINE dan jangan matikan daya selama proses update firmware berlangsung (~15 detik).`)) {
+        renderOtaPanel();
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Memasang OTA (Tetap Online)...'; }
+    setMsg('Memulai update firmware OTA — pastikan Clova tetap dalam kondisi online selama proses update berlangsung!', true);
     await sendCommand({
         action: 'ota',
         confirmed: true,
@@ -1818,13 +1836,17 @@ async function triggerOneClickOta() {
     });
     setTimeout(() => { renderOtaPanel(); refreshClovaStatus(); }, 4000);
 }
-function sendClovaOta() {
+async function sendClovaOta() {
+    try { await refreshClovaStatus(); } catch (_) {}
+    const d = activeDevice();
+    if (!d) return setMsg('Perangkat Anda sedang offline. Nyalakan dan pastikan Clova terhubung sebelum memasang update firmware.', false);
     const component = document.getElementById('otaComponent').value;
     const url = document.getElementById('otaUrl').value.trim();
     const sha256 = document.getElementById('otaSha256').value.trim();
     if (!url.startsWith('https://')) return setMsg('URL OTA wajib memakai https://', false);
     if (!/^[a-fA-F0-9]{64}$/.test(sha256)) return setMsg('SHA-256 harus 64 karakter hex.', false);
-    if (!confirm(`Kirim update OTA komponen ${component} ke Clova ON+?`)) return;
+    if (!confirm(`Kirim update OTA komponen ${component} ke Clova ON+ (${d.mac})?\n\nPENTING: Pastikan Clova tetap dalam kondisi ONLINE selama proses update firmware berlangsung.`)) return;
+    setMsg('Memulai update firmware OTA — pastikan Clova tetap dalam kondisi online selama proses update berlangsung!', true);
     sendCommand({action: 'ota', confirmed: true, component, url, sha256});
 }
 

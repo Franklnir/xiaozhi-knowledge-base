@@ -1308,6 +1308,54 @@
                         </div>
                     </div>
 
+                    <!-- 3C: KHUSUS CLOVA ON+ — TAMPILAN UNDUHAN PAKET INSTALLER (STOP DI STEP 3) -->
+                    <div id="step3ClovaDownloadView" style="display:none;">
+                        <div style="background:linear-gradient(135deg, rgba(37,99,235,0.08), rgba(16,185,129,0.08)); border:1.5px solid rgba(59,130,246,0.38); border-radius:var(--app-radius); padding:16px; margin-bottom:14px;">
+                            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                                <div>
+                                    <span style="font-size:11px; font-weight:800; text-transform:uppercase; color:#2563eb; letter-spacing:0.04em;">Khusus Clova ON+ &bull; Paket Unduhan Resmi</span>
+                                    <h3 id="clovaRelTitle" style="margin:3px 0 0; font-size:16px; font-weight:900; color:var(--app-text);">Clova-Xiaozhi-Simple-Release</h3>
+                                    <div id="clovaRelMeta" style="font-size:12px; color:var(--app-muted); margin-top:3px;">Memuat informasi paket unduhan...</div>
+                                </div>
+                                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                    <span id="clovaRelVersionBadge" class="app-chip app-chip-success" style="font-size:11px; font-weight:900;">v1.6.1</span>
+                                    <button type="button" class="app-button app-button-secondary" onclick="loadClovaReleaseBundleInfo(true)" style="font-size:11.5px; padding:5px 10px;">Muat Ulang</button>
+                                </div>
+                            </div>
+
+                            <div id="clovaRelNotes" style="font-size:12.5px; line-height:1.5; color:var(--app-text); background:var(--app-surface); border:1px solid var(--app-border); border-radius:8px; padding:10px 12px; margin-bottom:12px; white-space:pre-line;">
+                                Memeriksa ketersediaan paket ZIP Clova ON+ dari S3 Private Storage...
+                            </div>
+
+                            <div id="clovaRelLoginBox" style="display:none; padding:10px 12px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); margin-bottom:10px; font-size:12.5px;">
+                                Silakan <a href="/login?next=/web-flasher" style="font-weight:800; color:#b45309; text-decoration:underline;">masuk ke akun Anda</a> terlebih dahulu untuk mengunduh paket Clova ON+.
+                            </div>
+
+                            <div id="clovaRelErrorBox" style="display:none; padding:10px 12px; border-radius:8px; background:rgba(239,68,68,0.10); border:1px solid rgba(239,68,68,0.35); color:#b91c1c; margin-bottom:10px; font-size:12.5px;"></div>
+
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                                <a id="btnDownloadClovaZip" href="/api/v1/flasher/clova/release-bundle/download" class="app-button app-button-primary" style="text-decoration:none; font-weight:900; font-size:13.5px; padding:11px 20px; display:inline-flex; align-items:center; gap:8px; pointer-events:none; opacity:0.5;">
+                                    <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>Unduh Paket Clova (.ZIP)</span>
+                                </a>
+                                <span id="clovaRelShaBadge" style="font-size:11px; font-family:monospace; color:var(--app-muted);"></span>
+                            </div>
+                        </div>
+
+                        <div style="background:var(--app-surface-muted); border:1.5px solid var(--app-border-strong); border-radius:var(--app-radius); padding:14px 16px;">
+                            <div style="font-size:13px; font-weight:900; color:var(--app-text); margin-bottom:8px;">
+                                Langkah Instalasi Setelah Mengunduh (.ZIP):
+                            </div>
+                            <ol style="margin:0 0 0 18px; padding:0; font-size:12.5px; line-height:1.65; color:var(--app-text);">
+                                <li><strong>Ekstrak file .ZIP terlebih dahulu</strong> ke folder biasa di komputer (jangan dijalankan langsung dari dalam ZIP).</li>
+                                <li>Jika baru pertama kali flash di Windows, jalankan <code>drivers\zadig-2.9.exe</code> &rarr; menu <em>Options &rarr; List All Devices</em> &rarr; pilih perangkat <code>1B8E:C003</code> &rarr; pastikan kolom target sebelah kanan terpilih <strong>WinUSB</strong> &rarr; klik <strong>Install / Replace Driver</strong>.</li>
+                                <li>Klik kanan <strong><code>KLIK-INI-Installer-Clova-Windows.exe</code></strong> &rarr; <em>Run as Administrator</em> (untuk macOS klik <code>Jalankan-macOS.command</code>, Linux jalankan <code>bash jalankan-linux.sh</code>).</li>
+                                <li>Setelah flash 100% selesai, <strong>cabut kabel USB dari PC</strong> lalu colok Clova ke adaptor charger 5V biasa.</li>
+                                <li>Masuk ke <strong><a href="https://xiaozhiscig.biz.id/clova" target="_blank" rel="noopener" style="color:#2563eb; text-decoration:underline;">https://xiaozhiscig.biz.id</a></strong> &rarr; buka menu <strong>Clova</strong> &rarr; klik <strong>Generate Link</strong> &rarr; <strong>Salin Link</strong> &rarr; sambungkan HP ke hotspot <code>Clova-Xiaozhi-Setup</code> (<code>http://192.168.4.1</code>) lalu <strong>tempel Link</strong> di konfigurasi Wi-Fi.</li>
+                            </ol>
+                        </div>
+                    </div>
+
                     <!-- Live Buffer Status Banner in Step 3 -->
                     <div id="step3BufferStatus" style="margin-top:12px; padding:10px 14px; border-radius:var(--app-radius); font-size:12px; font-weight:750; display:none; align-items:center; gap:8px;">
                         <!-- Updated by JS -->
@@ -3950,23 +3998,27 @@
 
     function updateStepperUI() {
         const clovaMode = isClovaPresetMode();
-        const totalSteps = clovaMode ? 4 : 5;
+        const totalSteps = clovaMode ? 3 : 5;
 
-        // Dynamic stepper titles based on source mode & Clova 4-step fast flow
+        // Dynamic stepper titles based on source mode & Clova 3-step Download flow
         const t2 = document.getElementById('stepperTitle2');
         const t3 = document.getElementById('stepperTitle3');
         if (t2) t2.textContent = (currentSourceMode === 'preset') ? 'Varian Board' : 'Unggah File';
-        if (t3) t3.textContent = (currentSourceMode === 'preset') ? 'Versi & Muat' : 'Alamat Offset';
+        if (t3) t3.textContent = clovaMode ? 'Unduh Paket Clova' : ((currentSourceMode === 'preset') ? 'Versi & Muat' : 'Alamat Offset');
 
+        const line3 = document.getElementById('stepperLine3');
         const step4Item = document.getElementById('stepperStep4');
         const line4 = document.getElementById('stepperLine4');
+        const step5Item = document.getElementById('stepperStep5');
+        if (line3) line3.style.display = clovaMode ? 'none' : '';
         if (step4Item) step4Item.style.display = clovaMode ? 'none' : '';
         if (line4) line4.style.display = clovaMode ? 'none' : '';
+        if (step5Item) step5Item.style.display = clovaMode ? 'none' : '';
 
         const step5Num = document.getElementById('stepperStepNum5');
         const step5Title = document.getElementById('stepperTitle5');
-        if (step5Num) step5Num.textContent = clovaMode ? 'STEP 4' : 'STEP 5';
-        if (step5Title) step5Title.textContent = clovaMode ? 'Deteksi & Auto-Flash' : 'Review & Flash';
+        if (step5Num) step5Num.textContent = 'STEP 5';
+        if (step5Title) step5Title.textContent = 'Review & Flash';
 
         const p1Badge = document.getElementById('panel1StepBadge');
         const p2Badge = document.getElementById('panel2StepBadge');
@@ -3975,8 +4027,40 @@
         if (p2Badge) p2Badge.textContent = `Step 2 / ${totalSteps}`;
         if (p3Badge) p3Badge.textContent = `Step 3 / ${totalSteps}`;
 
+        const p3Title = document.getElementById('panel3TitleText');
+        const p3Sub = document.getElementById('panel3SubtitleText');
+        const s3Preset = document.getElementById('step3PresetView');
+        const s3Custom = document.getElementById('step3CustomView');
+        const s3Clova = document.getElementById('step3ClovaDownloadView');
+        const btnNext4 = document.getElementById('btnNextToStep4');
         const btnNext4Text = document.getElementById('btnNextToStep4Text');
-        if (btnNext4Text) btnNext4Text.textContent = clovaMode ? 'Lanjut ke Auto-Flash' : 'Lanjut ke Step 4';
+
+        if (clovaMode) {
+            if (p3Title) p3Title.textContent = '3. Unduh Paket Installer Clova ON+';
+            if (p3Sub) p3Sub.textContent = 'Khusus Clova ON+: unduh paket ZIP, ekstrak, lalu jalankan installer 1-klik.';
+            if (s3Preset) s3Preset.style.display = 'none';
+            if (s3Custom) s3Custom.style.display = 'none';
+            if (s3Clova) s3Clova.style.display = 'block';
+            if (btnNext4) btnNext4.style.display = 'none';
+            if (currentWizardStep === 3 && typeof loadClovaReleaseBundleInfo === 'function') {
+                loadClovaReleaseBundleInfo(false);
+            }
+        } else {
+            if (s3Clova) s3Clova.style.display = 'none';
+            if (btnNext4) btnNext4.style.display = '';
+            if (btnNext4Text) btnNext4Text.textContent = 'Lanjut ke Step 4';
+            if (currentSourceMode === 'preset') {
+                if (p3Title) p3Title.textContent = '3. Versi & Muat Firmware';
+                if (p3Sub) p3Sub.textContent = 'Siapkan binary firmware resmi ke memori browser.';
+                if (s3Preset) s3Preset.style.display = 'block';
+                if (s3Custom) s3Custom.style.display = 'none';
+            } else if (currentSourceMode === 'custom') {
+                if (p3Title) p3Title.textContent = '3. Konfigurasi Alamat Offset';
+                if (p3Sub) p3Sub.textContent = 'Tentukan alamat offset flash untuk file binary Anda.';
+                if (s3Preset) s3Preset.style.display = 'none';
+                if (s3Custom) s3Custom.style.display = 'block';
+            }
+        }
 
         for (let s = 1; s <= 5; s++) {
             const item = document.getElementById('stepperStep' + s);
@@ -4053,13 +4137,75 @@
         closeOverlayNotice();
     }
 
+    let _clovaRelLoadedOnce = false;
+    async function loadClovaReleaseBundleInfo(forceReload = false) {
+        if (_clovaRelLoadedOnce && !forceReload) return;
+        const titleEl = document.getElementById('clovaRelTitle');
+        const metaEl = document.getElementById('clovaRelMeta');
+        const verEl = document.getElementById('clovaRelVersionBadge');
+        const notesEl = document.getElementById('clovaRelNotes');
+        const loginBox = document.getElementById('clovaRelLoginBox');
+        const errBox = document.getElementById('clovaRelErrorBox');
+        const dlBtn = document.getElementById('btnDownloadClovaZip');
+        const shaEl = document.getElementById('clovaRelShaBadge');
+        if (!titleEl || !metaEl) return;
+
+        if (loginBox) loginBox.style.display = 'none';
+        if (errBox) errBox.style.display = 'none';
+        if (dlBtn) { dlBtn.style.pointerEvents = 'none'; dlBtn.style.opacity = '0.5'; }
+        metaEl.textContent = 'Memeriksa paket unduhan Clova ON+...';
+
+        try {
+            const resp = await fetch('/api/v1/flasher/clova/release-bundle/info', { credentials: 'same-origin' });
+            const data = await resp.json();
+            const reqId = data.request_id || resp.headers.get('X-Request-ID') || '';
+            if (resp.status === 401) {
+                if (loginBox) loginBox.style.display = 'block';
+                metaEl.textContent = 'Login diperlukan untuk mengunduh paket Clova ON+.';
+                if (notesEl) notesEl.textContent = data.message || 'Silakan login terlebih dahulu.';
+                return;
+            }
+            if (!resp.ok || !data.available) {
+                if (errBox) {
+                    errBox.style.display = 'block';
+                    errBox.textContent = (data.reason || data.message || 'Paket unduhan Clova ON+ belum tersedia.') + (reqId ? ` (ID: ${reqId})` : '');
+                }
+                metaEl.textContent = 'Paket unduhan belum tersedia.';
+                if (notesEl) notesEl.textContent = data.reason || 'Admin belum mengunggah paket ZIP Clova ON+.';
+                return;
+            }
+            _clovaRelLoadedOnce = true;
+            titleEl.textContent = data.filename || 'Clova-Xiaozhi-Simple-Release.zip';
+            if (verEl) verEl.textContent = `v${data.version || '1.6.1'}`;
+            const backendLabel = data.storage_backend === 's3' ? 'S3 Private Storage' : 'Server Lokal';
+            metaEl.textContent = `Ukuran: ${data.size_mb || '?'} MB • Penyimpanan: ${backendLabel}` + (data.updated_at ? ` • Diperbarui: ${data.updated_at.replace('T', ' ').replace('Z', ' UTC')}` : '');
+            if (notesEl) {
+                notesEl.textContent = data.notes || 'Paket lengkap 1-Klik Installer Clova ON+ (KLIK-INI-Installer-Clova-Windows.exe, Zadig 2.9, panduan lengkap & firmware terbaru).';
+            }
+            if (shaEl && data.sha256) {
+                shaEl.textContent = `SHA-256: ${data.sha256.slice(0, 16)}...`;
+            }
+            if (dlBtn) {
+                dlBtn.href = data.download_url || '/api/v1/flasher/clova/release-bundle/download';
+                dlBtn.style.pointerEvents = 'auto';
+                dlBtn.style.opacity = '1';
+            }
+        } catch (err) {
+            if (errBox) {
+                errBox.style.display = 'block';
+                errBox.textContent = 'Gagal memuat info paket Clova ON+. Silakan klik Muat Ulang.';
+            }
+            metaEl.textContent = 'Gagal terhubung ke server.';
+        }
+    }
+
     function goToStep(targetStep, validate = true) {
         if (targetStep < 1) targetStep = 1;
         if (targetStep > 5) targetStep = 5;
 
         const clovaMode = isClovaPresetMode();
-        if (clovaMode && targetStep === 4) {
-            targetStep = (currentWizardStep >= 5) ? 3 : 5;
+        if (clovaMode && targetStep > 3) {
+            targetStep = 3;
         }
 
         // Anti-bounce debounce: prevent rapid duplicate calls within 200ms

@@ -1627,6 +1627,161 @@ async def download_clova_usb_helper(request: Request):
     )
 
 
+@router.get("/api/v1/flasher/clova/release-bundle/info")
+async def api_clova_release_bundle_info(request: Request):
+    """Metadata paket unduhan Clova-Xiaozhi-Simple-Release (KHUSUS preset clova_on_plus)."""
+    req_id = resolve_request_id(request, prefix="req_clova_rel")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "LOGIN_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu untuk melihat paket unduhan Clova ON+.",
+            req_id,
+            action="clova_release_info",
+            preset_id="clova_on_plus",
+            user=None,
+            ip=client_ip,
+        )
+    if not is_user_authorized(user, "clova_on_plus"):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akun Anda belum memiliki akses preset Clova ON+.",
+            req_id,
+            action="clova_release_info",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+    from xiaozhi.services.clova_release_service import get_clova_release_bundle_info
+    info = get_clova_release_bundle_info()
+    info["request_id"] = req_id
+    info["download_url"] = "/api/v1/flasher/clova/release-bundle/download"
+    return JSONResponse(
+        content=info,
+        headers={
+            "X-Request-ID": req_id,
+            "X-Release-Scope": "clova_on_plus",
+            "Cache-Control": "no-store, private",
+        },
+    )
+
+
+@router.get("/api/v1/flasher/clova/release-bundle/download")
+async def api_clova_release_bundle_download(request: Request):
+    """
+    Unduh paket ZIP Clova-Xiaozhi-Simple-Release (KHUSUS preset clova_on_plus).
+    Disimpan di S3_BUCKET_PRIVATE (Pre-signed URL jangka pendek 5 menit) dengan fallback lokal.
+    Tidak pernah mengakses atau mengekspose firmware preset ESP32.
+    """
+    req_id = resolve_request_id(request, prefix="req_clova_dl")
+    client_ip = request.client.host if request.client else ""
+    user = get_current_user(request)
+    if not user:
+        return _flasher_error(
+            401,
+            "LOGIN_REQUIRED",
+            "Silakan masuk ke akun Anda terlebih dahulu untuk mengunduh paket Clova ON+.",
+            req_id,
+            action="clova_release_download",
+            preset_id="clova_on_plus",
+            user=None,
+            ip=client_ip,
+        )
+    if not is_user_authorized(user, "clova_on_plus"):
+        return _flasher_error(
+            403,
+            "LICENSE_REQUIRED",
+            "Akses ditolak. Hanya pengguna dengan akses preset Clova ON+ yang dapat mengunduh paket ini.",
+            req_id,
+            action="clova_release_download",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+
+    from xiaozhi.services.clova_release_service import get_clova_release_download_target
+    try:
+        kind, target, manifest = get_clova_release_download_target(expires_in=300)
+    except FileNotFoundError as exc:
+        return _flasher_error(
+            503,
+            "CLOVA_RELEASE_UNAVAILABLE",
+            str(exc),
+            req_id,
+            action="clova_release_download",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+    except Exception as exc:
+        logger.exception("[%s] Error preparing Clova release download", req_id)
+        return _flasher_error(
+            500,
+            "CLOVA_RELEASE_DOWNLOAD_ERROR",
+            f"Gagal menyiapkan unduhan paket Clova ON+. (ID: {req_id})",
+            req_id,
+            action="clova_release_download",
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+        )
+
+    ver = str(manifest.get("version") or "1.6.1")
+    size_bytes = int(manifest.get("size_bytes") or 0)
+    sha256 = str(manifest.get("sha256") or "")
+    download_name = str(manifest.get("filename") or f"Clova-Xiaozhi-Simple-Release-v{ver}.zip")
+
+    record_flasher_audit(
+        request_id=req_id,
+        action="clova_release_download",
+        status_code=302 if kind == "presigned" else 200,
+        preset_id="clova_on_plus",
+        version=ver,
+        user=user,
+        ip=client_ip,
+        bytes_sent=size_bytes,
+        detail=f"backend={kind} filename={download_name}",
+    )
+
+    if kind == "presigned":
+        return RedirectResponse(
+            url=str(target),
+            status_code=302,
+            headers={
+                "Cache-Control": "no-store, private",
+                "X-Release-Scope": "clova_on_plus",
+                "X-Release-Version": ver,
+                "X-Request-ID": req_id,
+            },
+        )
+
+    def _zip_chunk_iter():
+        with target.open("rb") as fh:
+            while True:
+                chunk = fh.read(262144)
+                if not chunk:
+                    break
+                yield chunk
+
+    return StreamingResponse(
+        _zip_chunk_iter(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{download_name}"',
+            "Content-Length": str(target.stat().st_size),
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+            "X-Release-Scope": "clova_on_plus",
+            "X-Release-Version": ver,
+            "X-Release-SHA256": sha256,
+            "X-Request-ID": req_id,
+        },
+    )
+
+
 @router.get("/dokumentasi", response_class=HTMLResponse)
 async def documentation_page(request: Request):
     user = get_current_user(request)

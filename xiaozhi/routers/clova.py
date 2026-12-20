@@ -671,7 +671,13 @@ def _sha256_and_verify_elf(file_path: Path) -> tuple[str, int] | None:
     return h.hexdigest(), size
 
 
-def _load_clova_ota_latest() -> dict:
+def _load_clova_ota_latest(request_id: str = "") -> dict:
+    try:
+        from xiaozhi.services.clova_release_service import sync_clova_ota_from_s3_if_missing
+        sync_clova_ota_from_s3_if_missing(request_id=request_id)
+    except Exception as exc:
+        logger.debug("[%s] S3 Clova OTA sync skipped: %s", request_id, exc)
+
     ota_dir = _clova_ota_dir()
     manifest_path = ota_dir / "manifest.json"
     if not manifest_path.is_file():
@@ -681,7 +687,7 @@ def _load_clova_ota_latest() -> dict:
         if not isinstance(manifest, dict):
             return {"available": False, "reason": "Manifest OTA tidak valid."}
     except Exception as exc:
-        logger.warning("Failed reading clova OTA manifest: %s", exc)
+        logger.warning("[%s] Failed reading clova OTA manifest: %s", request_id, exc)
         return {"available": False, "reason": "Gagal membaca manifest OTA."}
 
     component = str(manifest.get("component") or "clova-agent").strip()
@@ -696,7 +702,7 @@ def _load_clova_ota_latest() -> dict:
     actual_sha, size_bytes = verified
     manifest_sha = str(manifest.get("sha256") or "").strip().lower()
     if manifest_sha and manifest_sha != actual_sha:
-        logger.error("Clova OTA SHA-256 mismatch for %s: manifest=%s actual=%s", component, manifest_sha, actual_sha)
+        logger.error("[%s] Clova OTA SHA-256 mismatch for %s: manifest=%s actual=%s", request_id, component, manifest_sha, actual_sha)
         return {"available": False, "reason": "Checksum binary OTA di server tidak cocok."}
 
     version = str(manifest.get("version") or "").strip() or "unknown"
@@ -711,6 +717,7 @@ def _load_clova_ota_latest() -> dict:
         "size_mb": f"{size_bytes / (1024 * 1024):.2f}",
         "notes": str(manifest.get("notes") or "").strip(),
         "updated_at": str(manifest.get("updated_at") or "").strip(),
+        "storage_backend": str(manifest.get("storage_backend") or "local"),
     }
 
 
@@ -719,21 +726,27 @@ async def api_clova_ota_latest(request: Request):
     """Return latest verified Clova ON+ OTA release metadata for 1-click update on /clova."""
     require_user(request)
     req_id = _req_id(request)
-    info = _load_clova_ota_latest()
+    info = _load_clova_ota_latest(request_id=req_id)
     info["request_id"] = req_id
-    return JSONResponse(info)
+    return JSONResponse(info, headers={"X-Request-ID": req_id})
 
 
 @router.get("/api/clova/ota/download/{component}")
 async def api_clova_ota_download(component: str, request: Request):
     """Serve verified Clova ON+ ARM64 ELF binary over HTTPS for device PerformSafeOTA."""
+    req_id = _req_id(request)
     comp = str(component or "").strip()
     if comp not in _CLOVA_OTA_ALLOWED_COMPONENTS:
-        return JSONResponse({"error": "component not allowed"}, status_code=404)
+        return JSONResponse({"error": "component not allowed", "request_id": req_id}, status_code=404, headers={"X-Request-ID": req_id})
+    try:
+        from xiaozhi.services.clova_release_service import sync_clova_ota_from_s3_if_missing
+        sync_clova_ota_from_s3_if_missing(request_id=req_id)
+    except Exception:
+        pass
     bin_path = _clova_ota_dir() / _CLOVA_OTA_ALLOWED_COMPONENTS[comp]
     verified = _sha256_and_verify_elf(bin_path)
     if not verified:
-        return JSONResponse({"error": "binary not found"}, status_code=404)
+        return JSONResponse({"error": "binary not found", "request_id": req_id}, status_code=404, headers={"X-Request-ID": req_id})
     actual_sha, _ = verified
     return FileResponse(
         path=str(bin_path),
@@ -741,6 +754,7 @@ async def api_clova_ota_download(component: str, request: Request):
         filename=comp,
         headers={
             "X-Clova-OTA-SHA256": actual_sha,
+            "X-Request-ID": req_id,
             "Cache-Control": "no-store",
         },
     )

@@ -664,6 +664,90 @@
             </form>
         </div>
 
+        <!-- Panel Khusus Clova ON+ (Terpisah total dari preset ESP32) -->
+        <div class="fw-card" style="padding:20px; margin-bottom:20px; border:1px solid rgba(59,130,246,0.35);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+                <div>
+                    <h2 style="font-size:16px; font-weight:900; margin:0; color:var(--app-text);">
+                        Rilis Khusus Clova ON+ (OTA 1-Klik &amp; Paket ZIP Web Flasher)
+                    </h2>
+                    <div style="font-size:12px; color:var(--app-text-muted); margin-top:3px;">
+                        Jalur ini <strong>khusus Clova ON+ (<code>clova_on_plus</code>)</strong> dan disimpan di <code>S3_BUCKET_PRIVATE</code> (terpisah total dari preset ESP32).
+                    </div>
+                </div>
+                <span class="app-chip app-chip-info" style="font-size:11px; font-weight:800;">Isolasi Clova Only</span>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px;">
+                <!-- 1. Upload Firmware OTA Clova -> langsung sinkron ke /clova -->
+                <form method="POST" action="/admin/firmware/clova/ota-upload" enctype="multipart/form-data" style="padding:14px; border:1px solid var(--app-border); border-radius:12px; background:var(--app-surface-subtle);">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div style="font-weight:850; font-size:13.5px; margin-bottom:4px;">1. Upload Firmware OTA Clova (&rarr; /clova)</div>
+                    <div style="font-size:11.5px; color:var(--app-text-muted); margin-bottom:10px;">
+                        Status OTA aktif:
+                        {% if clova_ota_latest and clova_ota_latest.available %}
+                            <strong>v{{ clova_ota_latest.version }}</strong> ({{ clova_ota_latest.component }}, {{ clova_ota_latest.size_mb }} MB)
+                        {% else %}
+                            <em>Belum ada rilis OTA</em>
+                        {% endif %}
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+                        <div>
+                            <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Versi OTA:</label>
+                            <input type="text" name="version" value="{{ clova_ota_latest.version if clova_ota_latest and clova_ota_latest.available else '1.6.1' }}" placeholder="1.6.1" class="app-input" style="width:100%; font-size:12px; padding:6px 8px;" required>
+                        </div>
+                        <div>
+                            <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Komponen:</label>
+                            <select name="component" class="app-input" style="width:100%; font-size:12px; padding:6px 8px;">
+                                <option value="clova-agent">clova-agent (ARM64 ELF)</option>
+                                <option value="clova-xiaozhi-rs">clova-xiaozhi-rs (ARM64 ELF)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style="margin-bottom:8px;">
+                        <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Binary ARM64 ELF Clova:</label>
+                        <input type="file" name="ota_file" class="app-input" style="width:100%; font-size:11.5px; padding:5px 8px;" required>
+                    </div>
+                    <div style="margin-bottom:10px;">
+                        <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Catatan Pembaruan (tampil di /clova):</label>
+                        <textarea name="notes" rows="2" placeholder="misal: Update v1.6.1 - Direct playlist YouTube, kunci ganti mode saat lagu main, EQ persisten" class="app-input" style="width:100%; font-size:11.5px;"></textarea>
+                    </div>
+                    <button type="submit" class="app-button app-button-primary" style="width:100%; font-size:12.5px; font-weight:800; padding:8px 12px;">
+                        Terbitkan OTA Clova ke S3 &amp; /clova
+                    </button>
+                </form>
+
+                <!-- 2. Upload Paket ZIP Web Flasher Step 3 Clova -->
+                <form method="POST" action="/admin/firmware/clova/release-upload" enctype="multipart/form-data" style="padding:14px; border:1px solid var(--app-border); border-radius:12px; background:var(--app-surface-subtle);">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div style="font-weight:850; font-size:13.5px; margin-bottom:4px;">2. Upload Paket ZIP Web Flasher Clova (Step 3)</div>
+                    <div style="font-size:11.5px; color:var(--app-text-muted); margin-bottom:10px;">
+                        Status ZIP aktif:
+                        {% if clova_release_info and clova_release_info.available %}
+                            <strong>v{{ clova_release_info.version }}</strong> ({{ clova_release_info.size_mb }} MB, {{ clova_release_info.storage_backend }})
+                        {% else %}
+                            <em>Belum ada paket ZIP di server</em>
+                        {% endif %}
+                    </div>
+                    <div style="margin-bottom:8px;">
+                        <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Versi Paket Release:</label>
+                        <input type="text" name="version" value="{{ clova_release_info.version if clova_release_info and clova_release_info.available else '1.6.1' }}" placeholder="1.6.1" class="app-input" style="width:100%; font-size:12px; padding:6px 8px;" required>
+                    </div>
+                    <div style="margin-bottom:8px;">
+                        <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">File Paket (.zip — Clova-Xiaozhi-Simple-Release):</label>
+                        <input type="file" name="release_zip" accept=".zip" class="app-input" style="width:100%; font-size:11.5px; padding:5px 8px;" required>
+                    </div>
+                    <div style="margin-bottom:10px;">
+                        <label class="app-label" style="display:block; font-size:11.5px; font-weight:800; margin-bottom:3px;">Catatan Paket (tampil di Web Flasher Step 3):</label>
+                        <textarea name="notes" rows="2" placeholder="misal: Berisi KLIK-INI-Installer-Clova-Windows.exe, Zadig 2.9, panduan lengkap & firmware v1.6.1" class="app-input" style="width:100%; font-size:11.5px;"></textarea>
+                    </div>
+                    <button type="submit" class="app-button app-button-primary" style="width:100%; font-size:12.5px; font-weight:800; padding:8px 12px;">
+                        Upload Paket ZIP Clova ke S3 Private
+                    </button>
+                </form>
+            </div>
+        </div>
+
         <!-- Tabel Master Preset Firmware -->
         <div class="fw-card" style="padding:0; overflow:hidden;">
             <div style="padding:16px 20px; border-bottom:1px solid var(--app-border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">

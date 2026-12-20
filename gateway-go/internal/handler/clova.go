@@ -375,12 +375,29 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	targetMAC := store.NormalizeMAC(req.MAC)
 	ownedDev, owned := h.deviceHub.FindOwnedClova(req.OwnerID, targetMAC)
 	if !owned {
+		errMsg := "clova device not connected for this owner"
+		if action == "ota" {
+			errMsg = "Perangkat Clova Anda sedang offline. Pastikan Clova menyala dan terhubung sebelum memasang update firmware."
+		}
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"success":    false,
-			"error":      "clova device not connected for this owner",
+			"error":      errMsg,
 			"request_id": reqID,
 		})
 		return
+	}
+	if action == "set_audio_mode" {
+		mState := strings.ToLower(strings.TrimSpace(ownedDev.MusicState))
+		plSnap := h.GetClovaPlaylistState(req.OwnerID, ownedDev.MAC)
+		requestedMode := strings.ToLower(strings.TrimSpace(req.Mode))
+		if (mState == "playing" || mState == "paused" || plSnap.Active) && requestedMode != strings.ToLower(strings.TrimSpace(ownedDev.AudioMode)) {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"success":    false,
+				"error":      "Harap stop lagu terlebih dahulu sebelum mengubah mode pemutaran.",
+				"request_id": reqID,
+			})
+			return
+		}
 	}
 	if action == "audio_stop" {
 		h.StopClovaPlaylist(req.OwnerID, ownedDev.MAC)

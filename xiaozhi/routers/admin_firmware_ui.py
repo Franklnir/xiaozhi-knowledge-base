@@ -72,6 +72,14 @@ async def admin_approvals_page(request: Request):
     presets = list_presets()
     claim_codes = list_claim_codes()
     tutorial_video_id = get_tutorial_video_id(get_store())
+    try:
+        from xiaozhi.routers.clova import _load_clova_ota_latest
+        from xiaozhi.services.clova_release_service import get_clova_release_bundle_info
+        clova_ota_latest = _load_clova_ota_latest()
+        clova_release_info = get_clova_release_bundle_info()
+    except Exception:
+        clova_ota_latest = {"available": False}
+        clova_release_info = {"available": False}
     return render(request, "admin/firmware_approvals.html", {
         "user": user,
         "page": "admin_firmware_approvals",
@@ -80,6 +88,8 @@ async def admin_approvals_page(request: Request):
         "presets": presets,
         "claim_codes": claim_codes,
         "tutorial_video_url": tutorial_video_url(tutorial_video_id),
+        "clova_ota_latest": clova_ota_latest,
+        "clova_release_info": clova_release_info,
     })
 
 
@@ -496,3 +506,136 @@ async def admin_reject_withdrawal_action(
         return redirect_with_message("/admin/firmware/finance?tab=withdrawals", "Permintaan penarikan dana ditolak dan saldo telah dikembalikan secara aman ke dompet penjual.")
     except Exception as exc:
         return redirect_with_message("/admin/firmware/finance?tab=withdrawals", f"Gagal menolak penarikan: {str(exc)}")
+
+
+@router.post("/clova/ota-upload")
+async def admin_clova_ota_upload_action(
+    request: Request,
+    version: str = Form(...),
+    component: str = Form("clova-agent"),
+    notes: str = Form(""),
+    ota_file: UploadFile = File(...),
+    csrf_token: str = Form(...),
+):
+    """Upload ARM64 ELF OTA binary specifically for Clova ON+ -> S3_BUCKET_PRIVATE/clova_ota/ + /clova."""
+    user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
+    req_id = resolve_request_id(request, prefix="req_clova_ota")
+    client_ip = request.client.host if request.client else ""
+    try:
+        from xiaozhi.services.clova_release_service import save_clova_ota_release
+        file_bytes = await ota_file.read()
+        manifest = save_clova_ota_release(
+            component=component,
+            version=version,
+            notes=notes,
+            file_bytes=file_bytes,
+            admin_user=user,
+            request_id=req_id,
+        )
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_ota",
+            status_code=200,
+            preset_id="clova_on_plus",
+            version=manifest["version"],
+            user=user,
+            ip=client_ip,
+            bytes_sent=manifest["size_bytes"],
+            detail=f"component={manifest['component']} backend={manifest['storage_backend']}",
+        )
+        return redirect_with_message(
+            "/admin/firmware/approvals",
+            f"[{req_id}] OTA Clova v{manifest['version']} ({manifest['component']}) berhasil diterbitkan & langsung sinkron ke halaman /clova (SHA-256: {manifest['sha256'][:12]}...).",
+        )
+    except ValueError as ve:
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_ota",
+            status_code=400,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="INVALID_CLOVA_OTA",
+            detail=str(ve),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal upload OTA Clova: {ve}")
+    except Exception as exc:
+        logger.exception("[%s] Error uploading Clova OTA", req_id)
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_ota",
+            status_code=500,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="CLOVA_OTA_UPLOAD_ERROR",
+            detail=str(exc),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal menyimpan OTA Clova.")
+
+
+@router.post("/clova/release-upload")
+async def admin_clova_release_upload_action(
+    request: Request,
+    version: str = Form(...),
+    notes: str = Form(""),
+    release_zip: UploadFile = File(...),
+    csrf_token: str = Form(...),
+):
+    """Upload Clova-Xiaozhi-Simple-Release ZIP specifically for Web Flasher Step 3 (clova_on_plus ONLY)."""
+    user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
+    req_id = resolve_request_id(request, prefix="req_clova_rel")
+    client_ip = request.client.host if request.client else ""
+    try:
+        from xiaozhi.services.clova_release_service import save_clova_release_bundle
+        file_bytes = await release_zip.read()
+        manifest = save_clova_release_bundle(
+            version=version,
+            notes=notes,
+            filename=release_zip.filename or f"Clova-Xiaozhi-Simple-Release-v{version}.zip",
+            file_bytes=file_bytes,
+            admin_user=user,
+            request_id=req_id,
+        )
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_release_zip",
+            status_code=200,
+            preset_id="clova_on_plus",
+            version=manifest["version"],
+            user=user,
+            ip=client_ip,
+            bytes_sent=manifest["size_bytes"],
+            detail=f"backend={manifest['storage_backend']}",
+        )
+        return redirect_with_message(
+            "/admin/firmware/approvals",
+            f"[{req_id}] Paket ZIP Clova v{manifest['version']} ({manifest['size_bytes'] / (1024 * 1024):.1f} MB) berhasil diunggah ke {manifest['storage_backend']} untuk Web Flasher Step 3.",
+        )
+    except ValueError as ve:
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_release_zip",
+            status_code=400,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="INVALID_CLOVA_RELEASE_ZIP",
+            detail=str(ve),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal upload paket ZIP Clova: {ve}")
+    except Exception as exc:
+        logger.exception("[%s] Error uploading Clova Release ZIP", req_id)
+        record_flasher_audit(
+            request_id=req_id,
+            action="admin_upload_clova_release_zip",
+            status_code=500,
+            preset_id="clova_on_plus",
+            user=user,
+            ip=client_ip,
+            error_code="CLOVA_RELEASE_UPLOAD_ERROR",
+            detail=str(exc),
+        )
+        return redirect_with_message("/admin/firmware/approvals", f"[{req_id}] Gagal mengunggah paket ZIP Clova.")
