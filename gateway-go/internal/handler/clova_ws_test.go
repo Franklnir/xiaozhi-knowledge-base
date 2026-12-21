@@ -111,6 +111,9 @@ func TestHandleClovaMQTTWS_AuthAndRealtimeRoundTrip(t *testing.T) {
 	if len(devs) != 1 || devs[0].SSID != "HomeWiFi" || devs[0].RAMUsedMB != 48 {
 		t.Fatalf("expected telemetry registered under owner 42, got %+v", devs)
 	}
+	if devs[0].AudioMode != "clova" {
+		t.Fatalf("expected default AudioMode 'clova' when telemetry omits audio_mode, got %q", devs[0].AudioMode)
+	}
 
 	// Dispatch set_volume command asynchronously so Clova can send real bidirectional ACK back
 	cmdBody, _ := json.Marshal(map[string]any{

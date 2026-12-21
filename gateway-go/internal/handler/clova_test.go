@@ -217,3 +217,50 @@ func TestClovaWhitelistRequestIDAndLogsIsolation(t *testing.T) {
 		t.Fatalf("expected 404 for owner 99 logs, got %d", recLogsDenied.Code)
 	}
 }
+
+func TestClovaAlarmPlayCommand(t *testing.T) {
+	cfg := &config.Config{InternalAPIKey: "test-secret-key"}
+	dh := hub.NewDeviceHub()
+	dh.Register(&hub.ConnectedDevice{
+		MAC:     "C0:84:7D:00:C8:20",
+		Chip:    "clova",
+		OwnerID: 42,
+	})
+	h := NewClovaHandler(cfg, dh)
+
+	// 1. Invalid alarm preset -> 400
+	recBad := httptest.NewRecorder()
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"alarm_play","preset":"unknown_ringtone","wait_ack":false}`))
+	reqBad.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid alarm preset, got %d %s", recBad.Code, recBad.Body.String())
+	}
+
+	// 2. Valid alarm preset -> 200 & dispatches server MP3 audio_command
+	recOK := httptest.NewRecorder()
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"alarm_play","preset":"classic_bell","wait_ack":false}`))
+	reqOK.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaCommand(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid alarm preset, got %d %s", recOK.Code, recOK.Body.String())
+	}
+	dev, _ := dh.Get("C0:84:7D:00:C8:20")
+	select {
+	case msg := <-dev.CommandChannel():
+		payload := string(msg)
+		for _, want := range []string{
+			`"type":"audio_command"`,
+			`"action":"play"`,
+			`"mode":"server"`,
+			`"video_id":"alarm_classic_bell"`,
+			`/api/clova/alarm/classic_bell.mp3?fmt=mp3`,
+		} {
+			if !strings.Contains(payload, want) {
+				t.Fatalf("expected alarm payload to contain %s, got %s", want, payload)
+			}
+		}
+	default:
+		t.Fatal("expected alarm audio_command queued on device channel")
+	}
+}

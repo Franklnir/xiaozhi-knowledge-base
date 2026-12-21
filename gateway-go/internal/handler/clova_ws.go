@@ -96,6 +96,7 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 		OwnerID:     ownerID,
 		ConnectedAt: now,
 		LastPing:    now,
+		AudioMode:   "clova",
 		Transport:   "mqtt-wss",
 		TokenHash:   store.HashClovaToken(token),
 	}
@@ -190,9 +191,9 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 					log.Printf("[%s] [CLOVA-AUDIO] AckCommand failed for id=%d owner=%d: %v", reqID, cmd.ID, ownerID, ackErr)
 				}
 				lastDispatchedCmdID = cmd.ID
-				audioMode := "server"
-				if curDev, ok := h.deviceHub.FindOwnedClova(ownerID, normMAC); ok && curDev.AudioMode == "clova" {
-					audioMode = "clova"
+				audioMode := "clova"
+				if curDev, ok := h.deviceHub.FindOwnedClova(ownerID, normMAC); ok && curDev.AudioMode == "server" {
+					audioMode = "server"
 				}
 				streamURL := fmt.Sprintf("%s/api/audio/stream/%s?mac=%s&chip=clova&owner_id=%d&fmt=mp3", baseURL, cmd.VideoID, normMAC, ownerID)
 

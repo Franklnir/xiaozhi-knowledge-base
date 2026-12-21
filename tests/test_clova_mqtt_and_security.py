@@ -168,3 +168,142 @@ def test_clova_direct_playlist_repeat_clamp_and_filter():
     assert tracks[0]["video_id"] == "abc12345678"
 
 
+def test_clova_alarm_presets_synthesis_and_mp3(monkeypatch):
+    import shutil
+    import subprocess
+    from xiaozhi.services import clova_alarm_service as svc
+
+    assert len(svc.CLOVA_ALARM_PRESETS) == 6
+    expected_ids = [
+        "classic_bell",
+        "digital_beep",
+        "morning_chime",
+        "siren_alert",
+        "doorbell_dingdong",
+        "mosque_chime",
+    ]
+    assert [p["id"] for p in svc.CLOVA_ALARM_PRESETS] == expected_ids
+
+    for pid in expected_ids:
+        meta = svc.get_clova_alarm_preset(pid)
+        assert meta is not None
+        pcm = svc.synthesize_alarm_pcm(pid, sample_rate=8000)
+        assert len(pcm) > 0
+
+    svc._ALARM_MP3_CACHE.clear()
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ffmpeg" if name == "ffmpeg" else None)
+
+    def _fake_run(cmd, input=None, capture_output=False, check=False, timeout=None):
+        assert "-f" in cmd and "mp3" in cmd
+        assert input and len(input) > 100
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"ID3\x03\x00fake-mp3-data", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    mp3 = svc.get_clova_alarm_mp3("classic_bell")
+    assert mp3.startswith(b"ID3")
+    # Cached hit on second call
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should use cache")))
+    assert svc.get_clova_alarm_mp3("classic_bell") == mp3
+    svc._ALARM_MP3_CACHE.clear()
+
+
+def test_clova_alarm_routes_and_direct_default_ui(monkeypatch):
+    import asyncio
+    import json
+    from starlette.requests import Request
+    from xiaozhi.routers import clova as clova_router
+    from xiaozhi.services import clova_alarm_service as svc
+    from xiaozhi.mcp import clova_tools
+
+    # 1. Alarm MP3 route: 404 for unknown, 200 audio/mpeg for valid
+    req = Request({"type": "http", "method": "GET", "path": "/api/clova/alarm/nope.mp3", "headers": []})
+    resp_404 = asyncio.run(clova_router.api_clova_alarm_mp3("nope", req))
+    assert resp_404.status_code == 404
+
+    monkeypatch.setattr(svc, "get_clova_alarm_mp3", lambda pid: b"ID3fake")
+    monkeypatch.setattr(clova_router, "get_clova_alarm_mp3", lambda pid: b"ID3fake")
+    req_ok = Request({"type": "http", "method": "GET", "path": "/api/clova/alarm/classic_bell.mp3", "headers": []})
+    resp_ok = asyncio.run(clova_router.api_clova_alarm_mp3("classic_bell", req_ok))
+    assert resp_ok.status_code == 200
+    assert resp_ok.media_type == "audio/mpeg"
+    assert resp_ok.body == b"ID3fake"
+
+    # 2. Alarm play route: validates preset & dispatches alarm_play
+    async def _make_post_request(body_dict):
+        raw = json.dumps(body_dict).encode("utf-8")
+        sent = False
+
+        async def _recv():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": raw, "more_body": False}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        return Request({"type": "http", "method": "POST", "path": "/api/clova/alarm/play", "headers": []}, _recv)
+
+    monkeypatch.setattr(clova_router, "require_user", lambda r: {"id": 10, "username": "alice"})
+    dispatched = []
+    monkeypatch.setattr(
+        clova_router,
+        "_gateway_send_clova_payload",
+        lambda owner_id, payload, request_id="": (
+            dispatched.append((owner_id, payload)) or {"success": True, "mac": "C0:84:7D:00:C8:20", "transport": "wss"}
+        ),
+    )
+
+    bad_req = asyncio.run(_make_post_request({"preset": "nonexistent"}))
+    bad_resp = asyncio.run(clova_router.api_clova_alarm_play(bad_req))
+    assert bad_resp.status_code == 400
+
+    good_req = asyncio.run(_make_post_request({"preset": "morning_chime"}))
+    good_resp = asyncio.run(clova_router.api_clova_alarm_play(good_req))
+    assert good_resp.status_code == 200
+    assert len(dispatched) == 1
+    assert dispatched[0][0] == 10
+    assert dispatched[0][1]["action"] == "alarm_play"
+    assert dispatched[0][1]["preset"] == "morning_chime"
+
+    # 3. MCP _handle_info_clova defaults audio_mode to 'clova' when device omits it
+    monkeypatch.setattr(
+        clova_tools,
+        "_gateway_get_clova_status",
+        lambda owner_id: {
+            "count": 1,
+            "devices": [{"mac": "C0:84:7D:00:C8:20", "online": True, "audio_mode": ""}],
+        },
+    )
+    info_res = clova_tools._handle_info_clova(10, lambda *a, **kw: None)
+    assert info_res["success"] is True
+    assert info_res["audio_mode"] == "clova"
+    assert info_res["playback_source"] == "clova_direct"
+
+    # 4. Template defaults to Via Clova (Direct) and renders all 6 alarm presets
+    env = Environment(loader=FileSystemLoader(str(Path("templates"))))
+    env.policies["json.dumps_kwargs"] = {"default": str}
+    rendered = env.get_template("clova.html").render(
+        user={"username": "alice", "role": "user"},
+        page="clova",
+        active_page="clova",
+        title="Clova ON+",
+        request_id="req-test",
+        csrf_token="test-csrf",
+        sse_stream_token="",
+        cloud_server_url="https://xiaozhiscig.biz.id",
+        clova_devices=[],
+        clova_unclaimed=[],
+        clova_playlist_states={},
+        clova_mcp_sync={},
+        clova_mqtt_tokens=[],
+        clova_max_tokens=3,
+        clova_alarm_presets=list(svc.CLOVA_ALARM_PRESETS),
+        gateway_error="",
+    )
+    assert "MODE: VIA CLOVA" in rendered
+    assert "Mode: Clova (Direct)" in rendered
+    assert "clovaAlarmBox" in rendered
+    for p in svc.CLOVA_ALARM_PRESETS:
+        assert f"triggerClovaAlarm('{p['id']}')" in rendered
+
+
+

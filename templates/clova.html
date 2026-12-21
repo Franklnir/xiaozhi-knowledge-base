@@ -488,6 +488,44 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
+.clova-alarm-box {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface-muted);
+}
+.clova-alarm-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+}
+.clova-alarm-preset {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-text);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.14s ease;
+}
+.clova-alarm-preset:hover {
+    border-color: #f59e0b;
+    transform: translateY(-1px);
+}
+.clova-alarm-preset.is-active {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    font-weight: 800;
+}
 
 /* ===== Card 4: Hardware Telemetry ===== */
 .clova-stat-grid {
@@ -810,13 +848,13 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
                         <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--app-text-muted);">Pemutaran YouTube</span>
                         <span id="statMusicBadge" class="clova-pill" style="font-size:10px;">IDLE</span>
-                        <span id="statPlaybackSourceBadge" class="clova-pill" style="font-size:10px;font-weight:700;background:rgba(37,99,235,0.12);color:#2563eb;border-color:rgba(37,99,235,0.35);">Mode: Server</span>
+                        <span id="statPlaybackSourceBadge" class="clova-pill" style="font-size:10px;font-weight:700;background:rgba(5,150,105,0.12);color:#059669;border-color:rgba(5,150,105,0.35);">Mode: Clova (Direct)</span>
                         <span class="clova-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
                     </div>
                     <div id="statMusicTitle" class="clova-player-title">Tidak ada lagu diputar</div>
                     <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <span id="statAudioModeBadge" class="clova-pill" style="font-size:10px;background:#2563eb;color:#fff;border-color:#2563eb;">MODE: VIA SERVER</span>
-                        <span id="statAudioModeHint">MP3 stream + cache server</span>
+                        <span id="statAudioModeBadge" class="clova-pill" style="font-size:10px;background:#059669;color:#fff;border-color:#059669;">MODE: VIA CLOVA</span>
+                        <span id="statAudioModeHint">Direct Opus 48kHz langsung dari Wi-Fi Clova (tanpa lewat VPS)</span>
                     </div>
                 </div>
             </div>
@@ -826,12 +864,12 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 <button type="button" class="app-button" style="font-size:12px;padding:7px 13px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">Stop</button>
                 <div class="clova-player-divider"></div>
                 <button type="button" id="btnAudioModeServer" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('server')">Via Server</button>
-                <button type="button" id="btnAudioModeClova" class="app-button" style="font-size:11.5px;padding:7px 12px;" onclick="setClovaAudioMode('clova')">Via Clova (Direct)</button>
+                <button type="button" id="btnAudioModeClova" class="app-button" style="font-size:11.5px;padding:7px 12px;background:#059669;border-color:#059669;color:#ffffff;font-weight:700;" onclick="setClovaAudioMode('clova')">✓ Via Clova (Direct)</button>
             </div>
         </div>
 
         <!-- Direct-only Playlist Panel (visible ONLY when audio_mode === 'clova', 100% isolated from ESP32) -->
-        <div id="clovaDirectPlaylistPanel" class="clova-direct-pl-panel">
+        <div id="clovaDirectPlaylistPanel" class="clova-direct-pl-panel is-visible">
             <div class="clova-direct-pl-bar">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong style="font-size:13px;">Playlist Direct Clova</strong>
@@ -948,6 +986,26 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;" onclick="testClovaMic()">Test Mic</button>
             </div>
             <div id="micTestBadge" style="font-size:11.5px;font-weight:700;min-height:16px;margin-bottom:6px;"></div>
+
+            <!-- Remote Alarm Launcher (6 Presets) -->
+            <div class="clova-alarm-box" id="clovaAlarmBox">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <span style="font-size:12.5px;font-weight:800;">Alarm Jarak Jauh</span>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <button type="button" id="btnTriggerClovaAlarm" class="app-button app-button-primary" style="font-size:11.5px;padding:5px 11px;font-weight:800;background:#d97706;border-color:#b45309;" onclick="triggerClovaAlarm()">🔔 Bunyikan Alarm</button>
+                        <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">Stop</button>
+                    </div>
+                </div>
+                <div class="clova-alarm-grid" id="clovaAlarmPresetGrid">
+                    {% for ap in clova_alarm_presets|default([]) %}
+                    <button type="button" class="clova-alarm-preset{% if loop.first %} is-active{% endif %}" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="triggerClovaAlarm('{{ ap.id }}')">
+                        <span>{{ ap.icon }}</span>
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ap.label }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+                <div id="clovaAlarmStatus" style="font-size:11px;color:var(--app-text-muted);margin-top:6px;min-height:14px;">Pilih preset untuk langsung membunyikan alarm di speaker Clova.</div>
+            </div>
         </div>
 
         <div style="padding-top:12px;border-top:1px solid var(--app-border);">
@@ -1569,7 +1627,7 @@ function renderSelectedDevice() {
     }
     const mState = d && d.music_state ? d.music_state : 'idle';
     const mTitle = d && d.music_title ? d.music_title : 'Tidak ada lagu diputar';
-    const aMode = (d && d.audio_mode === 'clova') ? 'clova' : 'server';
+    const aMode = (d && d.audio_mode === 'server') ? 'server' : 'clova';
     const isPlayingDirect = (mState === 'playing' && aMode === 'clova');
     const mBarEl = document.getElementById('clovaMusicBar');
     const mTitleEl = document.getElementById('statMusicTitle');
@@ -1855,7 +1913,7 @@ async function setClovaAudioMode(mode) {
     if (mode !== 'server' && mode !== 'clova') return;
     const d = activeDevice();
     if (!d) return setMsg('Perangkat Clova Anda sedang offline.', false);
-    const curMode = (d.audio_mode === 'clova') ? 'clova' : 'server';
+    const curMode = (d.audio_mode === 'server') ? 'server' : 'clova';
     const isPlaying = (d.music_state === 'playing' || d.music_state === 'paused' || (typeof clovaPlaylistState !== 'undefined' && clovaPlaylistState && clovaPlaylistState.active));
     if (isPlaying && mode !== curMode) {
         setMsg('Harap stop lagu terlebih dahulu sebelum mengubah mode pemutaran.', false);
@@ -1875,6 +1933,39 @@ async function setClovaAudioMode(mode) {
     }
 }
 function playClovaTest() { sendCommand({action: 'play_test'}); }
+let selectedAlarmPreset = 'classic_bell';
+async function triggerClovaAlarm(presetId) {
+    const d = activeDevice();
+    if (presetId) selectedAlarmPreset = presetId;
+    document.querySelectorAll('#clovaAlarmPresetGrid .clova-alarm-preset').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.alarmPreset === selectedAlarmPreset);
+    });
+    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    const stEl = document.getElementById('clovaAlarmStatus');
+    const triggerBtn = document.getElementById('btnTriggerClovaAlarm');
+    if (stEl) { stEl.textContent = '⏳ Mengirim sinyal alarm ke speaker...'; stEl.style.color = '#d97706'; }
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+        const r = await fetch('/api/clova/alarm/play', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({mac: d.mac, preset: selectedAlarmPreset})
+        });
+        const j = await r.json();
+        const ok = !!(r.ok && j.success);
+        setMsg(j.message || (ok ? 'Alarm dibunyikan.' : 'Gagal membunyikan alarm.'), ok, j.request_id || r.headers.get('X-Request-ID'));
+        if (stEl) {
+            stEl.textContent = ok ? `🔔 ${j.title || selectedAlarmPreset} sedang berbunyi (klik Stop untuk berhenti).` : (j.message || 'Gagal mengirim alarm.');
+            stEl.style.color = ok ? '#059669' : '#ef4444';
+        }
+    } catch (e) {
+        if (stEl) { stEl.textContent = 'Gagal menghubungi server.'; stEl.style.color = '#ef4444'; }
+        setMsg('Gagal menghubungi server.', false);
+    } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+    }
+}
 async function testClovaMic() {
     const b = document.getElementById('micTestBadge');
     if (b) { b.textContent = '⏳ merekam 1d...'; b.style.color = '#f59e0b'; }

@@ -24,6 +24,11 @@ from xiaozhi.mcp.clova_tools import (
     _gateway_send_clova_command,
     _gateway_send_clova_payload,
 )
+from xiaozhi.services.clova_alarm_service import (
+    CLOVA_ALARM_PRESETS,
+    get_clova_alarm_mp3,
+    get_clova_alarm_preset,
+)
 from xiaozhi.services.mcp_service import mcp_slots_payload
 
 logger = logging.getLogger("xiaozhi.routers.clova")
@@ -198,6 +203,7 @@ async def clova_page(request: Request):
             "clova_mcp_sync": snap["mcp_mac_sync"],
             "clova_mqtt_tokens": tokens,
             "clova_max_tokens": MAX_CLOVA_TOKENS,
+            "clova_alarm_presets": list(CLOVA_ALARM_PRESETS),
             "gateway_error": snap["gateway_error"],
         },
     )
@@ -949,3 +955,68 @@ async def api_clova_yt_profiles(request: Request):
         },
         headers=headers,
     )
+
+
+@router.get("/api/clova/alarm/{preset_id}.mp3")
+async def api_clova_alarm_mp3(preset_id: str, request: Request):
+    """Serve synthesized preset alarm ringtone MP3 for Clova ON+ speaker playback."""
+    req_id = _req_id(request)
+    preset = get_clova_alarm_preset(preset_id)
+    if not preset:
+        return JSONResponse({"error": "alarm preset not found", "request_id": req_id}, status_code=404)
+    try:
+        mp3_bytes = get_clova_alarm_mp3(preset["id"])
+    except Exception as exc:
+        logger.warning("[%s] clova alarm MP3 generation failed (%s): %s", req_id, preset["id"], exc)
+        return JSONResponse({"error": "failed generating alarm audio", "request_id": req_id}, status_code=500)
+    return Response(
+        content=mp3_bytes,
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "X-Request-ID": req_id,
+        },
+    )
+
+
+@router.post("/api/clova/alarm/play")
+async def api_clova_alarm_play(request: Request):
+    """Trigger one of the 6 preset alarm ringtones remotely on the owner's Clova ON+."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("invalid")
+    except Exception:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
+
+    preset_id = str(body.get("preset") or "classic_bell").strip().lower()
+    preset = get_clova_alarm_preset(preset_id)
+    if not preset:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Preset alarm tidak dikenal."}, status_code=400)
+
+    payload = {
+        "mac": str(body.get("mac") or "").strip(),
+        "action": "alarm_play",
+        "preset": preset["id"],
+        "wait_ack": False,
+    }
+    try:
+        res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+        return JSONResponse({
+            "success": bool(res.get("success")),
+            "request_id": req_id,
+            "mac": res.get("mac", ""),
+            "preset": preset["id"],
+            "title": preset["label"],
+            "transport": res.get("transport", ""),
+            "message": f"🔔 Alarm '{preset['label']}' dibunyikan di Clova ON+.",
+        })
+    except urllib.error.HTTPError as exc:
+        detail = _extract_gateway_error(exc, "Gagal membunyikan alarm di Clova ON+.")
+        status_code = exc.code if exc.code in (400, 404, 409) else 502
+        return JSONResponse({"success": False, "request_id": req_id, "message": detail}, status_code=status_code)
+    except Exception as exc:
+        logger.warning("[%s] clova alarm play error: %s", req_id, exc)
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)

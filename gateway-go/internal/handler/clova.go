@@ -161,6 +161,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		URL          string               `json:"url,omitempty"`
 		SHA256       string               `json:"sha256,omitempty"`
 		WaitAck      *bool                `json:"wait_ack,omitempty"`
+		Preset       string               `json:"preset,omitempty"`
 		Tracks       []ClovaPlaylistTrack `json:"tracks,omitempty"`
 		StartTrackID int64                `json:"start_track_id,omitempty"`
 		StartIndex   int                  `json:"start_index,omitempty"`
@@ -177,6 +178,94 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 	}
 
 	action := strings.ToLower(strings.TrimSpace(req.Action))
+	// Remote Clova alarm presets: streams server-generated MP3 directly via Clova audio_command
+	if action == "alarm_play" {
+		type alarmPresetMeta struct {
+			Label    string
+			Duration string
+		}
+		allowedPresets := map[string]alarmPresetMeta{
+			"classic_bell":      {Label: "Bel Klasik", Duration: "00:08"},
+			"digital_beep":      {Label: "Beep Digital", Duration: "00:08"},
+			"morning_chime":     {Label: "Melodi Pagi", Duration: "00:08"},
+			"siren_alert":       {Label: "Sirine Darurat", Duration: "00:08"},
+			"doorbell_dingdong": {Label: "Bel Panggil", Duration: "00:06"},
+			"mosque_chime":      {Label: "Chime Pengingat", Duration: "00:08"},
+		}
+		presetID := strings.ToLower(strings.TrimSpace(req.Preset))
+		meta, ok := allowedPresets[presetID]
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "preset alarm tidak dikenal", "request_id": reqID})
+			return
+		}
+		targetMAC := store.NormalizeMAC(req.MAC)
+		ownedDev, owned := h.deviceHub.FindOwnedClova(req.OwnerID, targetMAC)
+		if !owned {
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"success":    false,
+				"error":      "clova device not connected for this owner",
+				"request_id": reqID,
+			})
+			return
+		}
+		baseURL := ""
+		if h.cfg != nil {
+			baseURL = strings.TrimRight(strings.TrimSpace(h.cfg.ServerBaseURL), "/")
+		}
+		if baseURL == "" {
+			baseURL = "https://xiaozhiscig.biz.id"
+		}
+		alarmTitle := "Alarm: " + meta.Label
+		audioPayload, _ := json.Marshal(map[string]any{
+			"type":       "audio_command",
+			"action":     "play",
+			"mode":       "server",
+			"video_id":   "alarm_" + presetID,
+			"title":      alarmTitle,
+			"stream_url": fmt.Sprintf("%s/api/clova/alarm/%s.mp3?fmt=mp3", baseURL, presetID),
+			"duration":   meta.Duration,
+		})
+		transport := ""
+		sent := false
+		if _, ok := h.deviceHub.EnqueueCommandForOwner(req.OwnerID, ownedDev.MAC, "clova", audioPayload); ok {
+			sent = true
+			transport = "ws"
+		}
+		if h.mqttPub != nil {
+			if err := h.mqttPub.PublishClovaCommand(req.OwnerID, ownedDev.MAC, audioPayload); err == nil {
+				sent = true
+				if transport == "" {
+					transport = "mqtt"
+				} else {
+					transport = "ws+mqtt"
+				}
+			}
+		}
+		if !sent {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": "gagal mengirim perintah alarm ke Clova", "request_id": reqID})
+			return
+		}
+		entry := h.deviceHub.AppendClovaLogWithSource(ownedDev.MAC, "control", "cmd", fmt.Sprintf("→ Alarm (%s) dikirim (%s)", meta.Label, transport), reqID)
+		if h.userEventHub != nil {
+			h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
+				"mac":    ownedDev.MAC,
+				"source": "control",
+				"entry":  entry,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":    true,
+			"verified":   false,
+			"ack_status": "sent",
+			"request_id": reqID,
+			"mac":        ownedDev.MAC,
+			"action":     action,
+			"preset":     presetID,
+			"title":      alarmTitle,
+			"transport":  transport,
+		})
+		return
+	}
 	// Clova-only Direct Playlist actions (strictly isolated from ESP32 audio_queue)
 	if action == "playlist_play" || action == "playlist_next" || action == "playlist_prev" || action == "playlist_mode" {
 		targetMAC := store.NormalizeMAC(req.MAC)

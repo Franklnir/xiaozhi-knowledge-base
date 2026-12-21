@@ -240,8 +240,8 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
         dash = dev.get("dashboard_url") or (f"http://{lan_ip}/" if lan_ip else "")
         hostname = dev.get("hostname") or "clova.local"
 
-        raw_audio_mode = str(dev.get("audio_mode") or "server").strip().lower()
-        audio_mode = "clova" if raw_audio_mode == "clova" else "server"
+        raw_audio_mode = str(dev.get("audio_mode") or "clova").strip().lower()
+        audio_mode = "server" if raw_audio_mode == "server" else "clova"
         music_state = str(dev.get("music_state") or "idle").strip().lower()
         music_title = str(dev.get("music_title") or "").strip()
         is_direct = audio_mode == "clova"
