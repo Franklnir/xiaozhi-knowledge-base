@@ -23,6 +23,13 @@ from xiaozhi.mcp.clova_tools import (
     _gateway_get_clova_unclaimed,
     _gateway_send_clova_command,
     _gateway_send_clova_payload,
+    _gateway_sync_clova_alarms,
+)
+from xiaozhi.database.clova_alarms import (
+    CLOVA_ALARM_DAYS,
+    CLOVA_ALARM_MAX_DURATION_SEC,
+    CLOVA_ALARM_MAX_SLOTS,
+    ClovaAlarmConflictError,
 )
 from xiaozhi.services.clova_alarm_service import (
     CLOVA_ALARM_PRESETS,
@@ -188,6 +195,11 @@ async def clova_page(request: Request):
         tokens = get_store().list_clova_mqtt_tokens(user["id"])
     except Exception as exc:
         logger.warning("[%s] list_clova_mqtt_tokens failed for owner=%s: %s", req_id, user["id"], exc)
+    alarm_schedules = []
+    try:
+        alarm_schedules = get_store().list_clova_alarm_schedules(user["id"])
+    except Exception as exc:
+        logger.warning("[%s] list_clova_alarm_schedules failed for owner=%s: %s", req_id, user["id"], exc)
     return render(
         request,
         "clova.html",
@@ -204,6 +216,7 @@ async def clova_page(request: Request):
             "clova_mqtt_tokens": tokens,
             "clova_max_tokens": MAX_CLOVA_TOKENS,
             "clova_alarm_presets": list(CLOVA_ALARM_PRESETS),
+            "clova_alarm_schedules": alarm_schedules,
             "gateway_error": snap["gateway_error"],
         },
     )
@@ -1020,3 +1033,77 @@ async def api_clova_alarm_play(request: Request):
     except Exception as exc:
         logger.warning("[%s] clova alarm play error: %s", req_id, exc)
         return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
+
+
+@router.get("/api/clova/alarms")
+async def api_clova_alarms_list(request: Request):
+    """Return owner-scoped 6-slot alarm schedules for Clova ON+."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    alarms = get_store().list_clova_alarm_schedules(user["id"])
+    return JSONResponse({
+        "success": True,
+        "request_id": req_id,
+        "max_slots": CLOVA_ALARM_MAX_SLOTS,
+        "max_duration_sec": CLOVA_ALARM_MAX_DURATION_SEC,
+        "days": list(CLOVA_ALARM_DAYS),
+        "presets": list(CLOVA_ALARM_PRESETS),
+        "alarms": alarms,
+    })
+
+
+@router.put("/api/clova/alarms/{slot_no}")
+async def api_clova_alarm_save(slot_no: int, request: Request):
+    """Create or update one of the 6 Clova ON+ alarm slots, enforce 1-active-alarm-per-day, and push WSS sync."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("invalid")
+    except Exception:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
+
+    try:
+        alarms = get_store().save_clova_alarm_slot(user["id"], slot_no, body)
+    except ClovaAlarmConflictError as exc:
+        return JSONResponse(
+            {"success": False, "conflict": True, "request_id": req_id, "message": str(exc)},
+            status_code=409,
+        )
+    except ValueError as exc:
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": str(exc)},
+            status_code=400,
+        )
+
+    synced_devices = 0
+    sync_error = ""
+    try:
+        res = _gateway_sync_clova_alarms(
+            user["id"],
+            alarms,
+            mac=str(body.get("mac") or "").strip(),
+            request_id=req_id,
+        )
+        synced_devices = int(res.get("synced_devices") or 0)
+    except Exception as exc:
+        logger.warning("[%s] clova alarm sync failed owner=%s: %s", req_id, user["id"], exc)
+        sync_error = str(exc)
+
+    if synced_devices > 0:
+        msg = f"Jadwal Slot {slot_no} disimpan & langsung disinkronkan ke {synced_devices} Clova ON+."
+    elif sync_error:
+        msg = f"Jadwal Slot {slot_no} tersimpan di server (sinkronisasi otomatis saat Clova online)."
+    else:
+        msg = f"Jadwal Slot {slot_no} tersimpan di server (otomatis dikirim saat Clova online)."
+
+    return JSONResponse({
+        "success": True,
+        "request_id": req_id,
+        "slot_no": slot_no,
+        "synced": synced_devices > 0,
+        "synced_devices": synced_devices,
+        "alarms": alarms,
+        "message": msg,
+    })

@@ -41,10 +41,11 @@ from xiaozhi.database.postgres_mcp_settings import PostgresMCPSettingsMixin
 from xiaozhi.database.postgres_community import PostgresCommunityMixin
 from xiaozhi.database.postgres_site_settings import PostgresSiteSettingsMixin
 from xiaozhi.database.clova_tokens import PostgresClovaTokenMixin
+from xiaozhi.database.clova_alarms import PostgresClovaAlarmMixin
 
 logger = logging.getLogger("xiaozhi.postgres")
 
-class PostgresStore(PostgresClovaTokenMixin, PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
+class PostgresStore(PostgresClovaAlarmMixin, PostgresClovaTokenMixin, PostgresSiteSettingsMixin, PostgresCommunityMixin, PostgresRemindersMixin, PostgresMCPSettingsMixin, PostgresEntitlementsMixin, PostgresTokenMixin, PostgresConversationMixin, PostgresAccountMixin, PostgresMaterialsMixin, PostgresDeviceMixin, PostgresRelayMixin):
     """Production-grade PostgreSQL store for Xiaozhi Indonesia."""
 
     def __init__(
@@ -142,6 +143,7 @@ class PostgresStore(PostgresClovaTokenMixin, PostgresSiteSettingsMixin, Postgres
                            row_security_active('public.research_counters') AND
                            row_security_active('public.audit_logs') AND
                            row_security_active('public.site_settings') AND
+                           row_security_active('public.clova_alarm_schedules') AND
                            row_security_active('public.users') AS rls_active,
                            (SELECT COUNT(*) FROM pg_trigger
                             WHERE tgenabled IN ('O', 'A') AND

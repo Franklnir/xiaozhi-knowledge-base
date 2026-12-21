@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,11 @@ type ClovaMQTTPublisher interface {
 	PublishClovaCommand(ownerID int64, mac string, payload []byte) error
 }
 
+// ClovaAlarmSyncer loads owner-scoped alarm schedules for zero-polling WSS sync.
+type ClovaAlarmSyncer interface {
+	GetOwnerAlarms(ctx context.Context, ownerID int64) ([]store.ClovaAlarmSlot, error)
+}
+
 // ClovaHandler exposes tenant-scoped internal endpoints for Clova ON+ telemetry and commands.
 type ClovaHandler struct {
 	cfg           *config.Config
@@ -28,6 +34,7 @@ type ClovaHandler struct {
 	mqttPub       ClovaMQTTPublisher
 	tokenVerifier ClovaTokenVerifier
 	audioStore    *store.AudioStore
+	alarmStore    ClovaAlarmSyncer
 	playlists     *clovaPlaylistManager
 }
 
@@ -41,6 +48,10 @@ func NewClovaHandler(cfg *config.Config, deviceHub *hub.DeviceHub) *ClovaHandler
 
 func (h *ClovaHandler) AttachAudioStore(audioStore *store.AudioStore) {
 	h.audioStore = audioStore
+}
+
+func (h *ClovaHandler) AttachAlarmStore(alarmStore ClovaAlarmSyncer) {
+	h.alarmStore = alarmStore
 }
 
 func (h *ClovaHandler) AttachRealtime(userEventHub *hub.UserEventHub, mqttPub ClovaMQTTPublisher) {
@@ -725,5 +736,82 @@ func (h *ClovaHandler) HandleClovaDisconnect(w http.ResponseWriter, r *http.Requ
 		"success":      true,
 		"request_id":   reqID,
 		"disconnected": n,
+	})
+}
+
+func buildClovaAlarmSyncPayload(alarms []store.ClovaAlarmSlot, reqID string) []byte {
+	if alarms == nil {
+		alarms = []store.ClovaAlarmSlot{}
+	}
+	payload := map[string]any{
+		"type":           "alarm_sync",
+		"action":         "alarm_sync",
+		"request_id":     reqID,
+		"server_unix_ms": time.Now().UnixMilli(),
+		"tz_offset_sec":  25200,
+		"alarms":         alarms,
+	}
+	b, _ := json.Marshal(payload)
+	return b
+}
+
+// HandleClovaAlarmSync handles POST /api/internal/clova/alarms/sync
+// Pushes compact JSON alarm schedules + server_unix_ms clock reference to online Clova device(s).
+func (h *ClovaHandler) HandleClovaAlarmSync(w http.ResponseWriter, r *http.Request) {
+	reqID := reqIDFrom(r)
+	if !h.authorizeInternal(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized", "request_id": reqID})
+		return
+	}
+	var req struct {
+		OwnerID int64                  `json:"owner_id"`
+		MAC     string                 `json:"mac"`
+		Alarms  []store.ClovaAlarmSlot `json:"alarms"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json", "request_id": reqID})
+		return
+	}
+	if req.OwnerID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "valid owner_id is required", "request_id": reqID})
+		return
+	}
+
+	alarms := req.Alarms
+	if len(alarms) == 0 && h.alarmStore != nil {
+		if loaded, err := h.alarmStore.GetOwnerAlarms(r.Context(), req.OwnerID); err == nil {
+			alarms = loaded
+		}
+	}
+	syncBytes := buildClovaAlarmSyncPayload(alarms, reqID)
+
+	targetMAC := store.NormalizeMAC(req.MAC)
+	devs := h.deviceHub.ListByOwner(req.OwnerID, "clova")
+	syncedCount := 0
+	for _, d := range devs {
+		if targetMAC != "" && !strings.EqualFold(d.MAC, targetMAC) {
+			continue
+		}
+		if _, ok := h.deviceHub.EnqueueCommandForOwner(req.OwnerID, d.MAC, "clova", syncBytes); ok {
+			syncedCount++
+			if h.mqttPub != nil {
+				_ = h.mqttPub.PublishClovaCommand(req.OwnerID, d.MAC, syncBytes)
+			}
+			entry := h.deviceHub.AppendClovaLogWithSource(d.MAC, "control", "cmd", fmt.Sprintf("→ Sinkron jadwal alarm (%d slot)", len(alarms)), reqID)
+			if h.userEventHub != nil {
+				h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
+					"mac":    d.MAC,
+					"source": "control",
+					"entry":  entry,
+				})
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":        true,
+		"request_id":     reqID,
+		"synced_devices": syncedCount,
+		"server_unix_ms": time.Now().UnixMilli(),
 	})
 }

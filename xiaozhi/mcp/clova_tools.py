@@ -144,6 +144,18 @@ def _gateway_disconnect_clova(owner_id: int, mac: str = "", token_hash: str = ""
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def _gateway_sync_clova_alarms(owner_id: int, alarms: list[dict], mac: str = "", request_id: str = "") -> dict:
+    url = f"{_gateway_base_url()}/api/internal/clova/alarms/sync"
+    body = json.dumps({
+        "owner_id": int(owner_id),
+        "mac": mac or "",
+        "alarms": alarms or [],
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
 def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
     """Parse flexible opts string (JSON, key=val, track number, or title query)."""
     raw = (opts or "").strip()

@@ -15,7 +15,16 @@ import (
 
 	"gateway-go/internal/config"
 	"gateway-go/internal/hub"
+	"gateway-go/internal/store"
 )
+
+type fakeClovaAlarmSyncer struct {
+	alarms []store.ClovaAlarmSlot
+}
+
+func (f *fakeClovaAlarmSyncer) GetOwnerAlarms(_ context.Context, _ int64) ([]store.ClovaAlarmSlot, error) {
+	return f.alarms, nil
+}
 
 type fakeClovaTokenVerifier struct {
 	tokens map[string]struct {
@@ -170,5 +179,47 @@ func TestHandleClovaMQTTWS_AuthAndRealtimeRoundTrip(t *testing.T) {
 	logs, _, ok := dh.GetClovaLogsForOwner(42, "C0:84:7D:00:C8:20")
 	if !ok || len(logs) == 0 {
 		t.Fatalf("expected ack logged in DeviceHub, got ok=%v logs=%+v", ok, logs)
+	}
+}
+
+func TestHandleClovaMQTTWS_AutoAlarmSyncOnConnect(t *testing.T) {
+	cfg := &config.Config{InternalAPIKey: "secret-key"}
+	dh := hub.NewDeviceHub()
+	h := NewClovaHandler(cfg, dh)
+	h.AttachTokenVerifier(&fakeClovaTokenVerifier{
+		tokens: map[string]struct {
+			ownerID int64
+			mac     string
+		}{
+			"clv_live_valid_token_1234567890": {ownerID: 42, mac: "C0:84:7D:00:C8:20"},
+		},
+	})
+	h.AttachAlarmStore(&fakeClovaAlarmSyncer{
+		alarms: []store.ClovaAlarmSlot{
+			{SlotNo: 1, Enabled: true, Label: "Bangun", Days: []string{"mon"}, TimeHHMM: "07:00", PresetID: "classic_bell", DurationSec: 60, TzOffsetSec: 25200},
+		},
+	})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mqtt", h.HandleClovaMQTTWS)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/mqtt?token=clv_live_valid_token_1234567890"
+	hdr := http.Header{}
+	hdr.Set("X-Clova-MAC", "C0:84:7D:00:C8:20")
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("ws dial: %v", err)
+	}
+	defer conn.Close()
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var frame map[string]any
+	if err := conn.ReadJSON(&frame); err != nil {
+		t.Fatalf("ws read initial alarm_sync: %v", err)
+	}
+	if frame["type"] != "alarm_sync" {
+		t.Fatalf("expected initial alarm_sync frame, got %+v", frame)
 	}
 }

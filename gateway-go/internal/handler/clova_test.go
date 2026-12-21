@@ -264,3 +264,38 @@ func TestClovaAlarmPlayCommand(t *testing.T) {
 		t.Fatal("expected alarm audio_command queued on device channel")
 	}
 }
+
+func TestClovaAlarmSyncHandler(t *testing.T) {
+	cfg := &config.Config{InternalAPIKey: "test-secret-key"}
+	dh := hub.NewDeviceHub()
+	dh.Register(&hub.ConnectedDevice{
+		MAC:     "C0:84:7D:00:C8:20",
+		Chip:    "clova",
+		OwnerID: 42,
+	})
+	h := NewClovaHandler(cfg, dh)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/internal/clova/alarms/sync",
+		bytes.NewBufferString(`{"owner_id":42,"alarms":[{"slot_no":1,"enabled":true,"label":"Pagi","days":["mon"],"time_hhmm":"07:05","preset_id":"morning_chime","duration_sec":180,"tz_offset_sec":25200}]}`),
+	)
+	req.Header.Set("X-Internal-Key", "test-secret-key")
+	h.HandleClovaAlarmSync(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"synced_devices":1`) {
+		t.Fatalf("expected 200 synced_devices:1, got %d %s", rec.Code, rec.Body.String())
+	}
+	dev, _ := dh.Get("C0:84:7D:00:C8:20")
+	select {
+	case msg := <-dev.CommandChannel():
+		payload := string(msg)
+		for _, want := range []string{`"type":"alarm_sync"`, `"server_unix_ms":`, `"tz_offset_sec":25200`, `"time_hhmm":"07:05"`} {
+			if !strings.Contains(payload, want) {
+				t.Fatalf("expected %s in alarm_sync payload, got %s", want, payload)
+			}
+		}
+	default:
+		t.Fatal("expected alarm_sync frame queued on device channel")
+	}
+}

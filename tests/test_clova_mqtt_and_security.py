@@ -301,9 +301,168 @@ def test_clova_alarm_routes_and_direct_default_ui(monkeypatch):
     )
     assert "MODE: VIA CLOVA" in rendered
     assert "Mode: Clova (Direct)" in rendered
-    assert "clovaAlarmBox" in rendered
+    assert "clovaAlarmCard" in rendered
+    assert "clova-card-alarm" in rendered
+    assert "clovaAlarmSlotsGrid" in rendered
+    assert "alarmEditDuration" in rendered
     for p in svc.CLOVA_ALARM_PRESETS:
-        assert f"triggerClovaAlarm('{p['id']}')" in rendered
+        assert f"selectAlarmEditorPreset('{p['id']}')" in rendered
+
+
+def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import pytest
+    from starlette.requests import Request
+    from xiaozhi.database.clova_alarms import ClovaAlarmConflictError
+    from xiaozhi.routers import clova as clova_router
+
+    st = _make_store(tmp_path)
+
+    # 1. Fresh user gets 6 default disabled slots
+    alice_slots = st.list_clova_alarm_schedules(10)
+    assert len(alice_slots) == 6
+    assert all(not s["enabled"] for s in alice_slots)
+
+    # 2. Save active Slot 1 on Monday & Tuesday 07:05 (duration 180s)
+    saved = st.save_clova_alarm_slot(
+        10,
+        1,
+        {
+            "enabled": True,
+            "label": "Bangun Pagi",
+            "days": ["mon", "tue"],
+            "time_hhmm": "07:05",
+            "preset_id": "morning_chime",
+            "duration_sec": 180,
+        },
+    )
+    assert saved[0]["enabled"] is True
+    assert saved[0]["time_hhmm"] == "07:05"
+    assert saved[0]["days"] == ["mon", "tue"]
+    assert saved[0]["duration_sec"] == 180
+
+    # 3. Conflict: enabling Slot 2 on overlapping day ('tue') must raise ClovaAlarmConflictError
+    with pytest.raises(ClovaAlarmConflictError):
+        st.save_clova_alarm_slot(
+            10,
+            2,
+            {
+                "enabled": True,
+                "label": "Bentrok",
+                "days": ["tue", "wed"],
+                "time_hhmm": "08:00",
+                "preset_id": "classic_bell",
+                "duration_sec": 60,
+            },
+        )
+
+    # 4. Disabled Slot 2 CAN still share days (no active conflict), and non-overlapping active days succeed
+    st.save_clova_alarm_slot(
+        10,
+        2,
+        {
+            "enabled": True,
+            "label": "Rabu Jumat",
+            "days": ["wed", "fri"],
+            "time_hhmm": "06:30",
+            "preset_id": "digital_beep",
+            "duration_sec": 300,
+        },
+    )
+
+    # 5. Reject invalid duration > 300s (max 5 minutes) and invalid time
+    with pytest.raises(ValueError):
+        st.save_clova_alarm_slot(
+            10,
+            3,
+            {"enabled": True, "days": ["thu"], "time_hhmm": "07:00", "preset_id": "classic_bell", "duration_sec": 301},
+        )
+    with pytest.raises(ValueError):
+        st.save_clova_alarm_slot(
+            10,
+            3,
+            {"enabled": True, "days": ["thu"], "time_hhmm": "25:99", "preset_id": "classic_bell", "duration_sec": 60},
+        )
+
+    # 6. Tenant isolation: Bob (20) can still activate Monday on Slot 1 independently
+    bob_slots = st.save_clova_alarm_slot(
+        20,
+        1,
+        {"enabled": True, "days": ["mon"], "time_hhmm": "09:00", "preset_id": "siren_alert", "duration_sec": 45},
+    )
+    assert bob_slots[0]["enabled"] is True
+    assert st.list_clova_alarm_schedules(10)[0]["time_hhmm"] == "07:05"
+
+    # 7. Router API GET /api/clova/alarms & PUT /api/clova/alarms/{slot_no} (409 & 200 + WSS sync)
+    monkeypatch.setattr(clova_router, "get_store", lambda: st)
+    monkeypatch.setattr(clova_router, "require_user", lambda r: {"id": 10, "username": "alice"})
+    synced_calls = []
+    monkeypatch.setattr(
+        clova_router,
+        "_gateway_sync_clova_alarms",
+        lambda oid, alarms, mac="", request_id="": (
+            synced_calls.append((oid, len(alarms), mac)) or {"success": True, "synced_devices": 1}
+        ),
+    )
+
+    list_req = Request({"type": "http", "method": "GET", "path": "/api/clova/alarms", "headers": []})
+    list_resp = asyncio.run(clova_router.api_clova_alarms_list(list_req))
+    assert list_resp.status_code == 200
+    list_data = json.loads(list_resp.body)
+    assert list_data["max_slots"] == 6
+    assert list_data["max_duration_sec"] == 300
+    assert len(list_data["alarms"]) == 6
+
+    async def _make_put_req(body_dict):
+        raw = json.dumps(body_dict).encode("utf-8")
+        sent = False
+
+        async def _recv():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": raw, "more_body": False}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        return Request({"type": "http", "method": "PUT", "path": "/api/clova/alarms/4", "headers": []}, _recv)
+
+    # Conflict PUT -> 409
+    put_conflict = asyncio.run(
+        clova_router.api_clova_alarm_save(
+            4,
+            asyncio.run(_make_put_req({
+                "enabled": True,
+                "label": "Overlap",
+                "days": ["mon"],
+                "time_hhmm": "10:00",
+                "preset_id": "classic_bell",
+                "duration_sec": 60,
+            })),
+        )
+    )
+    assert put_conflict.status_code == 409
+
+    # Valid PUT -> 200 and calls gateway sync
+    put_ok = asyncio.run(
+        clova_router.api_clova_alarm_save(
+            4,
+            asyncio.run(_make_put_req({
+                "enabled": True,
+                "label": "Sabtu Pagi",
+                "days": ["sat"],
+                "time_hhmm": "08:15",
+                "preset_id": "mosque_chime",
+                "duration_sec": 120,
+            })),
+        )
+    )
+    assert put_ok.status_code == 200
+    put_data = json.loads(put_ok.body)
+    assert put_data["synced"] is True
+    assert len(synced_calls) == 1
+    assert synced_calls[0] == (10, 6, "")
+
 
 
 

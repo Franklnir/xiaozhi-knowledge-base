@@ -106,6 +106,21 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 	h.deviceHub.Register(dev)
 	log.Printf("[%s] [CLOVA-WSS] Connected owner=%d mac=%s remote=%s", reqID, ownerID, normMAC, r.RemoteAddr)
 
+	// Immediately push current alarm schedule + server_unix_ms clock reference on WSS connect (zero polling).
+	if h.alarmStore != nil && ownerID > 0 {
+		go func(oid int64, targetMAC string) {
+			sCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			alarms, err := h.alarmStore.GetOwnerAlarms(sCtx, oid)
+			if err != nil {
+				log.Printf("[%s] [CLOVA-ALARM] Failed initial alarm load owner=%d: %v", reqID, oid, err)
+				return
+			}
+			syncBytes := buildClovaAlarmSyncPayload(alarms, reqID)
+			_, _ = h.deviceHub.EnqueueCommandForOwner(oid, targetMAC, "clova", syncBytes)
+		}(ownerID, normMAC)
+	}
+
 	if h.userEventHub != nil {
 		h.userEventHub.Broadcast(ownerID, "clova_update", map[string]any{
 			"mac":    normMAC,

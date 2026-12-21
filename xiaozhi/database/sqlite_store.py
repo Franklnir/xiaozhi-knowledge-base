@@ -37,10 +37,11 @@ from xiaozhi.database.sqlite_mcp_settings import SQLiteMCPSettingsMixin
 from xiaozhi.database.sqlite_community import SQLiteCommunityMixin
 from xiaozhi.database.sqlite_site_settings import SQLiteSiteSettingsMixin
 from xiaozhi.database.clova_tokens import SQLiteClovaTokenMixin
+from xiaozhi.database.clova_alarms import SQLiteClovaAlarmMixin
 
 logger = logging.getLogger("xiaozhi.sqlite")
 
-class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteRemindersMixin, SQLiteMCPSettingsMixin, SQLiteEntitlementsMixin, SQLiteTokenMixin, SQLiteConversationMixin, SQLiteAccountMixin, SQLiteMaterialsMixin, SQLiteDeviceMixin, SQLiteRelayMixin):
+class SQLiteStore(SQLiteClovaAlarmMixin, SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunityMixin, SQLiteRemindersMixin, SQLiteMCPSettingsMixin, SQLiteEntitlementsMixin, SQLiteTokenMixin, SQLiteConversationMixin, SQLiteAccountMixin, SQLiteMaterialsMixin, SQLiteDeviceMixin, SQLiteRelayMixin):
     """SQLite-backed store with efficient indexing for production use."""
 
     def __init__(self, db_path: str = None) -> None:
@@ -48,6 +49,7 @@ class SQLiteStore(SQLiteClovaTokenMixin, SQLiteSiteSettingsMixin, SQLiteCommunit
         self._local = threading.local()
         self._init_db()
         self._init_site_settings()
+        self._init_clova_alarms()
         conn = self._get_conn()
         conn.executescript(RESEARCH_SCHEMA)
         with conn:

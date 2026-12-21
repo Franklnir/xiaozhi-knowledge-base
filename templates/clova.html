@@ -11,6 +11,7 @@
 .clova-card-player    { grid-column: span 12; }
 .clova-card-eq        { grid-column: span 7; }
 .clova-card-controls  { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
+.clova-card-alarm     { grid-column: span 12; border-color: rgba(245, 158, 11, 0.35); }
 .clova-card-telemetry { grid-column: span 5; }
 .clova-card-tokens    { grid-column: span 7; }
 .clova-card-logs      { grid-column: span 8; }
@@ -19,6 +20,7 @@
 @media (max-width: 1080px) {
     .clova-card-eq,
     .clova-card-controls,
+    .clova-card-alarm,
     .clova-card-telemetry,
     .clova-card-tokens,
     .clova-card-logs,
@@ -488,24 +490,127 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
-.clova-alarm-box {
-    margin-bottom: 12px;
-    padding: 10px 12px;
+
+/* ===== Dedicated Alarm Card (.clova-card-alarm) ===== */
+.clova-alarm-header-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.12));
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #d97706;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.clova-alarm-slots-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+@media (max-width: 1120px) {
+    .clova-alarm-slots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+    .clova-alarm-slots-grid { grid-template-columns: 1fr; }
+}
+.clova-alarm-slot-card {
     border: 1px solid var(--app-border);
-    border-radius: 12px;
+    border-radius: 13px;
+    padding: 12px 13px;
+    background: var(--app-surface-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.clova-alarm-slot-card.is-enabled {
+    border-color: rgba(245, 158, 11, 0.65);
+    background: linear-gradient(160deg, rgba(245, 158, 11, 0.08), var(--app-surface-muted));
+    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.08);
+}
+.clova-alarm-slot-card.is-editing {
+    border-color: #d97706;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+.clova-alarm-time-readout {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.clova-alarm-day-pills {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.clova-alarm-day-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--app-border);
+    color: var(--app-text-muted);
+    background: var(--app-surface);
+}
+.clova-alarm-day-pill.is-on {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+}
+.clova-alarm-editor {
+    display: none;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    border: 1px solid rgba(245, 158, 11, 0.55);
     background: var(--app-surface-muted);
 }
-.clova-alarm-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    margin-top: 8px;
+.clova-alarm-editor.is-open { display: block; }
+.clova-alarm-day-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
 }
-.clova-alarm-preset {
-    display: flex;
+.clova-alarm-day-check.is-selected {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+}
+.clova-alarm-day-check.is-conflict {
+    border-style: dashed;
+    border-color: rgba(239, 68, 68, 0.65);
+}
+.clova-alarm-dur-chip {
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-text);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.clova-alarm-dur-chip.is-active {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
+}
+.clova-alarm-preset-chip {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 7px 9px;
+    padding: 6px 10px;
     border-radius: 9px;
     border: 1px solid var(--app-border);
     background: var(--app-surface);
@@ -513,16 +618,10 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     font-size: 11.5px;
     font-weight: 700;
     cursor: pointer;
-    text-align: left;
-    transition: all 0.14s ease;
 }
-.clova-alarm-preset:hover {
-    border-color: #f59e0b;
-    transform: translateY(-1px);
-}
-.clova-alarm-preset.is-active {
+.clova-alarm-preset-chip.is-active {
     border-color: #d97706;
-    background: rgba(245, 158, 11, 0.14);
+    background: rgba(245, 158, 11, 0.16);
     color: #b45309;
     font-weight: 800;
 }
@@ -986,26 +1085,6 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;" onclick="testClovaMic()">Test Mic</button>
             </div>
             <div id="micTestBadge" style="font-size:11.5px;font-weight:700;min-height:16px;margin-bottom:6px;"></div>
-
-            <!-- Remote Alarm Launcher (6 Presets) -->
-            <div class="clova-alarm-box" id="clovaAlarmBox">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                    <span style="font-size:12.5px;font-weight:800;">Alarm Jarak Jauh</span>
-                    <div style="display:flex;gap:6px;align-items:center;">
-                        <button type="button" id="btnTriggerClovaAlarm" class="app-button app-button-primary" style="font-size:11.5px;padding:5px 11px;font-weight:800;background:#d97706;border-color:#b45309;" onclick="triggerClovaAlarm()">🔔 Bunyikan Alarm</button>
-                        <button type="button" class="app-button" style="font-size:11.5px;padding:5px 9px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">Stop</button>
-                    </div>
-                </div>
-                <div class="clova-alarm-grid" id="clovaAlarmPresetGrid">
-                    {% for ap in clova_alarm_presets|default([]) %}
-                    <button type="button" class="clova-alarm-preset{% if loop.first %} is-active{% endif %}" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="triggerClovaAlarm('{{ ap.id }}')">
-                        <span>{{ ap.icon }}</span>
-                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ ap.label }}</span>
-                    </button>
-                    {% endfor %}
-                </div>
-                <div id="clovaAlarmStatus" style="font-size:11px;color:var(--app-text-muted);margin-top:6px;min-height:14px;">Pilih preset untuk langsung membunyikan alarm di speaker Clova.</div>
-            </div>
         </div>
 
         <div style="padding-top:12px;border-top:1px solid var(--app-border);">
@@ -1021,6 +1100,101 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 {% endfor %}
             </div>
         </div>
+    </div>
+
+    <!-- 3B. DEDICATED ALARM CARD (span 12): 6 Waktu Terjadwal (Hybrid Server DB + Timer Lokal Clova) -->
+    <div id="clovaAlarmCard" class="app-card clova-card-alarm" style="padding:18px 20px;">
+        <div class="clova-head" style="margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <span class="clova-alarm-header-badge" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 class="clova-title" style="margin:0;">Jadwal Alarm Clova ON+</h2>
+                    <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:2px;">
+                        6 slot jadwal WIB tersimpan aman di server &amp; berjalan lokal di speaker (hemat VPS, maks 5 menit, maksimal 1 alarm aktif per hari).
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="clovaAlarmSyncBadge" class="clova-pill">Menunggu status Clova...</span>
+                <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">🔕 Hentikan Bunyi Alarm</button>
+            </div>
+        </div>
+
+        <div id="clovaAlarmSlotsGrid" class="clova-alarm-slots-grid"></div>
+
+        <!-- Inline Slot Editor -->
+        <div id="clovaAlarmEditor" class="clova-alarm-editor">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <strong id="alarmEditHeading" style="font-size:13.5px;">Edit Jadwal Slot #1</strong>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+                        <input type="checkbox" id="alarmEditEnabled" onchange="renderAlarmEditorDays()">
+                        <span>Aktifkan Alarm Ini</span>
+                    </label>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="closeAlarmEditor()">Tutup</button>
+                </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Jam Mulai (WIB)</label>
+                    <input type="time" id="alarmEditTime" class="app-input" style="width:100%;font-size:15px;font-weight:700;" value="07:00">
+                </div>
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Nama / Catatan Alarm</label>
+                    <input type="text" id="alarmEditLabel" class="app-input" style="width:100%;font-size:13px;" maxlength="40" placeholder="Mis. Bangun Pagi / Pengingat">
+                </div>
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Durasi Bunyi (5 – 300 detik / Maks 5 Menit)</label>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <input type="number" id="alarmEditDuration" class="app-input" min="5" max="300" step="5" value="60" style="width:82px;font-size:13px;font-weight:700;" oninput="highlightAlarmDurChips()">
+                        <span style="font-size:11.5px;color:var(--app-text-muted);">dtk</span>
+                        {% for sec, lbl in [(15,'15d'),(30,'30d'),(60,'1m'),(180,'3m'),(300,'5m Maks')] %}
+                        <button type="button" class="clova-alarm-dur-chip" data-dur="{{ sec }}" onclick="setAlarmDurationQuick({{ sec }})">{{ lbl }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Hari (Maksimal 1 Alarm Aktif per Hari)</label>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="selectAllAlarmDays()">Semua Hari (7)</button>
+                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="clearAlarmDays()">Kosongkan</button>
+                    </div>
+                </div>
+                <div id="alarmEditDaysRow" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div id="alarmEditDayConflictHint" style="font-size:11px;color:#ef4444;margin-top:4px;min-height:14px;"></div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Suara Alarm (6 Preset)</label>
+                    <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="triggerClovaAlarm(alarmEditorPreset)">🔔 Tes Suara Terpilih</button>
+                </div>
+                <div id="alarmEditPresetsRow" style="display:flex;gap:6px;flex-wrap:wrap;">
+                    {% for ap in clova_alarm_presets|default([]) %}
+                    <button type="button" class="clova-alarm-preset-chip" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="selectAlarmEditorPreset('{{ ap.id }}')">
+                        <span>{{ ap.icon }}</span>
+                        <span>{{ ap.label }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--app-border);">
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 14px;" onclick="closeAlarmEditor()">Batal</button>
+                <button type="button" id="btnSaveAlarmSlot" class="app-button app-button-primary" style="font-size:12px;padding:7px 16px;font-weight:800;background:#d97706;border-color:#b45309;" onclick="saveAlarmSlot()">Simpan &amp; Sinkronkan</button>
+            </div>
+        </div>
+
+        <div id="clovaAlarmStatus" style="font-size:11.5px;color:var(--app-text-muted);margin-top:10px;min-height:16px;font-weight:600;"></div>
     </div>
 
     <!-- 4. COMPACT HARDWARE CARD (span 5): Status & Resource Monitor -->
@@ -1256,6 +1430,8 @@ let clovaState = {
     playlistLoaded: false,
     plShuffle: false,
     plRepeat: 1,
+    alarmSchedules: {{ clova_alarm_schedules|default([])|tojson }},
+    alarmPresets: {{ clova_alarm_presets|default([])|tojson }},
     selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
 };
 let fallbackPollTimer = null;
@@ -1709,6 +1885,7 @@ function renderSelectedDevice() {
         eqValues = d.eq.map(v => Math.max(-12, Math.min(12, parseInt(v, 10) || 0)));
         renderEqCurve();
     }
+    if (typeof renderAlarmSyncBadge === 'function') renderAlarmSyncBadge();
 }
 function renderUnclaimed() {
     const unBox = document.getElementById('clovaUnclaimedBox');
@@ -1933,18 +2110,256 @@ async function setClovaAudioMode(mode) {
     }
 }
 function playClovaTest() { sendCommand({action: 'play_test'}); }
+const ALARM_DAY_META = [
+    { id: 'mon', short: 'Sen', full: 'Senin' },
+    { id: 'tue', short: 'Sel', full: 'Selasa' },
+    { id: 'wed', short: 'Rab', full: 'Rabu' },
+    { id: 'thu', short: 'Kam', full: 'Kamis' },
+    { id: 'fri', short: 'Jum', full: 'Jumat' },
+    { id: 'sat', short: 'Sab', full: 'Sabtu' },
+    { id: 'sun', short: 'Min', full: 'Minggu' }
+];
+let alarmEditingSlot = 0;
+let alarmEditorDays = new Set();
+let alarmEditorPreset = 'classic_bell';
 let selectedAlarmPreset = 'classic_bell';
+
+function formatAlarmDurText(sec) {
+    const s = Math.max(5, Math.min(300, parseInt(sec, 10) || 60));
+    if (s % 60 === 0) return `${s / 60} mnt`;
+    if (s > 60) return `${Math.floor(s / 60)}m ${s % 60}d`;
+    return `${s} dtk`;
+}
+
+function renderAlarmSyncBadge() {
+    const badge = document.getElementById('clovaAlarmSyncBadge');
+    if (!badge) return;
+    const d = activeDevice();
+    if (!d) {
+        badge.textContent = 'Offline (Tersimpan di Server)';
+        badge.style.background = '';
+        badge.style.color = '';
+        return;
+    }
+    const ver = normalizeVer(d.firmware_version || '');
+    const supportsLocal = ver && compareSemver(ver, '1.6.5') >= 0;
+    if (supportsLocal) {
+        badge.textContent = `✓ Tersinkron ke Clova v${ver}`;
+        badge.style.background = 'rgba(16,185,129,0.14)';
+        badge.style.color = '#059669';
+    } else {
+        badge.textContent = `Perlu OTA v1.6.5 untuk Timer Lokal${ver ? ' (saat ini v' + ver + ')' : ''}`;
+        badge.style.background = 'rgba(245,158,11,0.16)';
+        badge.style.color = '#b45309';
+    }
+}
+
+function renderAlarmSlots() {
+    const grid = document.getElementById('clovaAlarmSlotsGrid');
+    if (!grid) return;
+    const list = Array.isArray(clovaState.alarmSchedules) && clovaState.alarmSchedules.length
+        ? clovaState.alarmSchedules
+        : Array.from({ length: 6 }, (_, i) => ({
+            slot_no: i + 1, enabled: false, label: `Alarm ${i + 1}`,
+            days: ALARM_DAY_META.map(x => x.id), time_hhmm: ['05:00','07:00','12:00','15:00','18:00','21:00'][i],
+            preset_id: 'classic_bell', preset_label: 'Bel Klasik', preset_icon: '🔔', duration_sec: 60
+        }));
+
+    grid.innerHTML = list.map(slot => {
+        const daySet = new Set(Array.isArray(slot.days) ? slot.days : []);
+        const dayPills = ALARM_DAY_META.map(dm =>
+            `<span class="clova-alarm-day-pill ${daySet.has(dm.id) ? 'is-on' : ''}">${dm.short}</span>`
+        ).join('');
+        const cls = ['clova-alarm-slot-card'];
+        if (slot.enabled) cls.push('is-enabled');
+        if (alarmEditingSlot === slot.slot_no) cls.push('is-editing');
+        return `
+            <div class="${cls.join(' ')}" data-alarm-slot="${slot.slot_no}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                        <span class="clova-pill" style="font-size:10px;padding:2px 7px;">Slot ${slot.slot_no}</span>
+                        <strong style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(slot.label || ('Alarm ' + slot.slot_no))}</strong>
+                    </div>
+                    <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;font-weight:800;${slot.enabled ? 'background:#d97706;color:#fff;border-color:#b45309;' : ''}" onclick="toggleAlarmSlotEnabled(${slot.slot_no})">
+                        ${slot.enabled ? 'ON' : 'OFF'}
+                    </button>
+                </div>
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div class="clova-alarm-time-readout">${escapeHtml(slot.time_hhmm || '07:00')} <span style="font-size:11px;font-weight:700;color:var(--app-text-muted);">WIB</span></div>
+                    <span class="clova-pill" style="font-size:10.5px;">${escapeHtml(slot.preset_icon || '🔔')} ${escapeHtml(slot.preset_label || slot.preset_id)} · ${formatAlarmDurText(slot.duration_sec)}</span>
+                </div>
+                <div class="clova-alarm-day-pills">${dayPills}</div>
+                <div style="display:flex;gap:6px;margin-top:2px;">
+                    <button type="button" class="app-button" style="flex:1;font-size:11.5px;padding:5px 8px;font-weight:700;" onclick="openAlarmEditor(${slot.slot_no})">Edit</button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;" onclick="triggerClovaAlarm('${escapeHtml(slot.preset_id || 'classic_bell')}')">🔔 Tes</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+    renderAlarmSyncBadge();
+}
+
+function getClaimedDaysByOtherActiveSlots(excludeSlot) {
+    const claimed = {};
+    (clovaState.alarmSchedules || []).forEach(s => {
+        if (!s || s.slot_no === excludeSlot || !s.enabled) return;
+        (s.days || []).forEach(d => { claimed[d] = `Slot ${s.slot_no} (${s.time_hhmm})`; });
+    });
+    return claimed;
+}
+
+function renderAlarmEditorDays() {
+    const row = document.getElementById('alarmEditDaysRow');
+    const hint = document.getElementById('alarmEditDayConflictHint');
+    if (!row) return;
+    const claimed = getClaimedDaysByOtherActiveSlots(alarmEditingSlot);
+    const conflicts = [];
+    row.innerHTML = ALARM_DAY_META.map(dm => {
+        const isSel = alarmEditorDays.has(dm.id);
+        const ownerLabel = claimed[dm.id];
+        if (isSel && ownerLabel) conflicts.push(`${dm.full} (${ownerLabel})`);
+        const cls = ['clova-alarm-day-check'];
+        if (isSel) cls.push('is-selected');
+        if (ownerLabel) cls.push('is-conflict');
+        const title = ownerLabel ? `Sudah aktif di ${ownerLabel}` : dm.full;
+        return `<button type="button" class="${cls.join(' ')}" title="${escapeHtml(title)}" onclick="toggleAlarmDay('${dm.id}')">${dm.short}${ownerLabel ? ' ·!' : ''}</button>`;
+    }).join('');
+    if (hint) {
+        const willEnable = !!(document.getElementById('alarmEditEnabled') || {}).checked;
+        hint.textContent = (conflicts.length && willEnable)
+            ? `Bentrok aktif: ${conflicts.join(', ')}. Matikan slot lain atau pilih hari berbeda.`
+            : '';
+    }
+}
+
+function highlightAlarmDurChips() {
+    const val = parseInt((document.getElementById('alarmEditDuration') || {}).value, 10) || 0;
+    document.querySelectorAll('#clovaAlarmEditor .clova-alarm-dur-chip').forEach(btn => {
+        btn.classList.toggle('is-active', parseInt(btn.dataset.dur, 10) === val);
+    });
+}
+
+function setAlarmDurationQuick(sec) {
+    const inp = document.getElementById('alarmEditDuration');
+    if (inp) inp.value = String(Math.max(5, Math.min(300, sec)));
+    highlightAlarmDurChips();
+}
+
+function selectAlarmEditorPreset(presetId) {
+    alarmEditorPreset = presetId || 'classic_bell';
+    document.querySelectorAll('#alarmEditPresetsRow .clova-alarm-preset-chip').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.alarmPreset === alarmEditorPreset);
+    });
+}
+
+function openAlarmEditor(slotNo) {
+    const slot = (clovaState.alarmSchedules || []).find(s => s.slot_no === slotNo) || {
+        slot_no: slotNo, enabled: false, label: `Alarm ${slotNo}`,
+        days: ALARM_DAY_META.map(d => d.id), time_hhmm: '07:00', preset_id: 'classic_bell', duration_sec: 60
+    };
+    alarmEditingSlot = slot.slot_no;
+    document.getElementById('alarmEditHeading').textContent = `Edit Jadwal Slot #${slot.slot_no}`;
+    document.getElementById('alarmEditEnabled').checked = !!slot.enabled;
+    document.getElementById('alarmEditTime').value = slot.time_hhmm || '07:00';
+    document.getElementById('alarmEditLabel').value = slot.label || '';
+    document.getElementById('alarmEditDuration').value = String(slot.duration_sec || 60);
+    alarmEditorDays = new Set(Array.isArray(slot.days) && slot.days.length ? slot.days : ALARM_DAY_META.map(d => d.id));
+    selectAlarmEditorPreset(slot.preset_id || 'classic_bell');
+    highlightAlarmDurChips();
+    renderAlarmEditorDays();
+    document.getElementById('clovaAlarmEditor').classList.add('is-open');
+    renderAlarmSlots();
+}
+
+function closeAlarmEditor() {
+    alarmEditingSlot = 0;
+    document.getElementById('clovaAlarmEditor').classList.remove('is-open');
+    renderAlarmSlots();
+}
+
+function toggleAlarmDay(dayId) {
+    if (alarmEditorDays.has(dayId)) alarmEditorDays.delete(dayId);
+    else alarmEditorDays.add(dayId);
+    renderAlarmEditorDays();
+}
+
+function selectAllAlarmDays() {
+    alarmEditorDays = new Set(ALARM_DAY_META.map(d => d.id));
+    renderAlarmEditorDays();
+}
+
+function clearAlarmDays() {
+    alarmEditorDays = new Set();
+    renderAlarmEditorDays();
+}
+
+async function submitAlarmSlotUpdate(slotNo, payload) {
+    const stEl = document.getElementById('clovaAlarmStatus');
+    const saveBtn = document.getElementById('btnSaveAlarmSlot');
+    if (saveBtn) saveBtn.disabled = true;
+    if (stEl) { stEl.textContent = `⏳ Menyimpan Slot ${slotNo}...`; stEl.style.color = '#d97706'; }
+    try {
+        const d = activeDevice();
+        const r = await fetch(`/api/clova/alarms/${slotNo}`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({ ...payload, mac: d ? d.mac : '' })
+        });
+        const j = await r.json();
+        const ok = !!(r.ok && j.success);
+        if (ok && Array.isArray(j.alarms)) {
+            clovaState.alarmSchedules = j.alarms;
+            closeAlarmEditor();
+        }
+        setMsg(j.message || (ok ? 'Jadwal alarm disimpan.' : 'Gagal menyimpan alarm.'), ok, j.request_id || r.headers.get('X-Request-ID'));
+        if (stEl) {
+            stEl.textContent = j.message || (ok ? 'Jadwal alarm disimpan.' : 'Gagal menyimpan alarm.');
+            stEl.style.color = ok ? '#059669' : '#ef4444';
+        }
+        return ok;
+    } catch (e) {
+        if (stEl) { stEl.textContent = 'Gagal menghubungi server.'; stEl.style.color = '#ef4444'; }
+        setMsg('Gagal menghubungi server.', false);
+        return false;
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+
+async function saveAlarmSlot() {
+    if (!alarmEditingSlot) return;
+    await submitAlarmSlotUpdate(alarmEditingSlot, {
+        enabled: !!document.getElementById('alarmEditEnabled').checked,
+        label: document.getElementById('alarmEditLabel').value || '',
+        time_hhmm: document.getElementById('alarmEditTime').value || '07:00',
+        days: ALARM_DAY_META.map(d => d.id).filter(id => alarmEditorDays.has(id)),
+        preset_id: alarmEditorPreset,
+        duration_sec: Math.max(5, Math.min(300, parseInt(document.getElementById('alarmEditDuration').value, 10) || 60)),
+        tz_offset_sec: 25200
+    });
+}
+
+async function toggleAlarmSlotEnabled(slotNo) {
+    const slot = (clovaState.alarmSchedules || []).find(s => s.slot_no === slotNo);
+    if (!slot) return openAlarmEditor(slotNo);
+    await submitAlarmSlotUpdate(slotNo, {
+        enabled: !slot.enabled,
+        label: slot.label,
+        time_hhmm: slot.time_hhmm,
+        days: slot.days,
+        preset_id: slot.preset_id,
+        duration_sec: slot.duration_sec,
+        tz_offset_sec: slot.tz_offset_sec || 25200
+    });
+}
+
 async function triggerClovaAlarm(presetId) {
     const d = activeDevice();
     if (presetId) selectedAlarmPreset = presetId;
-    document.querySelectorAll('#clovaAlarmPresetGrid .clova-alarm-preset').forEach(btn => {
-        btn.classList.toggle('is-active', btn.dataset.alarmPreset === selectedAlarmPreset);
-    });
-    if (!d) return setMsg('Belum ada Clova ON+ online.', false);
+    if (!d) return setMsg('Belum ada Clova ON+ online untuk mengetes bunyi alarm.', false);
     const stEl = document.getElementById('clovaAlarmStatus');
-    const triggerBtn = document.getElementById('btnTriggerClovaAlarm');
-    if (stEl) { stEl.textContent = '⏳ Mengirim sinyal alarm ke speaker...'; stEl.style.color = '#d97706'; }
-    if (triggerBtn) triggerBtn.disabled = true;
+    if (stEl) { stEl.textContent = '⏳ Mengirim tes bunyi alarm ke speaker...'; stEl.style.color = '#d97706'; }
     try {
         const r = await fetch('/api/clova/alarm/play', {
             method: 'POST',
@@ -1956,14 +2371,12 @@ async function triggerClovaAlarm(presetId) {
         const ok = !!(r.ok && j.success);
         setMsg(j.message || (ok ? 'Alarm dibunyikan.' : 'Gagal membunyikan alarm.'), ok, j.request_id || r.headers.get('X-Request-ID'));
         if (stEl) {
-            stEl.textContent = ok ? `🔔 ${j.title || selectedAlarmPreset} sedang berbunyi (klik Stop untuk berhenti).` : (j.message || 'Gagal mengirim alarm.');
+            stEl.textContent = ok ? `🔔 ${j.title || selectedAlarmPreset} sedang berbunyi (klik Hentikan Bunyi Alarm untuk berhenti).` : (j.message || 'Gagal mengirim alarm.');
             stEl.style.color = ok ? '#059669' : '#ef4444';
         }
     } catch (e) {
         if (stEl) { stEl.textContent = 'Gagal menghubungi server.'; stEl.style.color = '#ef4444'; }
         setMsg('Gagal menghubungi server.', false);
-    } finally {
-        if (triggerBtn) triggerBtn.disabled = false;
     }
 }
 async function testClovaMic() {
@@ -2945,6 +3358,7 @@ renderEqCurve();
 renderCustomEqSlots();
 updateActiveEqPresetHighlight();
 renderMqttTokens();
+renderAlarmSlots();
 renderSelectedDevice();
 renderUnclaimed();
 syncClovaGateState(false);

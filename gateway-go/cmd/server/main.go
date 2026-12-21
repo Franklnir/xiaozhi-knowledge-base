@@ -47,6 +47,7 @@ func main() {
 	audioStore := store.NewAudioStore(database)
 	relayStore := store.NewRelayStore(database)
 	clovaTokenStore := store.NewClovaTokenStore(database.Pool)
+	clovaAlarmStore := store.NewClovaAlarmStore(database.Pool)
 
 	// Hubs (Real-Time Pub/Sub & Device Registry)
 	sseHub := hub.NewSSEHub()
@@ -68,6 +69,7 @@ func main() {
 	clovaHandler := handler.NewClovaHandler(cfg, deviceHub)
 	clovaHandler.AttachRealtime(userEventHub, mqttRelay)
 	clovaHandler.AttachTokenVerifier(clovaTokenStore)
+	clovaHandler.AttachAlarmStore(clovaAlarmStore)
 	clovaHandler.AttachAudioStore(audioStore)
 	relayHandler := handler.NewRelayHandler(cfg, relayStore, sseHub, userEventHub, mqttRelay)
 	userEventsHandler := handler.NewUserEventsHandler(cfg, userEventHub)
@@ -107,6 +109,7 @@ func main() {
 	r.Get("/api/internal/clova/unclaimed", clovaHandler.HandleClovaUnclaimed)
 	r.Post("/api/internal/clova/claim", clovaHandler.HandleClovaClaim)
 	r.Post("/api/internal/clova/disconnect", clovaHandler.HandleClovaDisconnect)
+	r.Post("/api/internal/clova/alarms/sync", clovaHandler.HandleClovaAlarmSync)
 
 	// Admin Server-Sent Events (SSE) Stream & Internal Broadcast
 	r.Get("/admin/api/logs/stream", sseHandler.HandleLogsStream)
