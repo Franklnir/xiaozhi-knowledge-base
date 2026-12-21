@@ -11,7 +11,6 @@
 .clova-card-player    { grid-column: span 12; }
 .clova-card-eq        { grid-column: span 7; }
 .clova-card-controls  { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
-.clova-card-alarm     { grid-column: span 12; border-color: rgba(245, 158, 11, 0.35); }
 .clova-card-telemetry { grid-column: span 5; }
 .clova-card-tokens    { grid-column: span 7; }
 .clova-card-logs      { grid-column: span 8; }
@@ -20,7 +19,6 @@
 @media (max-width: 1080px) {
     .clova-card-eq,
     .clova-card-controls,
-    .clova-card-alarm,
     .clova-card-telemetry,
     .clova-card-tokens,
     .clova-card-logs,
@@ -491,7 +489,42 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     gap: 8px;
 }
 
-/* ===== Dedicated Alarm Card (.clova-card-alarm) ===== */
+/* ===== Dedicated Alarm Overlay & Card (.clova-alarm-overlay / .clova-card-alarm) ===== */
+.clova-alarm-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(5px);
+}
+.clova-alarm-overlay.is-open { display: flex; }
+.clova-card-alarm {
+    width: 100%;
+    max-width: 960px;
+    max-height: 90vh;
+    overflow-y: auto;
+    border-color: rgba(245, 158, 11, 0.45);
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+}
+.clova-alarm-trigger-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    padding: 6px 12px;
+    font-weight: 800;
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.12);
+    color: #b45309;
+}
+.clova-alarm-trigger-btn:hover {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.2);
+}
 .clova-alarm-header-badge {
     width: 34px;
     height: 34px;
@@ -898,6 +931,14 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
         </p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="btnOpenClovaAlarm" class="app-button clova-alarm-trigger-btn" onclick="openClovaAlarmOverlay()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span>Alarm</span>
+            <span id="clovaAlarmHeaderCount" class="clova-pill" style="font-size:10px;padding:1px 6px;">0/6</span>
+        </button>
         <span class="clova-pill" title="Request ID terakhir">Req ID: <code id="clovaLastReqId">{{ request_id }}</code></span>
         <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="refreshClovaStatus()">Refresh</button>
     </div>
@@ -1100,102 +1141,6 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 {% endfor %}
             </div>
         </div>
-    </div>
-
-    <!-- 3B. DEDICATED ALARM CARD (span 12): 6 Waktu Terjadwal (Hybrid Server DB + Timer Lokal Clova) -->
-    <div id="clovaAlarmCard" class="app-card clova-card-alarm" style="padding:18px 20px;">
-        <div class="clova-head" style="margin-bottom:10px;">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <span class="clova-alarm-header-badge" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                    </svg>
-                </span>
-                <div>
-                    <h2 class="clova-title" style="margin:0;">Jadwal Alarm Clova ON+</h2>
-                    <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:2px;">
-                        6 slot jadwal WIB tersimpan aman di server &amp; berjalan lokal di speaker (hemat VPS, maks 5 menit, maksimal 1 alarm aktif per hari).
-                    </div>
-                </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span id="clovaAlarmActiveCount" class="clova-pill">0/6 Aktif</span>
-                <span id="clovaAlarmSyncBadge" class="clova-pill">Menunggu status Clova...</span>
-                <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">🔕 Hentikan Bunyi Alarm</button>
-            </div>
-        </div>
-
-        <div id="clovaAlarmSlotsGrid" class="clova-alarm-slots-grid"></div>
-
-        <!-- Inline Slot Editor -->
-        <div id="clovaAlarmEditor" class="clova-alarm-editor">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-                <strong id="alarmEditHeading" style="font-size:13.5px;">Edit Jadwal Slot #1</strong>
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
-                        <input type="checkbox" id="alarmEditEnabled" onchange="renderAlarmEditorDays()">
-                        <span>Aktifkan Alarm Ini</span>
-                    </label>
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="closeAlarmEditor()">Tutup</button>
-                </div>
-            </div>
-
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
-                <div>
-                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Jam Mulai (WIB)</label>
-                    <input type="time" id="alarmEditTime" class="app-input" style="width:100%;font-size:15px;font-weight:700;" value="07:00">
-                </div>
-                <div>
-                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Nama / Catatan Alarm</label>
-                    <input type="text" id="alarmEditLabel" class="app-input" style="width:100%;font-size:13px;" maxlength="40" placeholder="Mis. Bangun Pagi / Pengingat">
-                </div>
-                <div>
-                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Durasi Bunyi (5 – 300 detik / Maks 5 Menit)</label>
-                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <input type="number" id="alarmEditDuration" class="app-input" min="5" max="300" step="5" value="60" style="width:82px;font-size:13px;font-weight:700;" oninput="highlightAlarmDurChips()">
-                        <span style="font-size:11.5px;color:var(--app-text-muted);">dtk</span>
-                        {% for sec, lbl in [(15,'15d'),(30,'30d'),(60,'1m'),(180,'3m'),(300,'5m Maks')] %}
-                        <button type="button" class="clova-alarm-dur-chip" data-dur="{{ sec }}" onclick="setAlarmDurationQuick({{ sec }})">{{ lbl }}</button>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-top:12px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Hari (Maksimal 1 Alarm Aktif per Hari)</label>
-                    <div style="display:flex;gap:6px;">
-                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="selectAllAlarmDays()">Semua Hari (7)</button>
-                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="clearAlarmDays()">Kosongkan</button>
-                    </div>
-                </div>
-                <div id="alarmEditDaysRow" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
-                <div id="alarmEditDayConflictHint" style="font-size:11px;color:#ef4444;margin-top:4px;min-height:14px;"></div>
-            </div>
-
-            <div style="margin-top:12px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Suara Alarm (6 Preset)</label>
-                    <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="triggerClovaAlarm(alarmEditorPreset)">🔔 Tes Suara Terpilih</button>
-                </div>
-                <div id="alarmEditPresetsRow" style="display:flex;gap:6px;flex-wrap:wrap;">
-                    {% for ap in clova_alarm_presets|default([]) %}
-                    <button type="button" class="clova-alarm-preset-chip" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="selectAlarmEditorPreset('{{ ap.id }}')">
-                        <span>{{ ap.icon }}</span>
-                        <span>{{ ap.label }}</span>
-                    </button>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--app-border);">
-                <button type="button" class="app-button" style="font-size:12px;padding:7px 14px;" onclick="closeAlarmEditor()">Batal</button>
-                <button type="button" id="btnSaveAlarmSlot" class="app-button app-button-primary" style="font-size:12px;padding:7px 16px;font-weight:800;background:#d97706;border-color:#b45309;" onclick="saveAlarmSlot()">Simpan &amp; Sinkronkan</button>
-            </div>
-        </div>
-
-        <div id="clovaAlarmStatus" style="font-size:11.5px;color:var(--app-text-muted);margin-top:10px;min-height:16px;font-weight:600;"></div>
     </div>
 
     <!-- 4. COMPACT HARDWARE CARD (span 5): Status & Resource Monitor -->
@@ -1414,6 +1359,105 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
         </div>
 
         <div id="clovaGateMsg" style="margin-top:10px;font-size:12px;font-weight:700;min-height:16px;"></div>
+    </div>
+</div>
+
+<!-- Dedicated Clova Alarm Overlay Modal (6 Waktu Terjadwal, terpisah dari Card Speaker) -->
+<div id="clovaAlarmOverlay" class="clova-alarm-overlay" role="dialog" aria-modal="true" aria-labelledby="clovaAlarmModalTitle" onclick="if(event.target===this) closeClovaAlarmOverlay()">
+    <div id="clovaAlarmCard" class="app-card clova-card-alarm" style="padding:18px 20px;">
+        <div class="clova-head" style="margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <span class="clova-alarm-header-badge" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2 id="clovaAlarmModalTitle" class="clova-title" style="margin:0;">Jadwal Alarm Clova ON+</h2>
+                    <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:2px;">
+                        6 slot jadwal WIB tersimpan di server &amp; berjalan lokal di speaker (maks 5 menit, maks 1 alarm aktif/hari).
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="clovaAlarmActiveCount" class="clova-pill">0/6 Aktif</span>
+                <span id="clovaAlarmSyncBadge" class="clova-pill">Menunggu status Clova...</span>
+                <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">🔕 Hentikan Bunyi Alarm</button>
+                <button type="button" class="app-button" style="font-size:12px;padding:6px 11px;font-weight:800;" aria-label="Tutup Overlay Alarm" onclick="closeClovaAlarmOverlay()">✕ Tutup</button>
+            </div>
+        </div>
+
+        <div id="clovaAlarmSlotsGrid" class="clova-alarm-slots-grid"></div>
+
+        <!-- Inline Slot Editor -->
+        <div id="clovaAlarmEditor" class="clova-alarm-editor">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <strong id="alarmEditHeading" style="font-size:13.5px;">Edit Jadwal Slot #1</strong>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+                        <input type="checkbox" id="alarmEditEnabled" onchange="renderAlarmEditorDays()">
+                        <span>Aktifkan Alarm Ini</span>
+                    </label>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:4px 10px;" onclick="closeAlarmEditor()">Tutup</button>
+                </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Jam Mulai (WIB)</label>
+                    <input type="time" id="alarmEditTime" class="app-input" style="width:100%;font-size:15px;font-weight:700;" value="07:00">
+                </div>
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Nama / Catatan Alarm</label>
+                    <input type="text" id="alarmEditLabel" class="app-input" style="width:100%;font-size:13px;" maxlength="40" placeholder="Mis. Bangun Pagi / Pengingat">
+                </div>
+                <div>
+                    <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Durasi Bunyi (5 – 300 detik / Maks 5 Menit)</label>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <input type="number" id="alarmEditDuration" class="app-input" min="5" max="300" step="5" value="60" style="width:82px;font-size:13px;font-weight:700;" oninput="highlightAlarmDurChips()">
+                        <span style="font-size:11.5px;color:var(--app-text-muted);">dtk</span>
+                        {% for sec, lbl in [(15,'15d'),(30,'30d'),(60,'1m'),(180,'3m'),(300,'5m Maks')] %}
+                        <button type="button" class="clova-alarm-dur-chip" data-dur="{{ sec }}" onclick="setAlarmDurationQuick({{ sec }})">{{ lbl }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Hari (Maksimal 1 Alarm Aktif per Hari)</label>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="selectAllAlarmDays()">Semua Hari (7)</button>
+                        <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="clearAlarmDays()">Kosongkan</button>
+                    </div>
+                </div>
+                <div id="alarmEditDaysRow" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div id="alarmEditDayConflictHint" style="font-size:11px;color:#ef4444;margin-top:4px;min-height:14px;"></div>
+            </div>
+
+            <div style="margin-top:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Suara Alarm (6 Preset)</label>
+                    <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="triggerClovaAlarm(alarmEditorPreset)">🔔 Tes Suara Terpilih</button>
+                </div>
+                <div id="alarmEditPresetsRow" style="display:flex;gap:6px;flex-wrap:wrap;">
+                    {% for ap in clova_alarm_presets|default([]) %}
+                    <button type="button" class="clova-alarm-preset-chip" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="selectAlarmEditorPreset('{{ ap.id }}')">
+                        <span>{{ ap.icon }}</span>
+                        <span>{{ ap.label }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--app-border);">
+                <button type="button" class="app-button" style="font-size:12px;padding:7px 14px;" onclick="closeAlarmEditor()">Batal</button>
+                <button type="button" id="btnSaveAlarmSlot" class="app-button app-button-primary" style="font-size:12px;padding:7px 16px;font-weight:800;background:#d97706;border-color:#b45309;" onclick="saveAlarmSlot()">Simpan &amp; Sinkronkan</button>
+            </div>
+        </div>
+
+        <div id="clovaAlarmStatus" style="font-size:11.5px;color:var(--app-text-muted);margin-top:10px;min-height:16px;font-weight:600;"></div>
     </div>
 </div>
 </div><!-- /.clova-page-shell -->
@@ -2125,6 +2169,22 @@ let alarmEditorDays = new Set();
 let alarmEditorPreset = 'classic_bell';
 let selectedAlarmPreset = 'classic_bell';
 
+function openClovaAlarmOverlay() {
+    const ov = document.getElementById('clovaAlarmOverlay');
+    if (ov) ov.classList.add('is-open');
+    renderAlarmSlots();
+}
+function closeClovaAlarmOverlay() {
+    const ov = document.getElementById('clovaAlarmOverlay');
+    if (ov) ov.classList.remove('is-open');
+}
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        const ov = document.getElementById('clovaAlarmOverlay');
+        if (ov && ov.classList.contains('is-open')) closeClovaAlarmOverlay();
+    }
+});
+
 function formatAlarmDurText(sec) {
     const s = Math.max(5, Math.min(300, parseInt(sec, 10) || 60));
     if (s % 60 === 0) return `${s / 60} mnt`;
@@ -2171,6 +2231,12 @@ function renderAlarmSlots() {
         cntBadge.textContent = activeCnt > 0 ? `${activeCnt}/6 Aktif` : '0/6 Aktif (Semua OFF)';
         cntBadge.style.background = activeCnt > 0 ? 'rgba(245,158,11,0.16)' : 'rgba(239,68,68,0.10)';
         cntBadge.style.color = activeCnt > 0 ? '#b45309' : '#b91c1c';
+    }
+    const hdrBadge = document.getElementById('clovaAlarmHeaderCount');
+    if (hdrBadge) {
+        hdrBadge.textContent = `${activeCnt}/6`;
+        hdrBadge.style.background = activeCnt > 0 ? '#d97706' : '';
+        hdrBadge.style.color = activeCnt > 0 ? '#fff' : '';
     }
 
     grid.innerHTML = list.map(slot => {

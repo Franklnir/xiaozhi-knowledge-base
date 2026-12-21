@@ -312,6 +312,8 @@ def test_clova_alarm_routes_and_direct_default_ui(monkeypatch):
     )
     assert "MODE: VIA CLOVA" in rendered
     assert "Mode: Clova (Direct)" in rendered
+    assert "clovaAlarmOverlay" in rendered
+    assert "openClovaAlarmOverlay()" in rendered
     assert "clovaAlarmCard" in rendered
     assert "clova-card-alarm" in rendered
     assert "clovaAlarmSlotsGrid" in rendered
