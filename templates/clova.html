@@ -1120,6 +1120,7 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 </div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="clovaAlarmActiveCount" class="clova-pill">0/6 Aktif</span>
                 <span id="clovaAlarmSyncBadge" class="clova-pill">Menunggu status Clova...</span>
                 <button type="button" class="app-button" style="font-size:12px;padding:6px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'audio_stop'})">🔕 Hentikan Bunyi Alarm</button>
             </div>
@@ -2164,6 +2165,13 @@ function renderAlarmSlots() {
             days: ALARM_DAY_META.map(x => x.id), time_hhmm: ['05:00','07:00','12:00','15:00','18:00','21:00'][i],
             preset_id: 'classic_bell', preset_label: 'Bel Klasik', preset_icon: '🔔', duration_sec: 60
         }));
+    const activeCnt = list.filter(s => s && s.enabled).length;
+    const cntBadge = document.getElementById('clovaAlarmActiveCount');
+    if (cntBadge) {
+        cntBadge.textContent = activeCnt > 0 ? `${activeCnt}/6 Aktif` : '0/6 Aktif (Semua OFF)';
+        cntBadge.style.background = activeCnt > 0 ? 'rgba(245,158,11,0.16)' : 'rgba(239,68,68,0.10)';
+        cntBadge.style.color = activeCnt > 0 ? '#b45309' : '#b91c1c';
+    }
 
     grid.innerHTML = list.map(slot => {
         const daySet = new Set(Array.isArray(slot.days) ? slot.days : []);
@@ -2226,9 +2234,15 @@ function renderAlarmEditorDays() {
     }).join('');
     if (hint) {
         const willEnable = !!(document.getElementById('alarmEditEnabled') || {}).checked;
-        hint.textContent = (conflicts.length && willEnable)
-            ? `Bentrok aktif: ${conflicts.join(', ')}. Matikan slot lain atau pilih hari berbeda.`
-            : '';
+        const saveBtn = document.getElementById('btnSaveAlarmSlot');
+        if (saveBtn) saveBtn.textContent = willEnable ? 'Simpan & Aktifkan' : 'Simpan (OFF)';
+        if (conflicts.length && willEnable) {
+            hint.textContent = `Bentrok aktif: ${conflicts.join(', ')}. Matikan slot lain atau pilih hari berbeda.`;
+        } else if (!willEnable) {
+            hint.textContent = 'Catatan: Centang "Aktifkan Alarm Ini" di atas agar alarm ikut berbunyi sesuai jadwal.';
+        } else {
+            hint.textContent = '';
+        }
     }
 }
 
@@ -2259,7 +2273,8 @@ function openAlarmEditor(slotNo) {
     };
     alarmEditingSlot = slot.slot_no;
     document.getElementById('alarmEditHeading').textContent = `Edit Jadwal Slot #${slot.slot_no}`;
-    document.getElementById('alarmEditEnabled').checked = !!slot.enabled;
+    // Default ON when opening editor so user doesn't configure a time and forget to enable it
+    document.getElementById('alarmEditEnabled').checked = slot.enabled ? true : true;
     document.getElementById('alarmEditTime').value = slot.time_hhmm || '07:00';
     document.getElementById('alarmEditLabel').value = slot.label || '';
     document.getElementById('alarmEditDuration').value = String(slot.duration_sec || 60);

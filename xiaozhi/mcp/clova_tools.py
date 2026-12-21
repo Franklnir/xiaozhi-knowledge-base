@@ -275,8 +275,28 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
             mode_label = "Clova (Direct)" if is_direct else "Via Server"
             audio_summary = f"Status musik: tidak ada lagu yang sedang diputar (mode aktif: {mode_label})."
 
+        fw_version = str(dev.get("fw_version") or "").strip()
+        fw_log_evidence = ""
+        try:
+            logs_res = _gateway_get_clova_logs(owner_id, dev.get("mac", ""))
+            for pool in (logs_res.get("device_logs") or [], logs_res.get("control_logs") or []):
+                for entry in reversed(pool):
+                    line = str((entry or {}).get("message") or "").strip()
+                    if "VERSION-VERIFY" in line or "clova-agent v" in line:
+                        fw_log_evidence = line
+                        break
+                if fw_log_evidence:
+                    break
+        except Exception:
+            pass
+
+        fw_summary = f"Firmware aktif: v{fw_version}." if fw_version else "Firmware: belum dilaporkan."
+        if fw_log_evidence:
+            fw_summary += f" Bukti log Clova: {fw_log_evidence}"
+
         msg = (
             f"Speaker Clova ON+ terhubung ke Wi-Fi {ssid}. "
+            f"{fw_summary} "
             f"{audio_summary} "
             f"IP DHCP terbaru: {lan_ip or 'belum dilaporkan'}. "
             f"Alamat dashboard terpadu: {dash or 'http://clova.local/'} (atau http://{hostname}/)."
@@ -285,6 +305,9 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
             "success": True,
             "connected": True,
             "mac": dev.get("mac", ""),
+            "fw_version": fw_version,
+            "firmware_version": fw_version,
+            "firmware_log_evidence": fw_log_evidence,
             "lan_ip": lan_ip,
             "ssid": ssid,
             "dashboard_url": dash,
@@ -296,8 +319,8 @@ def _handle_info_clova(owner_id: int, record_mcp_tool_history) -> dict:
             "playback_source_label": playback_source_label,
             "message": msg,
             "instructions": (
-                "Jawab sesuai pertanyaan pengguna: sebutkan sumber pemutaran lagu "
-                "(Diputar langsung di Clova (Direct) vs Diputar melalui Server) beserta judul dan status lagu "
+                "Jawab sesuai pertanyaan pengguna: sebutkan versi firmware (dan bukti log Clova jika tersedia) saat ditanya versi Clova, "
+                "sebutkan sumber pemutaran lagu (Diputar langsung di Clova (Direct) vs Diputar melalui Server) beserta judul dan status lagu "
                 "jika ditanya soal pemutaran musik, atau sebutkan IP DHCP dan URL dashboard jika ditanya soal jaringan Clova."
             ),
         }

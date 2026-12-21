@@ -264,19 +264,30 @@ def test_clova_alarm_routes_and_direct_default_ui(monkeypatch):
     assert dispatched[0][1]["action"] == "alarm_play"
     assert dispatched[0][1]["preset"] == "morning_chime"
 
-    # 3. MCP _handle_info_clova defaults audio_mode to 'clova' when device omits it
+    # 3. MCP _handle_info_clova defaults audio_mode to 'clova' and reads firmware_version + log evidence
     monkeypatch.setattr(
         clova_tools,
         "_gateway_get_clova_status",
         lambda owner_id: {
             "count": 1,
-            "devices": [{"mac": "C0:84:7D:00:C8:20", "online": True, "audio_mode": ""}],
+            "devices": [{"mac": "C0:84:7D:00:C8:20", "online": True, "audio_mode": "", "fw_version": "1.6.6"}],
+        },
+    )
+    monkeypatch.setattr(
+        clova_tools,
+        "_gateway_get_clova_logs",
+        lambda owner_id, mac="": {
+            "device_logs": [{"message": "[VERSION-VERIFY] clova-agent v1.6.6 aktif (bin=/usr/local/bin/clova-agent)"}],
+            "control_logs": [],
         },
     )
     info_res = clova_tools._handle_info_clova(10, lambda *a, **kw: None)
     assert info_res["success"] is True
     assert info_res["audio_mode"] == "clova"
     assert info_res["playback_source"] == "clova_direct"
+    assert info_res["firmware_version"] == "1.6.6"
+    assert "v1.6.6" in info_res["firmware_log_evidence"]
+    assert "v1.6.6" in info_res["message"]
 
     # 4. Template defaults to Via Clova (Direct) and renders all 6 alarm presets
     env = Environment(loader=FileSystemLoader(str(Path("templates"))))
