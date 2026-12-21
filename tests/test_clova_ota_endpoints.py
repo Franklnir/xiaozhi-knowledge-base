@@ -14,8 +14,11 @@ def _build_app():
 
 
 def test_clova_ota_latest_and_download(tmp_path, monkeypatch):
+    from xiaozhi.services import clova_release_service as crs
+
     monkeypatch.setenv("CLOVA_OTA_DIR", str(tmp_path))
     monkeypatch.setenv("SERVER_BASE_URL", "https://xiaozhiscig.biz.id")
+    monkeypatch.setattr(crs.storage_service, "_get_s3", lambda: None)
     monkeypatch.setattr(clova_router, "require_user", lambda _req: {"id": 1, "username": "tester"})
 
     client = TestClient(_build_app())
