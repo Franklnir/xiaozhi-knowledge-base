@@ -590,8 +590,9 @@ async def health_check_storage(request: Request):
         }
     except Exception as exc:
         logger.error("Storage health check failed: %s", exc)
-        result = {"status": "unhealthy", "has_s3": True}
+        result = {"status": "unhealthy"}
         if is_admin:
+            result["has_s3"] = True
             result["mode"] = "s3_object_storage"
             result["endpoint"] = S3_ENDPOINT
             result["error"] = str(exc)
