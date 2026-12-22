@@ -355,30 +355,30 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
     assert saved[0]["days"] == ["mon", "tue"]
     assert saved[0]["duration_sec"] == 180
 
-    # 3. Conflict: enabling Slot 2 on overlapping day ('tue') must raise ClovaAlarmConflictError
+    # 3. Conflict ONLY when day AND exact time_hhmm overlap; different time on same day MUST succeed!
     with pytest.raises(ClovaAlarmConflictError):
         st.save_clova_alarm_slot(
             10,
             2,
             {
                 "enabled": True,
-                "label": "Bentrok",
+                "label": "Bentrok Persis",
                 "days": ["tue", "wed"],
-                "time_hhmm": "08:00",
+                "time_hhmm": "07:05",
                 "preset_id": "classic_bell",
                 "duration_sec": 60,
             },
         )
 
-    # 4. Disabled Slot 2 CAN still share days (no active conflict), and non-overlapping active days succeed
+    # 4. Same overlapping days ('mon', 'tue') at a DIFFERENT time ('08:00') MUST succeed!
     st.save_clova_alarm_slot(
         10,
         2,
         {
             "enabled": True,
-            "label": "Rabu Jumat",
-            "days": ["wed", "fri"],
-            "time_hhmm": "06:30",
+            "label": "Selasa Siang",
+            "days": ["mon", "tue", "wed", "fri"],
+            "time_hhmm": "08:00",
             "preset_id": "digital_beep",
             "duration_sec": 300,
         },
@@ -440,7 +440,7 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
 
         return Request({"type": "http", "method": "PUT", "path": "/api/clova/alarms/4", "headers": []}, _recv)
 
-    # Conflict PUT -> 409
+    # Conflict PUT -> 409 (exact same day + time_hhmm as Slot 1)
     put_conflict = asyncio.run(
         clova_router.api_clova_alarm_save(
             4,
@@ -448,7 +448,7 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
                 "enabled": True,
                 "label": "Overlap",
                 "days": ["mon"],
-                "time_hhmm": "10:00",
+                "time_hhmm": "07:05",
                 "preset_id": "classic_bell",
                 "duration_sec": 60,
             })),
@@ -456,15 +456,15 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
     )
     assert put_conflict.status_code == 409
 
-    # Valid PUT -> 200 and calls gateway sync
+    # Valid PUT -> 200 on overlapping day ('mon') with different time ('10:00') and calls gateway sync
     put_ok = asyncio.run(
         clova_router.api_clova_alarm_save(
             4,
             asyncio.run(_make_put_req({
                 "enabled": True,
-                "label": "Sabtu Pagi",
-                "days": ["sat"],
-                "time_hhmm": "08:15",
+                "label": "Senin Pagi Siang",
+                "days": ["mon", "sat"],
+                "time_hhmm": "10:00",
                 "preset_id": "mosque_chime",
                 "duration_sec": 120,
             })),

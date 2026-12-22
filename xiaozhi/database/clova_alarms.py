@@ -174,22 +174,27 @@ def check_clova_alarm_day_conflict(
     target_slot: int,
     enabled: bool,
     days_list: List[str],
+    time_hhmm: str = "",
 ) -> None:
-    """Enforce rule: at most 1 active alarm per day of week across the 6 slots."""
+    """Enforce rule: multiple alarms per day are allowed as long as (day + time_hhmm) do not collide."""
     if not enabled:
         return
     day_set = set(days_list)
+    clean_time = str(time_hhmm or "").strip()
     for row in existing_rows:
         other_slot = int(row["slot_no"])
         if other_slot == target_slot or not bool(row.get("enabled")):
+            continue
+        other_time = str(row.get("time_hhmm") or "").strip()
+        if clean_time and other_time != clean_time:
             continue
         other_days = set(parse_alarm_days(row.get("days_csv") or ""))
         overlap = [d for d in CLOVA_ALARM_DAYS if d in day_set and d in other_days]
         if overlap:
             names = ", ".join(CLOVA_ALARM_DAY_LABELS[d] for d in overlap)
             raise ClovaAlarmConflictError(
-                f"Bentrok jadwal! Hari {names} sudah dipakai oleh Slot {other_slot} ({row.get('time_hhmm', '')}). "
-                "Maksimal 1 alarm aktif per hari."
+                f"Bentrok jadwal! Hari {names} pada jam {other_time} WIB sudah dipakai oleh Slot {other_slot}. "
+                "Gunakan jam berbeda atau hari berbeda."
             )
 
 
@@ -256,6 +261,7 @@ class SQLiteClovaAlarmMixin:
                 target_slot=norm["slot_no"],
                 enabled=norm["enabled"],
                 days_list=norm["days"],
+                time_hhmm=norm["time_hhmm"],
             )
             conn.execute(
                 """
@@ -330,6 +336,7 @@ class PostgresClovaAlarmMixin:
                 target_slot=norm["slot_no"],
                 enabled=norm["enabled"],
                 days_list=norm["days"],
+                time_hhmm=norm["time_hhmm"],
             )
             conn.execute(
                 """

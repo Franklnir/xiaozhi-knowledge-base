@@ -1376,7 +1376,7 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 <div>
                     <h2 id="clovaAlarmModalTitle" class="clova-title" style="margin:0;">Jadwal Alarm Clova ON+</h2>
                     <div style="font-size:11.5px;color:var(--app-text-muted);margin-top:2px;">
-                        6 slot jadwal WIB tersimpan di server &amp; berjalan lokal di speaker (maks 5 menit, maks 1 alarm aktif/hari).
+                        6 slot jadwal WIB tersimpan di server &amp; berjalan lokal di speaker (maks 5 menit, bebas beberapa jam berbeda per hari).
                     </div>
                 </div>
             </div>
@@ -1406,7 +1406,7 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
                 <div>
                     <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Jam Mulai (WIB)</label>
-                    <input type="time" id="alarmEditTime" class="app-input" style="width:100%;font-size:15px;font-weight:700;" value="07:00">
+                    <input type="time" id="alarmEditTime" class="app-input" style="width:100%;font-size:15px;font-weight:700;" value="07:00" oninput="renderAlarmEditorDays()">
                 </div>
                 <div>
                     <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);margin-bottom:4px;">Nama / Catatan Alarm</label>
@@ -1426,7 +1426,7 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
 
             <div style="margin-top:12px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Hari (Maksimal 1 Alarm Aktif per Hari)</label>
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Hari (Bebas Beberapa Jam Berbeda; Jam Sama Tidak Boleh Bentrok)</label>
                     <div style="display:flex;gap:6px;">
                         <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="selectAllAlarmDays()">Semua Hari (7)</button>
                         <button type="button" class="app-button" style="font-size:11px;padding:3px 9px;" onclick="clearAlarmDays()">Kosongkan</button>
@@ -2273,10 +2273,12 @@ function renderAlarmSlots() {
     renderAlarmSyncBadge();
 }
 
-function getClaimedDaysByOtherActiveSlots(excludeSlot) {
+function getClaimedDaysByOtherActiveSlots(excludeSlot, targetTime) {
     const claimed = {};
+    const t = String(targetTime || '').trim();
     (clovaState.alarmSchedules || []).forEach(s => {
         if (!s || s.slot_no === excludeSlot || !s.enabled) return;
+        if (t && String(s.time_hhmm || '').trim() !== t) return;
         (s.days || []).forEach(d => { claimed[d] = `Slot ${s.slot_no} (${s.time_hhmm})`; });
     });
     return claimed;
@@ -2286,7 +2288,8 @@ function renderAlarmEditorDays() {
     const row = document.getElementById('alarmEditDaysRow');
     const hint = document.getElementById('alarmEditDayConflictHint');
     if (!row) return;
-    const claimed = getClaimedDaysByOtherActiveSlots(alarmEditingSlot);
+    const targetTime = (document.getElementById('alarmEditTime') || {}).value || '07:00';
+    const claimed = getClaimedDaysByOtherActiveSlots(alarmEditingSlot, targetTime);
     const conflicts = [];
     row.innerHTML = ALARM_DAY_META.map(dm => {
         const isSel = alarmEditorDays.has(dm.id);
