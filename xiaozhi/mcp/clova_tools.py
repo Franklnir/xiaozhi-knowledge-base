@@ -455,7 +455,7 @@ def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
-        """Clova: info/musik, claim, reset_wifi, playlist_*, alarm_list/alarm_set/alarm_on/alarm_off/alarm_stop."""
+        """Clova: info, claim, reset_wifi, playlist_*, alarm_*."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
