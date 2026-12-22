@@ -340,6 +340,12 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 				if updated.AudioMode != "" && updated.AudioMode != prev.AudioMode {
 					changes = append(changes, fmt.Sprintf("audio_mode=%s", updated.AudioMode))
 				}
+				if updated.ActiveApp != "" && updated.ActiveApp != prev.ActiveApp {
+					changes = append(changes, fmt.Sprintf("active_app=%s", updated.ActiveApp))
+				}
+				if updated.RecState != "" && updated.RecState != prev.RecState {
+					changes = append(changes, fmt.Sprintf("rec_state=%s", updated.RecState))
+				}
 				if len(changes) > 0 {
 					syncEntry := h.deviceHub.AppendClovaLogWithSource(
 						normMAC,

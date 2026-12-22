@@ -8,6 +8,8 @@
     gap: 16px;
     align-items: stretch;
 }
+.clova-card-mode      { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
+.clova-card-recorder  { grid-column: span 7; display: flex; flex-direction: column; justify-content: space-between; }
 .clova-card-player    { grid-column: span 12; }
 .clova-card-eq        { grid-column: span 7; }
 .clova-card-controls  { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
@@ -17,6 +19,8 @@
 .clova-card-ota       { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; }
 
 @media (max-width: 1080px) {
+    .clova-card-mode,
+    .clova-card-recorder,
     .clova-card-eq,
     .clova-card-controls,
     .clova-card-telemetry,
@@ -24,6 +28,26 @@
     .clova-card-logs,
     .clova-card-ota { grid-column: span 12; }
 }
+
+.clova-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.clova-mode-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 10px 12px;
+    text-align: left;
+    border-radius: 10px;
+    transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.clova-mode-btn:disabled { opacity: 0.6; cursor: wait; }
+.clova-mode-btn-title { font-size: 12.5px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+.clova-mode-btn-sub { font-size: 10.5px; color: var(--app-text-muted); font-weight: 500; }
+.clova-mode-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
 
 .clova-head {
     display: flex;
@@ -976,42 +1000,69 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     <div id="clovaActionMsg" style="font-size:12.5px;color:var(--app-text-muted);font-weight:600;"></div>
 </div>
 
-<!-- App Mode Switcher + Local Recorder (9 MB Quota, 0 Byte VPS) -->
-<div id="clovaAppSwitcherCard" class="app-card" style="padding:14px 18px;margin-bottom:14px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:12.5px;margin-right:4px;">Mode Aplikasi:</strong>
-            <button type="button" id="btnAppXiaozhi" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="switchClovaAppMode('xiaozhi')">Xiaozhi</button>
-            <button type="button" id="btnAppRecorder" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="switchClovaAppMode('recorder')">Recorder (9 MB)</button>
-            <button type="button" id="btnAppBluetooth" class="app-button" style="font-size:12px;padding:6px 12px;" onclick="switchClovaAppMode('bluetooth')">Bluetooth</button>
-            <span id="clovaAppModeBadge" class="clova-pill" style="font-size:10.5px;">Aktif: -</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;min-width:220px;flex:1;max-width:340px;">
-            <span style="font-size:11.5px;color:var(--app-text-muted);white-space:nowrap;">Kuota:</span>
-            <div style="flex:1;height:8px;border-radius:999px;background:rgba(148,163,184,0.22);overflow:hidden;">
-                <div id="clovaRecQuotaBar" style="height:100%;width:0%;background:#10b981;transition:width 0.25s ease,background 0.25s ease;"></div>
-            </div>
-            <span id="clovaRecQuotaText" style="font-size:11.5px;font-weight:700;white-space:nowrap;">0.00 / 9.00 MB</span>
-        </div>
-    </div>
-    <div id="clovaRecorderControls" style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.18);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="btnRecStart" class="app-button" style="font-size:12px;padding:5px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="clovaRecStart()">Mulai Rekam</button>
-                <button type="button" id="btnRecStop" class="app-button" style="font-size:12px;padding:5px 12px;" onclick="clovaRecStop()">Stop Rekam</button>
-                <button type="button" id="btnRecRefresh" class="app-button" style="font-size:12px;padding:5px 12px;" onclick="clovaRecList()">Muat Daftar</button>
-                <span id="clovaRecStateBadge" class="clova-pill" style="font-size:10.5px;">REC: IDLE</span>
-            </div>
-            <span id="clovaRecWarnText" style="font-size:11.5px;color:#d97706;font-weight:600;"></span>
-        </div>
-        <div id="clovaRecListBox" style="font-size:12px;color:var(--app-text-muted);display:flex;flex-direction:column;gap:6px;">
-            <span>Klik <strong>Muat Daftar</strong> untuk menampilkan rekaman lokal di Clova (0 byte disimpan di VPS).</span>
-        </div>
-    </div>
-</div>
-
 <!-- ===== ASYMMETRIC BENTO GRID ===== -->
 <div class="clova-bento">
+
+    <!-- 0A. DEDICATED CARD (span 5): Mode Aplikasi (Two-Way Verified Sync) -->
+    <div id="clovaAppModeCard" class="app-card clova-card-mode" style="padding:16px 18px;">
+        <div>
+            <div class="clova-head" style="margin-bottom:8px;">
+                <div>
+                    <h2 class="clova-title">Mode Aplikasi</h2>
+                    <div class="clova-sub">Sinkron dua arah dengan tombol fisik Clova (tahan 1,5 detik).</div>
+                </div>
+                <span id="clovaAppModeBadge" class="clova-pill" style="font-size:10.5px;">Aktif: -</span>
+            </div>
+            <div class="clova-mode-grid">
+                <button type="button" id="btnAppXiaozhi" class="app-button clova-mode-btn" onclick="switchClovaAppMode('xiaozhi')">
+                    <span class="clova-mode-btn-title"><span class="clova-mode-dot" style="background:#10b981;"></span>Xiaozhi</span>
+                    <span class="clova-mode-btn-sub">AI ? LED Hijau</span>
+                </button>
+                <button type="button" id="btnAppRecorder" class="app-button clova-mode-btn" onclick="switchClovaAppMode('recorder')">
+                    <span class="clova-mode-btn-title"><span class="clova-mode-dot" style="background:#f59e0b;"></span>Recorder</span>
+                    <span class="clova-mode-btn-sub">Lokal ? Kuning/Merah</span>
+                </button>
+                <button type="button" id="btnAppBluetooth" class="app-button clova-mode-btn" onclick="switchClovaAppMode('bluetooth')">
+                    <span class="clova-mode-btn-title"><span class="clova-mode-dot" style="background:#06b6d4;"></span>Bluetooth</span>
+                    <span class="clova-mode-btn-sub">Speaker ? LED Cyan</span>
+                </button>
+            </div>
+        </div>
+        <div id="clovaAppSyncHint" style="margin-top:10px;font-size:11.5px;color:var(--app-text-muted);font-weight:600;">
+            Terkonfirmasi dua arah ? perubahan hanya diterapkan setelah ACK dari Clova.
+        </div>
+    </div>
+
+    <!-- 0B. DEDICATED CARD (span 7): Perekam Suara Lokal (Kuota 9 MB, 0 Byte VPS) -->
+    <div id="clovaRecorderCard" class="app-card clova-card-recorder" style="padding:16px 18px;">
+        <div>
+            <div class="clova-head" style="margin-bottom:8px;">
+                <div>
+                    <h2 class="clova-title">Perekam Suara Lokal</h2>
+                    <div class="clova-sub">Disimpan lokal di Clova (maks 9 MB, 0 byte di VPS).</div>
+                </div>
+                <span id="clovaRecStateBadge" class="clova-pill" style="font-size:10.5px;">REC: IDLE</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span style="font-size:11.5px;color:var(--app-text-muted);white-space:nowrap;">Kuota:</span>
+                <div style="flex:1;height:8px;border-radius:999px;background:rgba(148,163,184,0.22);overflow:hidden;">
+                    <div id="clovaRecQuotaBar" style="height:100%;width:0%;background:#10b981;transition:width 0.25s ease,background 0.25s ease;"></div>
+                </div>
+                <span id="clovaRecQuotaText" style="font-size:11.5px;font-weight:700;white-space:nowrap;">0.00 / 9.00 MB</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" id="btnRecStart" class="app-button" style="font-size:12px;padding:5px 12px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="clovaRecStart()">Mulai Rekam</button>
+                    <button type="button" id="btnRecStop" class="app-button" style="font-size:12px;padding:5px 12px;" onclick="clovaRecStop()">Stop Rekam</button>
+                    <button type="button" id="btnRecRefresh" class="app-button" style="font-size:12px;padding:5px 12px;" onclick="clovaRecList()">Muat Daftar</button>
+                </div>
+                <span id="clovaRecWarnText" style="font-size:11.5px;color:#d97706;font-weight:600;"></span>
+            </div>
+        </div>
+        <div id="clovaRecListBox" style="font-size:12px;color:var(--app-text-muted);display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;">
+            <span>Klik <strong>Muat Daftar</strong> untuk menampilkan rekaman lokal di Clova.</span>
+        </div>
+    </div>
 
     <!-- 1. WIDE FULL-ROW CARD: YouTube Audio Player + Live Animation + Stream Mode -->
     <div id="clovaMusicBar" class="app-card clova-card-player" style="padding:16px 20px;">
@@ -1022,7 +1073,6 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
                         <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--app-text-muted);">Pemutaran YouTube</span>
                         <span id="statMusicBadge" class="clova-pill" style="font-size:10px;">IDLE</span>
-                        <span id="statPlaybackSourceBadge" class="clova-pill" style="font-size:10px;font-weight:700;background:rgba(5,150,105,0.12);color:#059669;border-color:rgba(5,150,105,0.35);">Mode: Clova (Direct)</span>
                         <span class="clova-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
                     </div>
                     <div id="statMusicTitle" class="clova-player-title">Tidak ada lagu diputar</div>
@@ -1153,7 +1203,6 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
 
             <div class="clova-quick-grid" style="margin-bottom:14px;">
                 <button type="button" id="btnMuteToggle" class="app-button" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="toggleClovaMute()">Mute</button>
-                <button type="button" id="btnBtToggle" class="app-button" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="toggleClovaBluetooth()">Bluetooth: OFF</button>
                 <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:8px 10px;font-weight:700;" onclick="sendCommand({action:'listen'})">Mulai Dengar</button>
                 <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="sendCommand({action:'abort'})">Abort TTS</button>
                 <button type="button" class="app-button" style="font-size:12px;padding:8px 10px;" onclick="playClovaTest()">Test Suara</button>
@@ -1897,6 +1946,7 @@ function renderSelectedDevice() {
     if (mPauseBtn) mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
 
     if (typeof renderClovaDirectPlaylistVisibility === 'function') renderClovaDirectPlaylistVisibility(aMode, d);
+    if (typeof renderClovaAppSwitcher === 'function') renderClovaAppSwitcher(d);
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
     const modeBadge = document.getElementById('statAudioModeBadge');
@@ -3500,8 +3550,26 @@ fetchClovaLogs();
 startClovaSSE();
 const CLOVA_REC_QUOTA_BYTES = 9000000;
 
+let clovaAppSwitchPending = false;
+
+function resolveClovaActiveMode(d) {
+    if (!d) return 'xiaozhi';
+    const raw = d.active_app ? String(d.active_app).toLowerCase() : '';
+    if (raw === 'recorder' || raw === 'bluetooth' || raw === 'xiaozhi') return raw;
+    if (d.bluetooth_active) return 'bluetooth';
+    return 'xiaozhi';
+}
+
+function setClovaModeButtonsDisabled(disabled) {
+    ['btnAppXiaozhi', 'btnAppRecorder', 'btnAppBluetooth'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = !!disabled;
+    });
+}
+
 function renderClovaAppSwitcher(d) {
     const badge = document.getElementById('clovaAppModeBadge');
+    const syncHint = document.getElementById('clovaAppSyncHint');
     const bar = document.getElementById('clovaRecQuotaBar');
     const qText = document.getElementById('clovaRecQuotaText');
     const recBadge = document.getElementById('clovaRecStateBadge');
@@ -3510,18 +3578,33 @@ function renderClovaAppSwitcher(d) {
     const btnR = document.getElementById('btnAppRecorder');
     const btnB = document.getElementById('btnAppBluetooth');
 
-    const mode = (d && d.active_app) ? String(d.active_app).toLowerCase() : 'xiaozhi';
-    if (badge) badge.textContent = 'Aktif: ' + (mode === 'recorder' ? 'Recorder' : mode === 'bluetooth' ? 'Bluetooth' : 'Xiaozhi');
+    const mode = resolveClovaActiveMode(d);
+    const rState = (d && d.rec_state) ? String(d.rec_state).toUpperCase() : 'IDLE';
+    const modeLabel = mode === 'recorder' ? 'Recorder' : mode === 'bluetooth' ? 'Bluetooth' : 'Xiaozhi';
+    if (badge) {
+        badge.textContent = d ? ('Aktif: ' + modeLabel) : 'Offline';
+    }
 
     const styleActive = (el, active, color) => {
         if (!el) return;
         el.style.borderColor = active ? color : '';
         el.style.background = active ? color + '22' : '';
-        el.style.fontWeight = active ? '700' : '';
     };
-    styleActive(btnX, mode === 'xiaozhi', '#10b981');
-    styleActive(btnR, mode === 'recorder', '#ef4444');
-    styleActive(btnB, mode === 'bluetooth', '#06b6d4');
+    styleActive(btnX, !!d && mode === 'xiaozhi', '#10b981');
+    styleActive(btnR, !!d && mode === 'recorder', rState === 'RECORDING' ? '#ef4444' : '#f59e0b');
+    styleActive(btnB, !!d && mode === 'bluetooth', '#06b6d4');
+
+    if (!clovaAppSwitchPending) {
+        setClovaModeButtonsDisabled(!d);
+        if (syncHint && d) {
+            const btTxt = (mode === 'bluetooth' && d.bluetooth_active) ? ' ? Bluetooth ON' : '';
+            syncHint.textContent = '? Sinkron dengan Clova: ' + modeLabel + btTxt;
+            syncHint.style.color = 'var(--app-text-muted)';
+        } else if (syncHint && !d) {
+            syncHint.textContent = 'Perangkat Clova offline ? mode terkunci.';
+            syncHint.style.color = 'var(--app-text-muted)';
+        }
+    }
 
     const used = Number((d && d.rec_used_bytes) || 0);
     const quota = Number((d && d.rec_quota_bytes) || CLOVA_REC_QUOTA_BYTES);
@@ -3532,14 +3615,13 @@ function renderClovaAppSwitcher(d) {
     }
     if (qText) qText.textContent = (used / 1000000).toFixed(2) + ' / ' + (quota / 1000000).toFixed(2) + ' MB';
 
-    const rState = (d && d.rec_state) ? String(d.rec_state).toUpperCase() : 'IDLE';
     if (recBadge) {
         recBadge.textContent = 'REC: ' + rState;
         recBadge.style.color = rState === 'RECORDING' ? '#ef4444' : '';
     }
     if (warnEl) {
         const w = (d && d.rec_warning) || '';
-        warnEl.textContent = w === 'quota_full' ? 'Kuota 9 MB penuh — hapus rekaman lama.' :
+        warnEl.textContent = w === 'quota_full' ? 'Kuota 9 MB penuh ? hapus rekaman lama.' :
             w === '95%' ? 'Peringatan akhir: kuota 95% (auto-stop sebentar lagi).' :
             w === '80%' ? 'Peringatan: kuota rekaman sudah 80%.' : '';
     }
@@ -3547,13 +3629,48 @@ function renderClovaAppSwitcher(d) {
 
 async function switchClovaAppMode(app) {
     if (!['xiaozhi', 'recorder', 'bluetooth'].includes(app)) return;
+    if (clovaAppSwitchPending) return;
     const d = activeDevice();
     if (!d) return setMsg('Perangkat Clova Anda sedang offline.', false);
-    setMsg('Mengganti mode ke ' + app + '...', true);
-    const res = await sendCommand({action: 'switch_app', app});
-    if (res && res.success) {
-        d.active_app = app;
-        renderClovaAppSwitcher(d);
+    const prevMode = resolveClovaActiveMode(d);
+    if (app === prevMode) return;
+
+    const syncHint = document.getElementById('clovaAppSyncHint');
+    clovaAppSwitchPending = true;
+    setClovaModeButtonsDisabled(true);
+    if (syncHint) {
+        syncHint.textContent = '? Menunggu konfirmasi Clova ke mode ' + app + '...';
+        syncHint.style.color = '#d97706';
+    }
+    setMsg('Meminta Clova pindah ke mode ' + app + '...', true);
+
+    try {
+        const res = await sendCommand({action: 'switch_app', app});
+        if (res && res.success && res.verified) {
+            d.active_app = app;
+            d.bluetooth_active = (app === 'bluetooth');
+            clovaAppSwitchPending = false;
+            renderClovaAppSwitcher(d);
+            if (syncHint) {
+                syncHint.textContent = '? Terkonfirmasi Clova: mode ' + app + (res.rtt_ms != null ? ' (' + res.rtt_ms + ' ms)' : '');
+                syncHint.style.color = '#10b981';
+            }
+        } else {
+            clovaAppSwitchPending = false;
+            renderClovaAppSwitcher(activeDevice());
+            const reason = (res && (res.ack_detail || res.message)) ? (res.ack_detail || res.message) : 'Clova tidak mengonfirmasi perubahan';
+            if (syncHint) {
+                syncHint.textContent = '? Gagal pindah (' + reason + ') ? tetap di ' + prevMode;
+                syncHint.style.color = '#ef4444';
+            }
+        }
+    } catch (e) {
+        clovaAppSwitchPending = false;
+        renderClovaAppSwitcher(activeDevice());
+        if (syncHint) {
+            syncHint.textContent = '? Gagal menghubungi Clova ? tetap di ' + prevMode;
+            syncHint.style.color = '#ef4444';
+        }
     }
 }
 
@@ -3561,7 +3678,7 @@ async function clovaRecStart() {
     const d = activeDevice();
     if (!d) return setMsg('Perangkat Clova Anda sedang offline.', false);
     const res = await sendCommand({action: 'record_start'});
-    if (res && res.success) {
+    if (res && res.success && res.verified) {
         d.active_app = 'recorder';
         d.rec_state = 'recording';
         renderClovaAppSwitcher(d);
@@ -3572,7 +3689,7 @@ async function clovaRecStop() {
     const d = activeDevice();
     if (!d) return setMsg('Perangkat Clova Anda sedang offline.', false);
     const res = await sendCommand({action: 'record_stop'});
-    if (res && res.success) {
+    if (res && res.success && res.verified) {
         d.rec_state = 'idle';
         renderClovaAppSwitcher(d);
     }
@@ -3635,7 +3752,7 @@ async function clovaRecDelete(filename) {
     if (!filename) return;
     if (!confirm('Hapus rekaman lokal "' + filename + '" dari Clova?')) return;
     const res = await sendCommand({action: 'record_delete', filename});
-    if (res && res.success) {
+    if (res && res.success && res.verified) {
         setTimeout(() => clovaRecList(), 350);
     }
 }
@@ -3643,8 +3760,5 @@ async function clovaRecDelete(filename) {
 document.addEventListener('DOMContentLoaded', () => {
     try { renderClovaAppSwitcher(typeof activeDevice === 'function' ? activeDevice() : null); } catch (e) {}
 });
-setInterval(() => {
-    try { renderClovaAppSwitcher(typeof activeDevice === 'function' ? activeDevice() : null); } catch (e) {}
-}, 3000);
 </script>
 {% endblock %}

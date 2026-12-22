@@ -48,6 +48,11 @@ type ClovaTelemetry struct {
 	MusicTitle      string `json:"music_title,omitempty"`
 	AudioMode       string `json:"audio_mode,omitempty"`
 	Transport       string `json:"transport,omitempty"`
+	ActiveApp       string `json:"active_app,omitempty"`
+	RecState        string `json:"rec_state,omitempty"`
+	RecUsedBytes    *int64 `json:"rec_used_bytes,omitempty"`
+	RecQuotaBytes   *int64 `json:"rec_quota_bytes,omitempty"`
+	RecWarning      string `json:"rec_warning,omitempty"`
 }
 
 // ConnectedDevice represents an active ESP32 or Clova ON+ board connection.
@@ -80,6 +85,11 @@ type ConnectedDevice struct {
 	MusicTitle      string    `json:"music_title,omitempty"`
 	AudioMode       string    `json:"audio_mode,omitempty"`
 	Transport       string    `json:"transport,omitempty"`
+	ActiveApp       string    `json:"active_app,omitempty"`
+	RecState        string    `json:"rec_state,omitempty"`
+	RecUsedBytes    int64     `json:"rec_used_bytes,omitempty"`
+	RecQuotaBytes   int64     `json:"rec_quota_bytes,omitempty"`
+	RecWarning      string    `json:"rec_warning,omitempty"`
 	StatusAt        time.Time `json:"status_at,omitempty"`
 	LastAckAt       time.Time `json:"last_ack_at,omitempty"`
 	TokenHash       string    `json:"-"`
@@ -257,6 +267,21 @@ func (h *DeviceHub) UpdateClovaTelemetry(ownerID int64, mac, cleanMAC string, t 
 	}
 	if t.Transport != "" {
 		dev.Transport = t.Transport
+	}
+	if t.ActiveApp == "xiaozhi" || t.ActiveApp == "recorder" || t.ActiveApp == "bluetooth" {
+		dev.ActiveApp = t.ActiveApp
+	}
+	if t.RecState != "" {
+		dev.RecState = t.RecState
+	}
+	if t.RecUsedBytes != nil {
+		dev.RecUsedBytes = *t.RecUsedBytes
+	}
+	if t.RecQuotaBytes != nil && *t.RecQuotaBytes > 0 {
+		dev.RecQuotaBytes = *t.RecQuotaBytes
+	}
+	if t.RecWarning != "" || t.RecUsedBytes != nil {
+		dev.RecWarning = t.RecWarning
 	}
 	dev.StatusAt = now
 	dev.LastPing = now
