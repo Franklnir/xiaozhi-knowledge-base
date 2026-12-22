@@ -216,6 +216,7 @@ def get_clova_yt_profiles() -> dict[str, Any]:
             loaded = {
                 "schema": 1,
                 "updated_at": updated_at,
+                "updated_by": str(raw.get("updated_by") or ""),
                 "etag": _compute_etag(profiles, updated_at),
                 "storage_backend": backend,
                 "profiles": profiles,
@@ -235,6 +236,7 @@ def get_clova_yt_profiles() -> dict[str, Any]:
                 loaded = {
                     "schema": 1,
                     "updated_at": updated_at,
+                    "updated_by": str(raw.get("updated_by") or ""),
                     "etag": _compute_etag(profiles, updated_at),
                     "storage_backend": f"s3:{bucket}",
                     "profiles": profiles,
@@ -253,6 +255,7 @@ def get_clova_yt_profiles() -> dict[str, Any]:
         loaded = {
             "schema": 1,
             "updated_at": updated_at,
+            "updated_by": "auto_ytdlp",
             "etag": _compute_etag(DEFAULT_YT_PROFILES, updated_at),
             "storage_backend": "builtin_default",
             "profiles": [dict(p) for p in DEFAULT_YT_PROFILES],
@@ -311,6 +314,7 @@ def save_clova_yt_profiles(
     result = {
         "schema": 1,
         "updated_at": updated_at,
+        "updated_by": payload_to_store["updated_by"],
         "etag": etag,
         "storage_backend": backend,
         "profiles": profiles,
@@ -319,3 +323,69 @@ def save_clova_yt_profiles(
     with _cache_lock:
         _mem_cache = dict(result)
     return dict(result)
+
+
+_YTDLP_CLIENT_KEY_MAP: dict[str, str] = {
+    "VISIONOS": "visionos",
+    "ANDROID": "android",
+    "IOS": "ios",
+}
+
+
+def sync_clova_yt_profiles_from_ytdlp(*, force: bool = False) -> dict[str, Any]:
+    """Safely refresh InnerTube clientVersion/userAgent from installed yt-dlp on startup.
+
+    Preserves manual Admin UI overrides (`updated_by` not in ('', 'auto_ytdlp', 'system'))
+    unless `force=True`, and skips all disk/S3 writes when already up to date.
+    """
+    try:
+        from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+    except Exception as exc:
+        logger.debug("yt_dlp INNERTUBE_CLIENTS unavailable: %s", exc)
+        return {"changed": False, "reason": "ytdlp_unavailable"}
+
+    current = get_clova_yt_profiles()
+    updated_by = str(current.get("updated_by") or "").strip().lower()
+    if not force and updated_by not in ("", "auto_ytdlp", "system"):
+        return {"changed": False, "reason": f"manual_override:{updated_by}"}
+
+    cur_profiles = [dict(p) for p in (current.get("profiles") or DEFAULT_YT_PROFILES)]
+    refreshed: list[dict[str, Any]] = []
+    changed_names: list[str] = []
+
+    for prof in cur_profiles:
+        pname = str(prof.get("name") or "").strip().upper()
+        yt_key = _YTDLP_CLIENT_KEY_MAP.get(pname)
+        entry = INNERTUBE_CLIENTS.get(yt_key) if yt_key else None
+        ctx_client = (entry or {}).get("INNERTUBE_CONTEXT", {}).get("client") if isinstance(entry, dict) else None
+        if isinstance(ctx_client, dict):
+            new_ver = str(ctx_client.get("clientVersion") or "").strip()
+            new_ua = str(ctx_client.get("userAgent") or "").strip()
+            if new_ver and new_ua and (new_ver != prof.get("version") or new_ua != prof.get("user_agent")):
+                new_prof = dict(prof)
+                new_cobj = dict(prof.get("client_obj") or {})
+                new_prof["version"] = new_ver
+                new_prof["user_agent"] = new_ua
+                new_cobj["clientVersion"] = new_ver
+                if "userAgent" in new_cobj or pname == "VISIONOS":
+                    new_cobj["userAgent"] = new_ua
+                if ctx_client.get("osVersion"):
+                    new_cobj["osVersion"] = str(ctx_client["osVersion"])
+                if ctx_client.get("androidSdkVersion"):
+                    new_cobj["androidSdkVersion"] = int(ctx_client["androidSdkVersion"])
+                new_prof["client_obj"] = new_cobj
+                refreshed.append(new_prof)
+                changed_names.append(f"{pname}:{new_ver}")
+                continue
+        refreshed.append(prof)
+
+    if not changed_names:
+        return {"changed": False, "reason": "up_to_date"}
+
+    saved = save_clova_yt_profiles(
+        refreshed,
+        admin_user={"username": "auto_ytdlp"},
+        request_id="startup-ytdlp-sync",
+    )
+    logger.info("Auto-synced Clova InnerTube profiles from yt-dlp: %s", ", ".join(changed_names))
+    return {"changed": True, "updated": changed_names, "etag": saved.get("etag", "")}

@@ -132,6 +132,13 @@ async def lifespan(app: FastAPI):
     # Record startup
     add_alert("info", "Application started successfully", "system")
 
+    # Lightweight one-shot sync of Clova Direct InnerTube profiles from installed yt-dlp (non-blocking)
+    try:
+        from xiaozhi.services.clova_yt_profiles import sync_clova_yt_profiles_from_ytdlp
+        asyncio.create_task(asyncio.to_thread(sync_clova_yt_profiles_from_ytdlp), name="clova-ytdlp-sync")
+    except Exception as exc:
+        logger.debug("Clova InnerTube startup sync skipped: %s", exc)
+
     loop_watch = asyncio.create_task(watch_event_loop(), name="event-loop-monitor")
     try:
         yield

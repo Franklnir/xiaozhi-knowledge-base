@@ -3,6 +3,10 @@ FROM python:3.11-slim AS builder
 WORKDIR /build
 COPY requirements-prod.txt requirements.txt
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+ARG YT_DEPS_REFRESH=0
+RUN if [ "$YT_DEPS_REFRESH" != "0" ]; then \
+        pip install --no-cache-dir --upgrade --prefix=/install yt-dlp youtube-transcript-api; \
+    fi
 
 FROM python:3.11-slim
 

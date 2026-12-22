@@ -4,6 +4,16 @@ on:
   push:
     branches: [main, verifikasi1, verifikasi-gochi1]
   pull_request:
+  schedule:
+    # Mingguan setiap Senin pukul 03:00 WIB (Minggu 20:00 UTC) untuk refresh yt-dlp & InnerTube
+    - cron: '0 20 * * 0'
+  workflow_dispatch:
+    inputs:
+      refresh_yt_deps:
+        description: 'Upgrade yt-dlp & youtube-transcript-api saat build'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -42,6 +52,9 @@ jobs:
           cache: pip
       - name: Install test dependencies
         run: python -m pip install -r requirements.txt pytest ruff
+      - name: Upgrade YouTube dependencies on scheduled or manual refresh
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_yt_deps != false)
+        run: python -m pip install --upgrade yt-dlp youtube-transcript-api
       - name: Check changed architecture modules
         run: |
           ruff check --select F821 xiaozhi/database xiaozhi/mcp xiaozhi/services/relay_matching.py xiaozhi/services/relay_control.py xiaozhi/services/sse_chat.py xiaozhi/services/sse_service.py xiaozhi/services/scraper_service.py xiaozhi/services/scraper_gateway.py xiaozhi/services/scraper_academic.py xiaozhi/services/scraper_html.py xiaozhi/services/scraper_papers.py xiaozhi/services/preset_approval_service.py xiaozhi/services/preset_storage.py xiaozhi/routers/api_v1_auth.py xiaozhi/routers/api_v1_chat.py xiaozhi/routers/mcp_endpoints.py xiaozhi/routers/admin.py xiaozhi/routers/admin_chat_memory.py xiaozhi/routers/admin_mcp.py xiaozhi/routers/relay_nyata.py xiaozhi/routers/relay_project_zip.py xiaozhi/core/request_id.py xiaozhi/core/utils.py xiaozhi/core/chat_text.py
@@ -89,7 +102,7 @@ jobs:
 
   build-and-push:
     needs: [quality-python, quality-go]
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -133,6 +146,8 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: |
+            YT_DEPS_REFRESH=${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_yt_deps != false)) && github.run_id || '0' }}
           cache-from: type=gha,scope=xiaozhi
           cache-to: type=gha,mode=max,scope=xiaozhi
 
