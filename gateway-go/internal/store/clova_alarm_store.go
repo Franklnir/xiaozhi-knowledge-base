@@ -42,11 +42,12 @@ func parseAlarmDaysCSV(csv string) []string {
 	return out
 }
 
-// GetOwnerAlarms fetches all saved alarm slots (1..6) for ownerID with transaction-local RLS context.
-func (s *ClovaAlarmStore) GetOwnerAlarms(ctx context.Context, ownerID int64) ([]ClovaAlarmSlot, error) {
+// GetOwnerAlarms fetches all saved alarm slots (1..6) strictly scoped by ownerID + device MAC.
+func (s *ClovaAlarmStore) GetOwnerAlarms(ctx context.Context, ownerID int64, mac string) ([]ClovaAlarmSlot, error) {
 	if s == nil || s.pool == nil || ownerID <= 0 {
 		return nil, nil
 	}
+	normMAC := NormalizeMAC(mac)
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("acquire conn error: %w", err)
@@ -72,9 +73,15 @@ func (s *ClovaAlarmStore) GetOwnerAlarms(ctx context.Context, ownerID int64) ([]
 		ctx,
 		`SELECT slot_no, enabled, COALESCE(label, ''), COALESCE(days_csv, ''), time_hhmm, preset_id, duration_sec, tz_offset_sec
 		 FROM public.clova_alarm_schedules
-		 WHERE owner_id = $1
+		 WHERE owner_id = $1 AND (
+		     mac = $2
+		     OR ($2 <> '' AND mac = '' AND NOT EXISTS (
+		         SELECT 1 FROM public.clova_alarm_schedules s2 WHERE s2.owner_id = $1 AND s2.mac <> ''
+		     ))
+		 )
 		 ORDER BY slot_no ASC`,
 		ownerID,
+		normMAC,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query clova_alarm_schedules error: %w", err)

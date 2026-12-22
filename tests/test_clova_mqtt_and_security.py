@@ -419,7 +419,7 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
         ),
     )
 
-    list_req = Request({"type": "http", "method": "GET", "path": "/api/clova/alarms", "headers": []})
+    list_req = Request({"type": "http", "method": "GET", "path": "/api/clova/alarms", "query_string": b"", "headers": []})
     list_resp = asyncio.run(clova_router.api_clova_alarms_list(list_req))
     assert list_resp.status_code == 200
     list_data = json.loads(list_resp.body)
@@ -475,6 +475,95 @@ def test_clova_hybrid_alarm_6_slots_conflict_and_routes(tmp_path, monkeypatch):
     assert put_data["synced"] is True
     assert len(synced_calls) == 1
     assert synced_calls[0] == (10, 6, "")
+
+
+def test_clova_voice_alarm_strict_per_device_and_slot_isolation(tmp_path, monkeypatch):
+    from xiaozhi.mcp import clova_tools
+    from xiaozhi.mcp.context import mcp_active_mac_ctx, mcp_active_slot_ctx
+
+    st = _make_store(tmp_path)
+    clova_a = "C0:84:7D:00:C8:20"
+    clova_b = "C0:84:7D:00:C8:21"
+    esp32_mac = "C4:9E:7E:3A:30:B4"
+
+    # Two Clova devices under same owner_id=10 have completely isolated 6-slot schedules
+    st.save_clova_alarm_slot(
+        10,
+        1,
+        {"enabled": True, "label": "Kamar A", "days": ["mon"], "time_hhmm": "07:00", "preset_id": "classic_bell", "duration_sec": 60},
+        mac=clova_a,
+    )
+    # Clova B CAN use the exact same Slot 1 Monday 07:00 independently
+    b_slots = st.save_clova_alarm_slot(
+        10,
+        1,
+        {"enabled": True, "label": "Kamar B", "days": ["mon"], "time_hhmm": "07:00", "preset_id": "siren_alert", "duration_sec": 90},
+        mac=clova_b,
+    )
+    assert b_slots[0]["label"] == "Kamar B"
+    assert st.list_clova_alarm_schedules(10, mac=clova_a)[0]["label"] == "Kamar A"
+
+    monkeypatch.setattr(
+        clova_tools,
+        "_gateway_get_clova_status",
+        lambda owner_id: {
+            "count": 2,
+            "devices": [
+                {"mac": clova_a, "online": True},
+                {"mac": clova_b, "online": True},
+            ],
+        },
+    )
+    synced = []
+    monkeypatch.setattr(
+        clova_tools,
+        "_gateway_sync_clova_alarms",
+        lambda oid, alarms, mac="", request_id="": (synced.append((oid, mac, len(alarms))) or {"success": True, "synced_devices": 1}),
+    )
+
+    # 1. Unbound slot (empty MAC) -> DENIED
+    t_slot = mcp_active_slot_ctx.set(2)
+    t_mac = mcp_active_mac_ctx.set("")
+    try:
+        res_unbound = clova_tools._handle_clova_alarm_mcp(10, st, "set", "slot=1, time=05:00, days=tiap hari", lambda *a, **kw: None)
+        assert res_unbound["success"] is False and res_unbound["denied"] is True
+    finally:
+        mcp_active_mac_ctx.reset(t_mac)
+        mcp_active_slot_ctx.reset(t_slot)
+
+    # 2. ESP32 slot (MAC C4:9E:7E:3A:30:B4) -> DENIED from modifying any Clova alarm
+    t_slot = mcp_active_slot_ctx.set(2)
+    t_mac = mcp_active_mac_ctx.set(esp32_mac)
+    try:
+        res_esp = clova_tools._handle_clova_alarm_mcp(10, st, "set", "slot=2, time=05:00", lambda *a, **kw: None)
+        assert res_esp["success"] is False and res_esp["denied"] is True
+    finally:
+        mcp_active_mac_ctx.reset(t_mac)
+        mcp_active_slot_ctx.reset(t_slot)
+
+    # 3. Clova A (Slot 1, MAC clova_a) sets Slot 2 via voice -> ONLY modifies & syncs clova_a (even if opts tries mac=clova_b!)
+    t_slot = mcp_active_slot_ctx.set(1)
+    t_mac = mcp_active_mac_ctx.set(clova_a)
+    try:
+        res_a = clova_tools._handle_clova_alarm_mcp(
+            10,
+            st,
+            "set",
+            f"slot=2, time=05:00, days=tiap hari, preset=melodi pagi, mac={clova_b}",
+            lambda *a, **kw: None,
+        )
+        assert res_a["success"] is True
+        assert res_a["mac"] == clova_a
+        assert res_a["slot"]["time_hhmm"] == "05:00"
+        assert res_a["slot"]["preset_id"] == "morning_chime"
+        assert len(res_a["slot"]["days"]) == 7
+        assert synced == [(10, clova_a, 6)]
+        # Clova B's Slot 2 must remain untouched (OFF)
+        assert st.list_clova_alarm_schedules(10, mac=clova_b)[1]["enabled"] is False
+    finally:
+        mcp_active_mac_ctx.reset(t_mac)
+        mcp_active_slot_ctx.reset(t_slot)
+
 
 
 

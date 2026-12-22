@@ -22,7 +22,7 @@ type fakeClovaAlarmSyncer struct {
 	alarms []store.ClovaAlarmSlot
 }
 
-func (f *fakeClovaAlarmSyncer) GetOwnerAlarms(_ context.Context, _ int64) ([]store.ClovaAlarmSlot, error) {
+func (f *fakeClovaAlarmSyncer) GetOwnerAlarms(_ context.Context, _ int64, _ string) ([]store.ClovaAlarmSlot, error) {
 	return f.alarms, nil
 }
 

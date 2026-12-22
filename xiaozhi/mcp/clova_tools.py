@@ -6,7 +6,12 @@ import os
 import urllib.error
 import urllib.request
 
-from xiaozhi.mcp.context import mcp_active_owner_ctx
+from xiaozhi.core.utils import normalize_mac_address
+from xiaozhi.mcp.context import (
+    mcp_active_mac_ctx,
+    mcp_active_owner_ctx,
+    mcp_active_slot_ctx,
+)
 
 logger = logging.getLogger("xiaozhi.mcp.clova")
 
@@ -156,6 +161,254 @@ def _gateway_sync_clova_alarms(owner_id: int, alarms: list[dict], mac: str = "",
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+_INDONESIAN_DAY_ALIASES = {
+    "mon": "mon", "sen": "mon", "senin": "mon", "monday": "mon",
+    "tue": "tue", "sel": "tue", "selasa": "tue", "tuesday": "tue",
+    "wed": "wed", "rab": "wed", "rabu": "wed", "wednesday": "wed",
+    "thu": "thu", "kam": "thu", "kamis": "thu", "thursday": "thu",
+    "fri": "fri", "jum": "fri", "jumat": "fri", "jum'at": "fri", "friday": "fri",
+    "sat": "sat", "sab": "sat", "sabtu": "sat", "saturday": "sat",
+    "sun": "sun", "min": "sun", "minggu": "sun", "ahad": "sun", "sunday": "sun",
+}
+_PRESET_NAME_ALIASES = {
+    "classic_bell": "classic_bell", "klasik": "classic_bell", "bel klasik": "classic_bell", "bel": "classic_bell",
+    "digital_beep": "digital_beep", "beep": "digital_beep", "beep digital": "digital_beep", "digital": "digital_beep",
+    "morning_chime": "morning_chime", "melodi pagi": "morning_chime", "pagi": "morning_chime", "melodi": "morning_chime",
+    "siren_alert": "siren_alert", "sirine": "siren_alert", "sirine darurat": "siren_alert", "darurat": "siren_alert",
+    "doorbell_dingdong": "doorbell_dingdong", "bel panggil": "doorbell_dingdong", "dingdong": "doorbell_dingdong", "panggil": "doorbell_dingdong",
+    "mosque_chime": "mosque_chime", "chime": "mosque_chime", "chime pengingat": "mosque_chime", "pengingat": "mosque_chime", "masjid": "mosque_chime",
+}
+
+
+def _clean_mac_hex(mac: str) -> str:
+    return "".join(ch for ch in (mac or "").lower() if ch in "0123456789abcdef")
+
+
+def _resolve_strict_caller_clova_mac(owner_id: int, store) -> tuple[str, dict | None, str]:
+    """Strictly resolve ONLY the active MCP slot's bound Clova MAC.
+
+    Prevents any ESP32 slot or a different Clova slot from reading or modifying another Clova's alarms.
+    """
+    active_slot = int(mcp_active_slot_ctx.get() or 1)
+    caller_mac = normalize_mac_address(mcp_active_mac_ctx.get() or "") or ""
+    if not caller_mac and store is not None and hasattr(store, "get_xiaozhi_token_info"):
+        try:
+            tok = store.get_xiaozhi_token_info(owner_id, slot=active_slot) or {}
+            caller_mac = normalize_mac_address(tok.get("board_mac") or "") or ""
+        except Exception:
+            caller_mac = ""
+
+    if not caller_mac:
+        return (
+            "",
+            None,
+            f"Slot MCP {active_slot} belum terikat ke MAC Clova tertentu. Kunci MAC board Clova pada slot ini agar tidak dapat mengatur alarm Clova di slot lain.",
+        )
+
+    try:
+        data = _gateway_get_clova_status(owner_id)
+    except Exception:
+        return "", None, "Gateway Clova tidak dapat dihubungi untuk memverifikasi perangkat."
+
+    devices = [d for d in (data.get("devices") or []) if d.get("online", True)]
+    caller_hex = _clean_mac_hex(caller_mac)
+    for dev in devices:
+        dev_mac = normalize_mac_address(dev.get("mac") or "") or ""
+        if dev_mac and _clean_mac_hex(dev_mac) == caller_hex:
+            return dev_mac, dev, ""
+
+    return (
+        "",
+        None,
+        f"Akses ditolak: perangkat pada Slot MCP {active_slot} ({caller_mac}) bukan Clova ON+ online milik slot ini. Clova hanya bisa mengatur alarm miliknya sendiri.",
+    )
+
+
+def _normalize_alarm_time_str(raw: str) -> str:
+    s = (raw or "").strip().replace(".", ":")
+    if ":" not in s and len(s) == 4 and s.isdigit():
+        s = f"{s[:2]}:{s[2:]}"
+    parts = s.split(":")
+    if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+        return f"{int(parts[0]):02d}:{int(parts[1]):02d}"
+    return s
+
+
+def _parse_alarm_days_expr(val) -> list[str] | None:
+    if val is None:
+        return None
+    if isinstance(val, (list, tuple)):
+        tokens = [str(x).strip().lower() for x in val if str(x).strip()]
+    else:
+        raw = str(val).strip().lower()
+        if not raw:
+            return None
+        if raw in ("all", "semua", "semua hari", "tiap hari", "setiap hari", "daily"):
+            return ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        if raw in ("weekday", "weekdays", "hari kerja", "kerja"):
+            return ["mon", "tue", "wed", "thu", "fri"]
+        if raw in ("weekend", "akhir pekan", "libur"):
+            return ["sat", "sun"]
+        tokens = [t.strip() for t in raw.replace(";", ",").replace(" ", ",").split(",") if t.strip()]
+    out = []
+    for t in tokens:
+        mapped = _INDONESIAN_DAY_ALIASES.get(t)
+        if mapped and mapped not in out:
+            out.append(mapped)
+    return out or None
+
+
+def _parse_alarm_duration_sec(val) -> int | None:
+    if val is None or val == "":
+        return None
+    if isinstance(val, (int, float)):
+        return int(val)
+    raw = str(val).strip().lower()
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if not digits:
+        return None
+    num = int(digits)
+    if "menit" in raw or "mnt" in raw or raw.endswith("m"):
+        return num * 60
+    return num
+
+
+def _parse_clova_alarm_opts(opts: str) -> dict:
+    raw = (opts or "").strip()
+    if not raw:
+        return {}
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    out: dict = {}
+    for part in raw.replace(";", ",").split(","):
+        if "=" not in part:
+            if part.strip().isdigit() and "slot_no" not in out:
+                out["slot_no"] = int(part.strip())
+            continue
+        k, v = [p.strip() for p in part.split("=", 1)]
+        kl = k.lower()
+        if kl in ("slot", "slot_no", "no"):
+            try:
+                out["slot_no"] = int(v)
+            except ValueError:
+                pass
+        elif kl in ("time", "time_hhmm", "jam", "waktu"):
+            out["time_hhmm"] = _normalize_alarm_time_str(v)
+        elif kl in ("days", "hari"):
+            out["days"] = v
+        elif kl in ("preset", "preset_id", "suara", "nada"):
+            out["preset_id"] = v
+        elif kl in ("duration", "duration_sec", "durasi"):
+            out["duration_sec"] = v
+        elif kl in ("enabled", "aktif", "status"):
+            out["enabled"] = v.lower() in ("1", "true", "yes", "on", "ya", "aktif", "nyala")
+        elif kl in ("label", "nama", "catatan"):
+            out["label"] = v
+    return out
+
+
+def _handle_clova_alarm_mcp(owner_id: int, store, sub_action: str, opts: str, record_mcp_tool_history) -> dict:
+    caller_mac, _, err_msg = _resolve_strict_caller_clova_mac(owner_id, store)
+    if err_msg:
+        return {"success": False, "denied": True, "message": err_msg}
+
+    act = (sub_action or "list").strip().lower()
+    if act == "stop":
+        try:
+            _gateway_send_clova_payload(owner_id, {"mac": caller_mac, "action": "audio_stop", "wait_ack": False})
+            resp = {"success": True, "mac": caller_mac, "message": f"Bunyi alarm di Clova ({caller_mac}) dihentikan."}
+            record_mcp_tool_history(owner_id, "clova_device", "alarm_stop", {"mac": caller_mac}, resp)
+            return resp
+        except Exception:
+            return {"success": False, "message": "Gagal menghentikan bunyi alarm di Clova."}
+
+    if act in ("list", "info", "status"):
+        slots = store.list_clova_alarm_schedules(owner_id, mac=caller_mac)
+        active = [s for s in slots if s.get("enabled")]
+        if not active:
+            summary = f"Clova ({caller_mac}) memiliki 6 slot alarm, semuanya saat ini OFF (belum ada yang aktif)."
+        else:
+            items = [f"Slot {s['slot_no']} {s['time_hhmm']} WIB ({s['preset_label']})" for s in active]
+            summary = f"Alarm aktif di Clova ({caller_mac}): " + "; ".join(items) + "."
+        resp = {"success": True, "mac": caller_mac, "alarms": slots, "message": summary}
+        record_mcp_tool_history(owner_id, "clova_device", "alarm_list", {"mac": caller_mac}, resp)
+        return resp
+
+    parsed = _parse_clova_alarm_opts(opts)
+    slot_no = int(parsed.get("slot_no") or parsed.get("slot") or 1)
+    if slot_no < 1 or slot_no > 6:
+        return {"success": False, "message": "Slot alarm harus antara 1 sampai 6."}
+
+    existing_slots = store.list_clova_alarm_schedules(owner_id, mac=caller_mac)
+    cur_slot = next((s for s in existing_slots if int(s["slot_no"]) == slot_no), {})
+
+    raw_preset = str(parsed.get("preset_id") or parsed.get("preset") or cur_slot.get("preset_id") or "classic_bell").strip().lower()
+    preset_id = _PRESET_NAME_ALIASES.get(raw_preset, raw_preset)
+
+    days_parsed = _parse_alarm_days_expr(parsed.get("days"))
+    if days_parsed is None:
+        days_parsed = cur_slot.get("days") or ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+    dur_parsed = _parse_alarm_duration_sec(parsed.get("duration_sec") if "duration_sec" in parsed else parsed.get("duration"))
+    if dur_parsed is None:
+        dur_parsed = int(cur_slot.get("duration_sec") or 60)
+
+    time_raw = parsed.get("time_hhmm") or parsed.get("time") or cur_slot.get("time_hhmm") or "07:00"
+    time_hhmm = _normalize_alarm_time_str(str(time_raw))
+
+    if act in ("off", "disable"):
+        enabled_val = False
+    elif act in ("on", "enable"):
+        enabled_val = True
+    elif act == "toggle" and "enabled" not in parsed:
+        enabled_val = not bool(cur_slot.get("enabled"))
+    elif "enabled" in parsed:
+        enabled_val = bool(parsed["enabled"])
+    else:
+        enabled_val = True
+
+    payload = {
+        "enabled": enabled_val,
+        "label": str(parsed.get("label") if "label" in parsed else cur_slot.get("label") or f"Alarm {slot_no}"),
+        "days": days_parsed,
+        "time_hhmm": time_hhmm,
+        "preset_id": preset_id,
+        "duration_sec": dur_parsed,
+    }
+
+    from xiaozhi.database.clova_alarms import ClovaAlarmConflictError
+
+    try:
+        updated_slots = store.save_clova_alarm_slot(owner_id, slot_no, payload, mac=caller_mac)
+    except ClovaAlarmConflictError as exc:
+        return {"success": False, "conflict": True, "mac": caller_mac, "message": str(exc)}
+    except ValueError as exc:
+        return {"success": False, "mac": caller_mac, "message": str(exc)}
+
+    synced_devices = 0
+    try:
+        sync_res = _gateway_sync_clova_alarms(owner_id, updated_slots, mac=caller_mac)
+        synced_devices = int(sync_res.get("synced_devices") or 0)
+    except Exception as exc:
+        logger.warning("clova_device alarm sync failed owner=%s mac=%s: %s", owner_id, caller_mac, exc)
+
+    saved_row = next((s for s in updated_slots if int(s["slot_no"]) == slot_no), {})
+    st_txt = "AKTIF" if saved_row.get("enabled") else "NONAKTIF"
+    msg = (
+        f"Alarm Slot {slot_no} di Clova ({caller_mac}) disimpan ({st_txt}): "
+        f"{saved_row.get('time_hhmm')} WIB, suara {saved_row.get('preset_label')}, durasi {saved_row.get('duration_sec')} detik"
+        + (" — sudah disinkronkan ke speaker." if synced_devices > 0 else ".")
+    )
+    resp = {"success": True, "mac": caller_mac, "slot": saved_row, "synced": synced_devices > 0, "message": msg}
+    record_mcp_tool_history(owner_id, "clova_device", f"alarm_{act}", {"mac": caller_mac, "slot_no": slot_no, **payload}, resp)
+    return resp
+
+
 def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
     """Parse flexible opts string (JSON, key=val, track number, or title query)."""
     raw = (opts or "").strip()
@@ -202,7 +455,7 @@ def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
-        """Clova: info/musik, claim, reset_wifi, playlist_* (repeat)."""
+        """Clova: info/musik, claim, reset_wifi, playlist_*, alarm_list/alarm_set/alarm_on/alarm_off/alarm_stop."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
@@ -211,6 +464,11 @@ def register_clova_tools(mcp_server, store, record_mcp_tool_history):
             return _handle_claim_clova(owner_id, confirmed, record_mcp_tool_history)
         if act == "reset_wifi":
             return _handle_reset_clova(owner_id, confirmed, record_mcp_tool_history)
+        if act.startswith("alarm_"):
+            sub = act[len("alarm_"):]
+            return _handle_clova_alarm_mcp(owner_id, store, sub, opts, record_mcp_tool_history)
+        if act == "alarm":
+            return _handle_clova_alarm_mcp(owner_id, store, "list", opts, record_mcp_tool_history)
         if act.startswith("playlist_"):
             sub = act[len("playlist_"):]
             track_number, query, shuffle, repeat_count = _parse_clova_playlist_opts(opts)

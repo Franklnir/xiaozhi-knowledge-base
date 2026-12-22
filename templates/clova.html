@@ -1982,6 +1982,7 @@ function onSelectClovaDevice() {
     clovaState.selectedMac = sel ? sel.value : '';
     renderSelectedDevice();
     fetchClovaLogs();
+    if (typeof fetchClovaAlarmsForSelectedDevice === 'function') fetchClovaAlarmsForSelectedDevice();
 }
 async function refreshClovaStatus() {
     try {
@@ -2169,10 +2170,24 @@ let alarmEditorDays = new Set();
 let alarmEditorPreset = 'classic_bell';
 let selectedAlarmPreset = 'classic_bell';
 
+async function fetchClovaAlarmsForSelectedDevice() {
+    try {
+        const d = activeDevice();
+        const mac = d ? d.mac : (clovaState.selectedMac || '');
+        const q = mac ? ('?mac=' + encodeURIComponent(mac)) : '';
+        const r = await fetch('/api/clova/alarms' + q, {credentials: 'same-origin'});
+        const j = await r.json();
+        if (r.ok && j.success && Array.isArray(j.alarms)) {
+            clovaState.alarmSchedules = j.alarms;
+            renderAlarmSlots();
+        }
+    } catch (e) {}
+}
 function openClovaAlarmOverlay() {
     const ov = document.getElementById('clovaAlarmOverlay');
     if (ov) ov.classList.add('is-open');
     renderAlarmSlots();
+    fetchClovaAlarmsForSelectedDevice();
 }
 function closeClovaAlarmOverlay() {
     const ov = document.getElementById('clovaAlarmOverlay');

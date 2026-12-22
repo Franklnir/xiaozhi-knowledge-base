@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List
 
-from xiaozhi.core.utils import utc_now
+from xiaozhi.core.utils import normalize_mac_address, utc_now
 from xiaozhi.services.clova_alarm_service import CLOVA_ALARM_PRESETS, get_clova_alarm_preset
 
 CLOVA_ALARM_MAX_SLOTS = 6
@@ -47,6 +47,13 @@ def parse_alarm_days(raw_days: Any) -> List[str]:
     if unknown:
         raise ValueError(f"Nama hari tidak dikenal: {', '.join(sorted(unknown))}")
     return [d for d in CLOVA_ALARM_DAYS if d in seen]
+
+
+def _clean_alarm_mac(mac: str) -> str:
+    raw = (mac or "").strip()
+    if not raw:
+        return ""
+    return normalize_mac_address(raw) or ""
 
 
 def _fmt_ts(val: Any) -> str:
@@ -207,6 +214,7 @@ class SQLiteClovaAlarmMixin:
                 CREATE TABLE IF NOT EXISTS clova_alarm_schedules (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    mac TEXT NOT NULL DEFAULT '',
                     slot_no INTEGER NOT NULL CHECK (slot_no BETWEEN 1 AND 6),
                     enabled INTEGER NOT NULL DEFAULT 0,
                     label TEXT NOT NULL DEFAULT '',
@@ -216,29 +224,76 @@ class SQLiteClovaAlarmMixin:
                     duration_sec INTEGER NOT NULL DEFAULT 60 CHECK (duration_sec BETWEEN 5 AND 300),
                     tz_offset_sec INTEGER NOT NULL DEFAULT 25200,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE (owner_id, slot_no)
+                    UNIQUE (owner_id, mac, slot_no)
                 )
                 """
             )
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(clova_alarm_schedules)").fetchall()}
+            if "mac" not in cols:
+                conn.executescript(
+                    """
+                    CREATE TABLE clova_alarm_schedules_v2 (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        mac TEXT NOT NULL DEFAULT '',
+                        slot_no INTEGER NOT NULL CHECK (slot_no BETWEEN 1 AND 6),
+                        enabled INTEGER NOT NULL DEFAULT 0,
+                        label TEXT NOT NULL DEFAULT '',
+                        days_csv TEXT NOT NULL DEFAULT 'mon,tue,wed,thu,fri,sat,sun',
+                        time_hhmm TEXT NOT NULL DEFAULT '07:00',
+                        preset_id TEXT NOT NULL DEFAULT 'classic_bell',
+                        duration_sec INTEGER NOT NULL DEFAULT 60 CHECK (duration_sec BETWEEN 5 AND 300),
+                        tz_offset_sec INTEGER NOT NULL DEFAULT 25200,
+                        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE (owner_id, mac, slot_no)
+                    );
+                    INSERT INTO clova_alarm_schedules_v2
+                        (id, owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
+                    SELECT id, owner_id, '', slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                    FROM clova_alarm_schedules;
+                    DROP TABLE clova_alarm_schedules;
+                    ALTER TABLE clova_alarm_schedules_v2 RENAME TO clova_alarm_schedules;
+                    """
+                )
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_clova_alarm_owner ON clova_alarm_schedules(owner_id, enabled)"
+                "CREATE INDEX IF NOT EXISTS idx_clova_alarm_owner_mac ON clova_alarm_schedules(owner_id, mac, enabled)"
             )
 
-    def list_clova_alarm_schedules(self, owner_id: int) -> List[Dict[str, Any]]:
+    def list_clova_alarm_schedules(self, owner_id: int, mac: str = "") -> List[Dict[str, Any]]:
         oid = int(owner_id)
-        rows = self._get_conn().execute(
+        norm_mac = _clean_alarm_mac(mac)
+        conn = self._get_conn()
+        rows = conn.execute(
             """
             SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
             FROM clova_alarm_schedules
-            WHERE owner_id = ?
+            WHERE owner_id = ? AND mac = ?
             ORDER BY slot_no ASC
             """,
-            (oid,),
+            (oid, norm_mac),
         ).fetchall()
+        if norm_mac and not rows:
+            has_named = conn.execute(
+                "SELECT 1 FROM clova_alarm_schedules WHERE owner_id = ? AND mac <> '' LIMIT 1",
+                (oid,),
+            ).fetchone()
+            if not has_named:
+                rows = conn.execute(
+                    """
+                    SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                    FROM clova_alarm_schedules
+                    WHERE owner_id = ? AND mac = ''
+                    ORDER BY slot_no ASC
+                    """,
+                    (oid,),
+                ).fetchall()
         return _build_full_alarm_slots([dict(r) for r in rows])
 
-    def save_clova_alarm_slot(self, owner_id: int, slot_no: int, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def save_clova_alarm_slot(
+        self, owner_id: int, slot_no: int, payload: Dict[str, Any], mac: str = ""
+    ) -> List[Dict[str, Any]]:
         oid = int(owner_id)
+        norm_mac = _clean_alarm_mac(mac)
         norm = normalize_alarm_slot_input(
             slot_no,
             enabled=payload.get("enabled", False),
@@ -252,9 +307,19 @@ class SQLiteClovaAlarmMixin:
         conn = self._get_conn()
         now = utc_now()
         with conn:
+            if norm_mac:
+                has_any_named = conn.execute(
+                    "SELECT 1 FROM clova_alarm_schedules WHERE owner_id = ? AND mac <> '' LIMIT 1",
+                    (oid,),
+                ).fetchone()
+                if not has_any_named:
+                    conn.execute(
+                        "UPDATE clova_alarm_schedules SET mac = ? WHERE owner_id = ? AND mac = ''",
+                        (norm_mac, oid),
+                    )
             existing = conn.execute(
-                "SELECT slot_no, enabled, days_csv, time_hhmm FROM clova_alarm_schedules WHERE owner_id = ?",
-                (oid,),
+                "SELECT slot_no, enabled, days_csv, time_hhmm FROM clova_alarm_schedules WHERE owner_id = ? AND mac = ?",
+                (oid, norm_mac),
             ).fetchall()
             check_clova_alarm_day_conflict(
                 [dict(r) for r in existing],
@@ -266,9 +331,9 @@ class SQLiteClovaAlarmMixin:
             conn.execute(
                 """
                 INSERT INTO clova_alarm_schedules
-                    (owner_id, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(owner_id, slot_no) DO UPDATE SET
+                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(owner_id, mac, slot_no) DO UPDATE SET
                     enabled = excluded.enabled,
                     label = excluded.label,
                     days_csv = excluded.days_csv,
@@ -280,6 +345,7 @@ class SQLiteClovaAlarmMixin:
                 """,
                 (
                     oid,
+                    norm_mac,
                     norm["slot_no"],
                     1 if norm["enabled"] else 0,
                     norm["label"],
@@ -291,26 +357,45 @@ class SQLiteClovaAlarmMixin:
                     now,
                 ),
             )
-        return self.list_clova_alarm_schedules(oid)
+        return self.list_clova_alarm_schedules(oid, mac=norm_mac)
 
 
 class PostgresClovaAlarmMixin:
-    def list_clova_alarm_schedules(self, owner_id: int) -> List[Dict[str, Any]]:
+    def list_clova_alarm_schedules(self, owner_id: int, mac: str = "") -> List[Dict[str, Any]]:
         oid = int(owner_id)
+        norm_mac = _clean_alarm_mac(mac)
         with self._get_resource_conn(oid) as conn:
             rows = conn.execute(
                 """
                 SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
                 FROM public.clova_alarm_schedules
-                WHERE owner_id = %s
+                WHERE owner_id = %s AND mac = %s
                 ORDER BY slot_no ASC
                 """,
-                (oid,),
+                (oid, norm_mac),
             ).fetchall()
+            if norm_mac and not rows:
+                has_named = conn.execute(
+                    "SELECT 1 FROM public.clova_alarm_schedules WHERE owner_id = %s AND mac <> '' LIMIT 1",
+                    (oid,),
+                ).fetchone()
+                if not has_named:
+                    rows = conn.execute(
+                        """
+                        SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                        FROM public.clova_alarm_schedules
+                        WHERE owner_id = %s AND mac = ''
+                        ORDER BY slot_no ASC
+                        """,
+                        (oid,),
+                    ).fetchall()
         return _build_full_alarm_slots(rows)
 
-    def save_clova_alarm_slot(self, owner_id: int, slot_no: int, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def save_clova_alarm_slot(
+        self, owner_id: int, slot_no: int, payload: Dict[str, Any], mac: str = ""
+    ) -> List[Dict[str, Any]]:
         oid = int(owner_id)
+        norm_mac = _clean_alarm_mac(mac)
         norm = normalize_alarm_slot_input(
             slot_no,
             enabled=payload.get("enabled", False),
@@ -322,14 +407,24 @@ class PostgresClovaAlarmMixin:
             tz_offset_sec=payload.get("tz_offset_sec", CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC),
         )
         with self._get_resource_conn(oid) as conn:
+            if norm_mac:
+                has_any_named = conn.execute(
+                    "SELECT 1 FROM public.clova_alarm_schedules WHERE owner_id = %s AND mac <> '' LIMIT 1",
+                    (oid,),
+                ).fetchone()
+                if not has_any_named:
+                    conn.execute(
+                        "UPDATE public.clova_alarm_schedules SET mac = %s WHERE owner_id = %s AND mac = ''",
+                        (norm_mac, oid),
+                    )
             existing = conn.execute(
                 """
                 SELECT slot_no, enabled, days_csv, time_hhmm
                 FROM public.clova_alarm_schedules
-                WHERE owner_id = %s
+                WHERE owner_id = %s AND mac = %s
                 FOR UPDATE
                 """,
-                (oid,),
+                (oid, norm_mac),
             ).fetchall()
             check_clova_alarm_day_conflict(
                 existing,
@@ -341,9 +436,9 @@ class PostgresClovaAlarmMixin:
             conn.execute(
                 """
                 INSERT INTO public.clova_alarm_schedules
-                    (owner_id, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                ON CONFLICT (owner_id, slot_no) DO UPDATE SET
+                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (owner_id, mac, slot_no) DO UPDATE SET
                     enabled = EXCLUDED.enabled,
                     label = EXCLUDED.label,
                     days_csv = EXCLUDED.days_csv,
@@ -355,6 +450,7 @@ class PostgresClovaAlarmMixin:
                 """,
                 (
                     oid,
+                    norm_mac,
                     norm["slot_no"],
                     norm["enabled"],
                     norm["label"],
@@ -366,4 +462,4 @@ class PostgresClovaAlarmMixin:
                 ),
             )
             conn.commit()
-        return self.list_clova_alarm_schedules(oid)
+        return self.list_clova_alarm_schedules(oid, mac=norm_mac)

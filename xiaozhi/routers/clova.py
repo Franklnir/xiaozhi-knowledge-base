@@ -196,8 +196,9 @@ async def clova_page(request: Request):
     except Exception as exc:
         logger.warning("[%s] list_clova_mqtt_tokens failed for owner=%s: %s", req_id, user["id"], exc)
     alarm_schedules = []
+    default_alarm_mac = (snap["devices"][0].get("mac") or "") if snap.get("devices") else ""
     try:
-        alarm_schedules = get_store().list_clova_alarm_schedules(user["id"])
+        alarm_schedules = get_store().list_clova_alarm_schedules(user["id"], mac=default_alarm_mac)
     except Exception as exc:
         logger.warning("[%s] list_clova_alarm_schedules failed for owner=%s: %s", req_id, user["id"], exc)
     return render(
@@ -1035,15 +1036,33 @@ async def api_clova_alarm_play(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
 
 
+def _resolve_owner_clova_mac_for_alarm(owner_id: int, requested_mac: str = "", request_id: str = "") -> str:
+    from xiaozhi.core.utils import normalize_mac_address
+
+    norm = normalize_mac_address((requested_mac or "").strip()) or ""
+    if norm:
+        return norm
+    try:
+        res = _gateway_get_clova_status(owner_id, request_id=request_id)
+        devs = res.get("devices") or []
+        if devs:
+            return normalize_mac_address(devs[0].get("mac") or "") or ""
+    except Exception:
+        pass
+    return ""
+
+
 @router.get("/api/clova/alarms")
 async def api_clova_alarms_list(request: Request):
-    """Return owner-scoped 6-slot alarm schedules for Clova ON+."""
+    """Return owner+device-scoped 6-slot alarm schedules for Clova ON+."""
     user = require_user(request)
     req_id = _req_id(request)
-    alarms = get_store().list_clova_alarm_schedules(user["id"])
+    mac = _resolve_owner_clova_mac_for_alarm(user["id"], request.query_params.get("mac") or "", request_id=req_id)
+    alarms = get_store().list_clova_alarm_schedules(user["id"], mac=mac)
     return JSONResponse({
         "success": True,
         "request_id": req_id,
+        "mac": mac,
         "max_slots": CLOVA_ALARM_MAX_SLOTS,
         "max_duration_sec": CLOVA_ALARM_MAX_DURATION_SEC,
         "days": list(CLOVA_ALARM_DAYS),
@@ -1054,7 +1073,7 @@ async def api_clova_alarms_list(request: Request):
 
 @router.put("/api/clova/alarms/{slot_no}")
 async def api_clova_alarm_save(slot_no: int, request: Request):
-    """Create or update one of the 6 Clova ON+ alarm slots, enforce 1-active-alarm-per-day, and push WSS sync."""
+    """Create or update one of the 6 Clova ON+ alarm slots scoped by owner+MAC and push WSS sync."""
     user = require_user(request)
     req_id = _req_id(request)
     try:
@@ -1064,8 +1083,9 @@ async def api_clova_alarm_save(slot_no: int, request: Request):
     except Exception:
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
+    target_mac = _resolve_owner_clova_mac_for_alarm(user["id"], str(body.get("mac") or ""), request_id=req_id)
     try:
-        alarms = get_store().save_clova_alarm_slot(user["id"], slot_no, body)
+        alarms = get_store().save_clova_alarm_slot(user["id"], slot_no, body, mac=target_mac)
     except ClovaAlarmConflictError as exc:
         return JSONResponse(
             {"success": False, "conflict": True, "request_id": req_id, "message": str(exc)},
@@ -1083,7 +1103,7 @@ async def api_clova_alarm_save(slot_no: int, request: Request):
         res = _gateway_sync_clova_alarms(
             user["id"],
             alarms,
-            mac=str(body.get("mac") or "").strip(),
+            mac=target_mac,
             request_id=req_id,
         )
         synced_devices = int(res.get("synced_devices") or 0)

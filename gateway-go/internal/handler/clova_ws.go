@@ -111,7 +111,7 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 		go func(oid int64, targetMAC string) {
 			sCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			alarms, err := h.alarmStore.GetOwnerAlarms(sCtx, oid)
+			alarms, err := h.alarmStore.GetOwnerAlarms(sCtx, oid, targetMAC)
 			if err != nil {
 				log.Printf("[%s] [CLOVA-ALARM] Failed initial alarm load owner=%d: %v", reqID, oid, err)
 				return

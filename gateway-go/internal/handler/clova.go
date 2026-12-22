@@ -21,9 +21,9 @@ type ClovaMQTTPublisher interface {
 	PublishClovaCommand(ownerID int64, mac string, payload []byte) error
 }
 
-// ClovaAlarmSyncer loads owner-scoped alarm schedules for zero-polling WSS sync.
+// ClovaAlarmSyncer loads owner+device-scoped alarm schedules for zero-polling WSS sync.
 type ClovaAlarmSyncer interface {
-	GetOwnerAlarms(ctx context.Context, ownerID int64) ([]store.ClovaAlarmSlot, error)
+	GetOwnerAlarms(ctx context.Context, ownerID int64, mac string) ([]store.ClovaAlarmSlot, error)
 }
 
 // ClovaHandler exposes tenant-scoped internal endpoints for Clova ON+ telemetry and commands.
@@ -777,15 +777,15 @@ func (h *ClovaHandler) HandleClovaAlarmSync(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	targetMAC := store.NormalizeMAC(req.MAC)
 	alarms := req.Alarms
 	if len(alarms) == 0 && h.alarmStore != nil {
-		if loaded, err := h.alarmStore.GetOwnerAlarms(r.Context(), req.OwnerID); err == nil {
+		if loaded, err := h.alarmStore.GetOwnerAlarms(r.Context(), req.OwnerID, targetMAC); err == nil {
 			alarms = loaded
 		}
 	}
 	syncBytes := buildClovaAlarmSyncPayload(alarms, reqID)
 
-	targetMAC := store.NormalizeMAC(req.MAC)
 	devs := h.deviceHub.ListByOwner(req.OwnerID, "clova")
 	syncedCount := 0
 	for _, d := range devs {
