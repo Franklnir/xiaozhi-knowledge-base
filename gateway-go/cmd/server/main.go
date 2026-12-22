@@ -4,8 +4,10 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -83,7 +85,7 @@ func main() {
 	r.Use(requestid.Middleware)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)
+	r.Use(middleware.RequestLogger(&sanitizedLogFormatter{}))
 	r.Use(middleware.Recoverer)
 
 	// CORS configuration
@@ -178,4 +180,76 @@ func main() {
 		log.Printf("[ERROR] Server forced to shutdown: %v", err)
 	}
 	log.Println("[SHUTDOWN] Gateway stopped cleanly.")
+}
+
+// sanitizedLogFormatter mirrors chi's default request logger while masking
+// sensitive query parameters (e.g. token=...) strictly in the logged string.
+type sanitizedLogFormatter struct{}
+
+func (f *sanitizedLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return &sanitizedLogEntry{
+		method:     r.Method,
+		scheme:     scheme,
+		host:       r.Host,
+		requestURI: redactSensitiveQuery(r.RequestURI),
+		proto:      r.Proto,
+		remoteAddr: r.RemoteAddr,
+		reqID:      middleware.GetReqID(r.Context()),
+	}
+}
+
+type sanitizedLogEntry struct {
+	method     string
+	scheme     string
+	host       string
+	requestURI string
+	proto      string
+	remoteAddr string
+	reqID      string
+}
+
+func (e *sanitizedLogEntry) Write(status, bytes int, _ http.Header, elapsed time.Duration, _ interface{}) {
+	if e.reqID != "" {
+		log.Printf("[%s] \"%s %s://%s%s %s\" from %s - %03d %dB in %s",
+			e.reqID, e.method, e.scheme, e.host, e.requestURI, e.proto, e.remoteAddr, status, bytes, elapsed)
+		return
+	}
+	log.Printf("\"%s %s://%s%s %s\" from %s - %03d %dB in %s",
+		e.method, e.scheme, e.host, e.requestURI, e.proto, e.remoteAddr, status, bytes, elapsed)
+}
+
+func (e *sanitizedLogEntry) Panic(v interface{}, _ []byte) {
+	if e.reqID != "" {
+		log.Printf("[%s] PANIC %s %s://%s%s: %+v", e.reqID, e.method, e.scheme, e.host, e.requestURI, v)
+		return
+	}
+	log.Printf("PANIC %s %s://%s%s: %+v", e.method, e.scheme, e.host, e.requestURI, v)
+}
+
+func redactSensitiveQuery(rawURI string) string {
+	idx := strings.IndexByte(rawURI, '?')
+	if idx < 0 || idx == len(rawURI)-1 {
+		return rawURI
+	}
+	path := rawURI[:idx]
+	rawQuery := rawURI[idx+1:]
+	vals, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return path + "?<redacted>"
+	}
+	changed := false
+	for _, key := range []string{"token", "access_token", "api_key", "secret"} {
+		if _, ok := vals[key]; ok {
+			vals.Set(key, "REDACTED")
+			changed = true
+		}
+	}
+	if !changed {
+		return rawURI
+	}
+	return path + "?" + vals.Encode()
 }
