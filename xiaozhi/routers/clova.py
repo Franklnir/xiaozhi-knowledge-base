@@ -323,7 +323,7 @@ async def api_clova_command(request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "audio_pause", "audio_resume", "audio_stop", "set_audio_mode", "switch_app", "record_start", "record_stop", "record_list", "record_delete", "record_play_local", "restart_xiaozhi", "reboot", "req_log", "ota"}:
+    if action not in {"reset_wifi", "set_volume", "set_eq", "set_led", "set_mute", "set_bluetooth", "listen", "abort", "play_test", "test_mic", "audio_pause", "audio_resume", "audio_stop", "set_audio_mode", "restart_xiaozhi", "reboot", "req_log", "ota"}:
         return JSONResponse({"success": False, "request_id": req_id, "message": f"Perintah '{action}' tidak diizinkan."}, status_code=400)
 
     payload = {
@@ -362,16 +362,6 @@ async def api_clova_command(request: Request):
         if mode not in {"server", "clova"}:
             return JSONResponse({"success": False, "request_id": req_id, "message": "Mode pemutaran harus 'server' atau 'clova'."}, status_code=400)
         payload["mode"] = mode
-    elif action == "switch_app":
-        app = str(body.get("app") or "").strip().lower()
-        if app not in {"xiaozhi", "recorder", "bluetooth"}:
-            return JSONResponse({"success": False, "request_id": req_id, "message": "Mode harus 'xiaozhi', 'recorder', atau 'bluetooth'."}, status_code=400)
-        payload["app"] = app
-    elif action in {"record_delete", "record_play_local"}:
-        fn = str(body.get("filename") or "").strip()
-        if not fn or fn.startswith(".") or ".." in fn or any(c in fn for c in '/\\:*?"<>|'):
-            return JSONResponse({"success": False, "request_id": req_id, "message": "Nama file rekaman tidak valid."}, status_code=400)
-        payload["filename"] = fn
     elif action == "req_log":
         try:
             payload["lines"] = int(body.get("lines") or 50)

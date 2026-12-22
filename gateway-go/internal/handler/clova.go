@@ -167,8 +167,6 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		Muted        *bool                `json:"muted,omitempty"`
 		Enabled      *bool                `json:"enabled,omitempty"`
 		Mode         string               `json:"mode,omitempty"`
-		App          string               `json:"app,omitempty"`
-		Filename     string               `json:"filename,omitempty"`
 		Lines        int                  `json:"lines,omitempty"`
 		Component    string               `json:"component,omitempty"`
 		URL          string               `json:"url,omitempty"`
@@ -469,22 +467,6 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		cmdObj["component"] = comp
 		cmdObj["url"] = otaURL
 		cmdObj["sha256"] = sha
-	case "switch_app":
-		targetApp := strings.ToLower(strings.TrimSpace(req.App))
-		if targetApp != "xiaozhi" && targetApp != "recorder" && targetApp != "bluetooth" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "app harus xiaozhi, recorder, atau bluetooth", "request_id": reqID})
-			return
-		}
-		cmdObj["app"] = targetApp
-	case "record_start", "record_stop", "record_list":
-		// Forwarded directly to Clova (0 bytes stored on VPS)
-	case "record_delete", "record_play_local":
-		fn := strings.TrimSpace(req.Filename)
-		if fn == "" || strings.ContainsAny(fn, `/\:*?"<>|`) || strings.HasPrefix(fn, ".") || strings.Contains(fn, "..") {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "nama file rekaman tidak valid", "request_id": reqID})
-			return
-		}
-		cmdObj["filename"] = fn
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "unsupported action", "request_id": reqID})
 		return
