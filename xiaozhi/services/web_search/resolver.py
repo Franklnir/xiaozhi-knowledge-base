@@ -54,7 +54,7 @@ def resolve_news_article_url(title: str, publisher: str = "", *, timeout: float 
     if len(re.findall(r"\w+", clean_title)) < 3:
         return ""
 
-    query = f'"{clean_title[:140]}" {pub}'.strip()
+    query = f"{clean_title[:140]} {pub}".strip()
     from xiaozhi.mcp import tool_helpers
 
     try:
