@@ -184,12 +184,10 @@ def classify_scrape_error(exc: Exception) -> str:
             return "Website membatasi permintaan sementara (HTTP 429 Rate Limit)."
         if code in (401, 403):
             return f"Akses ditolak oleh website tujuan (HTTP {code})."
-        if code == 404:
-            return "Halaman tidak ditemukan (HTTP 404)."
         if isinstance(code, int) and code >= 500:
             return f"Server website tujuan sedang bermasalah (HTTP {code})."
         if code is not None:
-            return f"Website mengembalikan status HTTP {code}."
+            return f"Website mengembalikan status HTTP {code}"
         reason = str(exc).strip()[:100]
         return f"Respon HTTP tidak valid dari website tujuan ({reason or 'tanpa status'})."
     return f"Gagal mengekstrak web: {str(exc)[:120]}"
