@@ -7,9 +7,16 @@ from typing import Optional
 import requests
 from bs4 import BeautifulSoup
 
-from xiaozhi.services.scraper_service import (
-    extract_structured_text_bs4,
-    validate_scrape_url,
+from xiaozhi.services.web_search import (
+    NEWS_CACHE_TTL_SECONDS,
+    SEARCH_CACHE_TTL_SECONDS,
+    article_cache,
+    extract_clean_article_text,
+    fetch_bounded_html,
+    fetch_direct_publisher_news,
+    fetch_google_news_rss,
+    fetch_wikipedia_intro,
+    search_cache,
 )
 
 logger = logging.getLogger("xiaozhi.mcp.tools")
@@ -169,40 +176,37 @@ def _extract_high_relevance_sections(text: str, query: str, max_chars: int = 250
 
 
 def _scrape_page_content(url: str, query: str = "", max_chars: int = 2500) -> str:
-    """Scrape clean structured textual content from a webpage with SSRF protection and keyword relevance chunking."""
+    """Scrape clean structured textual content from a webpage with bounded stream, cache, and SSRF protection."""
     if not url or not url.startswith("http"):
         return ""
     try:
-        val = validate_scrape_url(url)
-        if not val.get("valid"):
-            return ""
-        safe_url = val.get("url", url)
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-        }
-        r = requests.get(safe_url, headers=headers, timeout=5)
-        if r.status_code != 200:
-            return ""
-        content_type = r.headers.get("content-type", "").lower()
-        if "text/html" not in content_type and "application/xhtml" not in content_type:
-            return ""
-        soup = BeautifulSoup(r.text, "html.parser")
-        text = extract_structured_text_bs4(soup, max_chars=25000)
-        if query:
-            text = _extract_high_relevance_sections(text, query, max_chars=max_chars)
+        cached = article_cache.get(url)
+        if cached and isinstance(cached, dict):
+            text = str(cached.get("content") or "")
         else:
-            text = text[:max_chars]
-        return text
+            html = fetch_bounded_html(url)
+            if not html:
+                return ""
+            text = extract_clean_article_text(html, max_chars=12_000)
+            if not text:
+                return ""
+            article_cache.set(url, {
+                "url": url,
+                "content": text,
+                "word_count": len(text.split()),
+                "source_type": "web_article",
+            })
+        if query:
+            return _extract_high_relevance_sections(text, query, max_chars=max_chars)
+        return text[:max_chars]
     except Exception:
         return ""
 
 
-def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = False, timeout: int = 7):
+def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = False, timeout: float = 3.5):
     """
     DuckDuckGo Web Engine: Pencarian web umum tanpa batasan berita, gratis tanpa kuota API.
-    Mendukung format HTML dan fallback Lite untuk reliabilitas tinggi.
+    Mendukung format HTML dan fallback Lite dengan timeout ketat agar tidak menahan suara AI.
     """
     url = "https://html.duckduckgo.com/html/"
     data = urllib.parse.urlencode({"q": query}).encode("utf-8")
@@ -217,9 +221,10 @@ def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = 
         }
     )
     html = ""
+    fallback_timeout = max(1.5, min(float(timeout), 2.5))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            html = resp.read().decode("utf-8", errors="replace")
+            html = resp.read(500_000).decode("utf-8", errors="replace")
     except Exception as e:
         logger.debug("DuckDuckGo HTML query gagal: %s, mencoba endpoint Lite", e)
         try:
@@ -231,8 +236,8 @@ def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = 
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 }
             )
-            with urllib.request.urlopen(req_lite, timeout=timeout) as resp_lite:
-                html = resp_lite.read().decode("utf-8", errors="replace")
+            with urllib.request.urlopen(req_lite, timeout=fallback_timeout) as resp_lite:
+                html = resp_lite.read(500_000).decode("utf-8", errors="replace")
         except Exception as e2:
             logger.warning("DuckDuckGo search error: %s", e2)
             return ([], "source_unavailable") if with_status else []
@@ -302,117 +307,73 @@ def _search_duckduckgo(query: str, max_results: int = 5, *, with_status: bool = 
     return (results, "ok") if with_status else results
 
 
-def _deep_web_search(query: str, max_results: int = 5, read_content: bool = True) -> dict:
+def _deep_web_search(
+    query: str,
+    max_results: int = 5,
+    read_content: bool = True,
+    *,
+    provider_deadline_seconds: float = 3.6,
+    scrape_deadline_seconds: float = 2.3,
+    use_cache: bool = True,
+) -> dict:
     """
-    Pencarian web mendalam multi-sumber cerdas & presisi:
-    1. Smart Query Sanitizer: Membersihkan filler suara/chat bahasa Indonesia agar pencarian tajam.
-    2. Wikipedia Ensiklopedia: Definisi formal & latar belakang.
-    3. DuckDuckGo Web Engine: Situs resmi, profil kampus/lembaga, panduan.
-    4. Domain Authority Scoring: Memprioritaskan domain bereputasi tinggi (.ac.id, .go.id, .org).
-    5. Multi-Page Parallel Scraper: Membaca 3-4 web secara paralel dengan ThreadPoolExecutor.
-    6. Keyword Relevance Density: Ekstraksi paragraf dan tabel paling relevan terhadap pertanyaan.
+    Pencarian web mendalam multi-sumber cepat & ringan:
+    1. Bounded TTL cache untuk query berulang (< 20 ms).
+    2. Pencarian awal paralel: Wikipedia + DuckDuckGo + RSS publisher langsung + Google News RSS.
+    3. Prioritas URL artikel langsung (bukan wrapper news.google.com) agar isi berita ikut dibaca.
+    4. Parallel scraper berbatas ukuran (~400 KB) dengan hard deadline kolektif.
     """
+    clean_q = _clean_search_query(query)
+    search_q = clean_q or query
+    cache_key = f"{search_q.casefold()}|{max_results}|{int(bool(read_content))}"
+    if use_cache:
+        cached = search_cache.get(cache_key)
+        if isinstance(cached, dict):
+            cached["query"] = query
+            cached["cache_hit"] = True
+            return cached
+
     results = []
     seen_urls = set()
 
-    clean_q = _clean_search_query(query)
-    search_q = clean_q or query
-
-    # 1. Wikipedia Search & Intro Extract
+    # 1. Jalankan 4 provider ringan secara paralel dengan batas waktu kolektif
+    provider_pool = ThreadPoolExecutor(max_workers=4)
+    provider_futures = {
+        provider_pool.submit(fetch_wikipedia_intro, search_q): "wikipedia",
+        provider_pool.submit(_search_duckduckgo, search_q, max(max_results, 6)): "duckduckgo",
+        provider_pool.submit(fetch_direct_publisher_news, search_q, 3): "direct_news",
+        provider_pool.submit(fetch_google_news_rss, search_q, 3): "google_news",
+    }
+    provider_batches = {"wikipedia": [], "duckduckgo": [], "direct_news": [], "google_news": []}
     try:
-        w_url = "https://id.wikipedia.org/w/api.php"
-        w_params = {
-            "action": "query",
-            "list": "search",
-            "srsearch": search_q,
-            "format": "json",
-            "utf8": 1,
-            "srlimit": 2
-        }
-        headers = {"User-Agent": "XiaozhiDeepSearch/1.0"}
-        wr = requests.get(w_url, params=w_params, headers=headers, timeout=4)
-        if wr.status_code == 200:
-            w_data = wr.json()
-            for hit in w_data.get("query", {}).get("search", [])[:1]:
-                pageid = hit["pageid"]
-                ex_params = {
-                    "action": "query",
-                    "prop": "extracts",
-                    "pageids": pageid,
-                    "explaintext": 1,
-                    "exintro": 1,
-                    "format": "json"
-                }
-                er = requests.get(w_url, params=ex_params, headers=headers, timeout=4)
-                if er.status_code == 200:
-                    pages = er.json().get("query", {}).get("pages", {})
-                    extract = pages.get(str(pageid), {}).get("extract", "")
-                    wiki_url = f"https://id.wikipedia.org/?curid={pageid}"
-                    if extract and len(extract) > 40:
-                        results.append({
-                            "title": hit["title"],
-                            "url": wiki_url,
-                            "snippet": extract[:1000],
-                            "source": "Wikipedia Ensiklopedia",
-                            "is_deep_content": True
-                        })
-                        seen_urls.add(wiki_url)
+        for future in as_completed(provider_futures, timeout=provider_deadline_seconds):
+            name = provider_futures[future]
+            try:
+                provider_batches[name] = future.result() or []
+            except Exception as exc:
+                logger.warning("Web search provider %s warning: %s", name, exc)
     except Exception:
-        pass
+        logger.debug("Web search initial provider deadline reached for query=%s", search_q)
+    finally:
+        provider_pool.shutdown(wait=False, cancel_futures=True)
 
-    # 2. DuckDuckGo Web Engine (Query bersih terfokus)
-    try:
-        ddg_items = _search_duckduckgo(search_q, max_results=max(max_results, 6))
-        # Jika hasil sedikit dan kata query awal berbeda, coba query asli
-        if len(ddg_items) < 3 and search_q != query:
-            extra_items = _search_duckduckgo(query, max_results=3)
-            ddg_items.extend(extra_items)
-
-        for item in ddg_items:
+    for name in ("wikipedia", "direct_news", "duckduckgo", "google_news"):
+        for item in provider_batches[name]:
             u = item.get("url", "")
             if u and u not in seen_urls:
                 results.append(item)
                 seen_urls.add(u)
-    except Exception as exc:
-        logger.warning("DuckDuckGo search warning: %s", exc)
-
-    # 3. Google News RSS (Berita & topik terkini)
-    try:
-        url = f"https://news.google.com/rss/search?q={urllib.parse.quote(search_q)}&hl=id&gl=ID&ceid=ID:id"
-        resp = requests.get(url, timeout=4, headers={"User-Agent": "Mozilla/5.0"})
-        if resp.status_code == 200:
-            items = re.findall(r'<item>(.*?)</item>', resp.text, re.DOTALL)
-            for item in items[:3]:
-                t = re.search(r'<title>(.*?)</title>', item)
-                l = re.search(r'<link>(.*?)</link>', item)
-                d = re.search(r'<description>(.*?)</description>', item, re.DOTALL)
-                src = re.search(r'<source.*?>(.*?)</source>', item)
-                if t and l:
-                    raw_link = l.group(1)
-                    if raw_link in seen_urls:
-                        continue
-                    raw_desc = re.sub(r'<[^>]+>', '', d.group(1)) if d else ""
-                    clean_desc = re.sub(r'&[a-zA-Z]+;', ' ', raw_desc).strip()
-
-                    results.append({
-                        "title": t.group(1),
-                        "url": raw_link,
-                        "snippet": clean_desc[:300],
-                        "source": src.group(1) if src else "Berita Terkini",
-                        "is_deep_content": False
-                    })
-                    seen_urls.add(raw_link)
-    except Exception:
-        pass
 
     # Beri skor otoritas domain untuk setiap hasil
     for item in results:
         u = item.get("url", "")
         sc, lbl = _calculate_domain_authority(u, search_q)
+        if item.get("is_direct_news"):
+            sc += 10
         item["authority_score"] = sc
         item["authority_label"] = lbl
 
-    # 4. Multi-Page Parallel Scraper (ThreadPoolExecutor diprioritaskan berdasarkan skor otoritas)
+    # 2. Multi-Page Parallel Scraper (hanya URL langsung, dengan hard deadline kolektif)
     if read_content and results:
         candidates = [
             r for r in results
@@ -421,33 +382,40 @@ def _deep_web_search(query: str, max_results: int = 5, read_content: bool = True
             and not r.get("url", "").startswith("https://news.google.com")
             and "wikipedia.org" not in r.get("url", "")
         ]
-        # Urutkan kandidat: domain berotoritas tinggi (.ac.id, .go.id, situs institusi) diekstrak lebih dulu!
-        candidates.sort(key=lambda x: x.get("authority_score", 0), reverse=True)
-        to_scrape = candidates[:4]
-
-        if len(to_scrape) < 2:
-            to_scrape = [r for r in results if not r.get("is_deep_content") and r.get("url")][:3]
+        # Prioritaskan artikel berita langsung & domain berotoritas tinggi
+        candidates.sort(
+            key=lambda x: (bool(x.get("is_direct_news")), x.get("authority_score", 0)),
+            reverse=True,
+        )
+        to_scrape = candidates[:3]
 
         if to_scrape:
-            with ThreadPoolExecutor(max_workers=min(4, len(to_scrape))) as executor:
-                future_to_item = {
-                    executor.submit(_scrape_page_content, item.get("url", ""), query=search_q, max_chars=2500): item
-                    for item in to_scrape
-                }
-                for future in as_completed(future_to_item):
+            scrape_pool = ThreadPoolExecutor(max_workers=len(to_scrape))
+            future_to_item = {
+                scrape_pool.submit(_scrape_page_content, item.get("url", ""), query=search_q, max_chars=2500): item
+                for item in to_scrape
+            }
+            try:
+                for future in as_completed(future_to_item, timeout=scrape_deadline_seconds):
                     target_item = future_to_item[future]
                     try:
                         scraped_text = future.result()
                         if scraped_text and len(scraped_text) > 100:
                             target_item["snippet"] = scraped_text
                             target_item["is_deep_content"] = True
+                            if target_item.get("is_direct_news"):
+                                target_item["content_level"] = "article_excerpt"
                     except Exception as err:
                         logger.debug("Failed parallel scrape for %s: %s", target_item.get("url"), err)
+            except Exception:
+                logger.debug("Web search scrape deadline reached for query=%s", search_q)
+            finally:
+                scrape_pool.shutdown(wait=False, cancel_futures=True)
 
     # Urutkan hasil akhir agar sumber paling otoritatif dan mendalam berada di posisi paling atas untuk AI
     results.sort(key=lambda x: (x.get("is_deep_content", False), x.get("authority_score", 0)), reverse=True)
 
-    return {
+    payload = {
         "success": bool(results),
         "query": query,
         "clean_query": search_q,
@@ -458,8 +426,16 @@ def _deep_web_search(query: str, max_results: int = 5, read_content: bool = True
             "2. Jika menyebutkan daftar prodi, fakultas, atau rincian poin, sebutkan HANYA 3-4 yang paling penting atau sebutkan fakultas besarnya, jangan sebutkan puluhan baris agar tidak membosankan di speaker.\n"
             "3. Jawab pertanyaan pengguna secara akurat, ramah, dan solutif tanpa menyatakan data otomatis disimpan ke database."
         ),
-        "results": results[:max_results]
+        "results": results[:max_results],
     }
+    if use_cache and payload["success"]:
+        has_news = any(
+            it.get("is_direct_news") or "news.google.com" in str(it.get("url", ""))
+            for it in payload["results"]
+        )
+        ttl = NEWS_CACHE_TTL_SECONDS if has_news else SEARCH_CACHE_TTL_SECONDS
+        search_cache.set(cache_key, payload, ttl=ttl)
+    return payload
 
 
 def _auto_save_to_knowledge_base(store, owner_id: int, title: str, category: str, content: str, keywords: str = "") -> Optional[int]:

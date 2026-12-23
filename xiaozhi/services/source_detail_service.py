@@ -91,18 +91,36 @@ def read_search_result(store, owner_id: int, slot: int, number: int = 1,
         detail = read_public_repository(url, max_chars=limit)
         detail["content"] = detail.pop("readme_excerpt", "")
     else:
-        page = scrape_url(url, max_length=limit)
-        error = str(page.get("error") or "Sumber tidak bisa dibaca.")[:200]
-        failure_status = ("source_blocked" if "HTTP 403" in error or "HTTP 401" in error else
-                          "content_unavailable" if "Tidak ada teks" in error else "source_unavailable")
-        detail = ({"success": True, "status": "ok", "title": page.get("title") or title,
-                   "url": page.get("url") or url, "content": page.get("content") or "",
-                   "content_level": page.get("source_type") or "web_article",
-                   "word_count": page.get("word_count"),
-                   "is_truncated": bool(page.get("is_truncated")),
-                   "message": "Konten sumber berhasil dibaca."} if page.get("success") else
-                  {"success": False, "status": failure_status, "title": title,
-                   "url": url, "message": error})
+        from xiaozhi.services.web_search import article_cache
+
+        cached = article_cache.get(url)
+        if isinstance(cached, dict) and cached.get("content"):
+            full_text = str(cached["content"])
+            detail = {
+                "success": True,
+                "status": "ok",
+                "title": cached.get("title") or title,
+                "url": cached.get("url") or url,
+                "content": full_text[:limit],
+                "content_level": cached.get("source_type") or "web_article",
+                "word_count": len(full_text[:limit].split()),
+                "is_truncated": len(full_text) > limit,
+                "cache_hit": True,
+                "message": "Konten sumber berhasil dibaca dari cache.",
+            }
+        else:
+            page = scrape_url(url, max_length=limit)
+            error = str(page.get("error") or "Sumber tidak bisa dibaca.")[:200]
+            failure_status = ("source_blocked" if "HTTP 403" in error or "HTTP 401" in error else
+                              "content_unavailable" if "Tidak ada teks" in error else "source_unavailable")
+            detail = ({"success": True, "status": "ok", "title": page.get("title") or title,
+                       "url": page.get("url") or url, "content": page.get("content") or "",
+                       "content_level": page.get("source_type") or "web_article",
+                       "word_count": page.get("word_count"),
+                       "is_truncated": bool(page.get("is_truncated")),
+                       "message": "Konten sumber berhasil dibaca."} if page.get("success") else
+                      {"success": False, "status": failure_status, "title": title,
+                       "url": url, "message": error})
     detail["number"] = index
     detail["search_request_id"] = selected_row.get("request_id") or ""
     detail["search_tool"] = source_tool
