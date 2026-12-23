@@ -1,7 +1,7 @@
 """External information service for Xiaozhi: Weather, BMKG Earthquakes, Currency, Wikipedia, and KBBI."""
 import logging
 import urllib.parse
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 import requests
 
@@ -314,6 +314,52 @@ def search_wikipedia_data(query: str, lang: str = "id") -> Dict[str, Any]:
                 "source_url": link,
                 "message": f"Berdasarkan Wikipedia {target_lang.upper()}: {best_title}. {snippet}",
             }
+
+        # Fallback: full-text keyword search (list=search) handles long conversational titles
+        import re as _re
+
+        search_phrase = _re.sub(
+            r"^(sejarah\s+asal[-\s]usul|asal[-\s]usul|sejarah\s+singkat|apa\s+itu|siapa\s+itu|pengertian)\s+",
+            "",
+            cleaned,
+            flags=_re.IGNORECASE,
+        ).strip() or cleaned
+        kw_url = (
+            f"https://{target_lang}.wikipedia.org/w/api.php?"
+            f"action=query&list=search&srsearch={urllib.parse.quote(search_phrase)}&srlimit=3&utf8=1&format=json"
+        )
+        k_resp = requests.get(kw_url, headers=DEFAULT_HEADERS, timeout=6)
+        k_hits = k_resp.json().get("query", {}).get("search", []) if k_resp.status_code == 200 else []
+        if k_hits:
+            best_title = k_hits[0].get("title", "").strip()
+            raw_snip = _re.sub(r"<[^>]+>", "", k_hits[0].get("snippet", "")).strip()
+            enc_best = urllib.parse.quote(best_title.replace(" ", "_"))
+            sec_resp = requests.get(
+                f"https://{target_lang}.wikipedia.org/api/rest_v1/page/summary/{enc_best}",
+                headers=DEFAULT_HEADERS,
+                timeout=6,
+            )
+            if sec_resp.status_code == 200:
+                sec_data = sec_resp.json()
+                extract = sec_data.get("extract") or raw_snip
+                return {
+                    "success": True,
+                    "title": sec_data.get("title", best_title),
+                    "description": sec_data.get("description", ""),
+                    "summary": extract,
+                    "source_url": sec_data.get("content_urls", {}).get("desktop", {}).get("page", ""),
+                    "message": f"Berdasarkan Wikipedia {target_lang.upper()}: {sec_data.get('title', best_title)}. {extract}",
+                }
+            if best_title and raw_snip:
+                page_id = k_hits[0].get("pageid")
+                fallback_url = f"https://{target_lang}.wikipedia.org/?curid={page_id}" if page_id else ""
+                return {
+                    "success": True,
+                    "title": best_title,
+                    "summary": raw_snip,
+                    "source_url": fallback_url,
+                    "message": f"Berdasarkan Wikipedia {target_lang.upper()}: {best_title}. {raw_snip}",
+                }
 
         return {
             "success": False,

@@ -1,6 +1,8 @@
 """Bounded streaming HTML fetcher and clean article text extractor."""
 
+import json
 import time
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
@@ -88,3 +90,106 @@ def extract_clean_article_text(html: str, max_chars: int = 25_000) -> str:
         if len(text.split()) >= 30:
             return text[:max_chars]
     return extract_structured_text_bs4(soup, max_chars=max_chars)
+
+
+def _iter_jsonld_objects(data: Any):
+    if isinstance(data, dict):
+        yield data
+        graph = data.get("@graph")
+        if isinstance(graph, list):
+            for node in graph:
+                yield from _iter_jsonld_objects(node)
+    elif isinstance(data, list):
+        for item in data:
+            yield from _iter_jsonld_objects(item)
+
+
+def extract_metadata_fallback(html: str, max_chars: int = 2500) -> dict[str, str]:
+    """Extract articleBody or description from JSON-LD and meta tags when HTML body is sparse/SPA."""
+    if not html:
+        return {}
+    soup = BeautifulSoup(html, "html.parser")
+    meta_title = ""
+    og_title = soup.find("meta", property="og:title")
+    if og_title and og_title.get("content"):
+        meta_title = str(og_title["content"]).strip()
+    elif soup.title and soup.title.string:
+        meta_title = soup.title.string.strip()
+
+    # 1. Prefer JSON-LD articleBody (common on modern Indonesian news portals)
+    best_body = ""
+    best_desc = ""
+    for script in soup.find_all("script", type="application/ld+json"):
+        raw = (script.string or script.get_text() or "").strip()
+        if not raw:
+            continue
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        for obj in _iter_jsonld_objects(parsed):
+            body = str(obj.get("articleBody") or "").strip()
+            if len(body) > len(best_body):
+                best_body = body
+            desc = str(obj.get("description") or "").strip()
+            if len(desc) > len(best_desc):
+                best_desc = desc
+            if not meta_title and obj.get("headline"):
+                meta_title = str(obj.get("headline")).strip()
+
+    if len(best_body.split()) >= 15:
+        return {
+            "title": meta_title[:160],
+            "content": best_body[:max_chars],
+            "source_type": "jsonld_article",
+            "content_type": "Artikel JSON-LD",
+        }
+
+    # 2. Fallback to OpenGraph / meta description
+    candidates = [best_desc]
+    for attrs in (
+        {"property": "og:description"},
+        {"name": "description"},
+        {"name": "twitter:description"},
+    ):
+        tag = soup.find("meta", attrs=attrs)
+        if tag and tag.get("content"):
+            candidates.append(str(tag["content"]).strip())
+    longest_desc = max((c for c in candidates if c), key=len, default="")
+    if len(longest_desc) >= 40:
+        return {
+            "title": meta_title[:160],
+            "content": longest_desc[:max_chars],
+            "source_type": "meta_excerpt",
+            "content_type": "Ringkasan Metadata Halaman",
+        }
+    return {}
+
+
+def classify_scrape_error(exc: Exception) -> str:
+    """Turn low-level HTTP/network exceptions into clear Indonesian diagnostic messages."""
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "Batas waktu habis (Timeout): Website tujuan terlalu lambat merespons."
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "Koneksi aman gagal (SSL error): Sertifikat website tujuan bermasalah."
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        detail = str(exc).lower()
+        if "nameresolutionerror" in detail or "getaddrinfo failed" in detail or "name or service not known" in detail:
+            return "Domain tidak ditemukan (DNS gagal): Periksa kembali alamat website."
+        return "Gagal terhubung ke website. Periksa apakah URL aktif dan dapat diakses."
+    if isinstance(exc, requests.exceptions.HTTPError):
+        resp = getattr(exc, "response", None)
+        code = getattr(resp, "status_code", None)
+        if code == 429:
+            return "Website membatasi permintaan sementara (HTTP 429 Rate Limit)."
+        if code in (401, 403):
+            return f"Akses ditolak oleh website tujuan (HTTP {code})."
+        if code == 404:
+            return "Halaman tidak ditemukan (HTTP 404)."
+        if isinstance(code, int) and code >= 500:
+            return f"Server website tujuan sedang bermasalah (HTTP {code})."
+        if code is not None:
+            return f"Website mengembalikan status HTTP {code}."
+        reason = str(exc).strip()[:100]
+        return f"Respon HTTP tidak valid dari website tujuan ({reason or 'tanpa status'})."
+    return f"Gagal mengekstrak web: {str(exc)[:120]}"

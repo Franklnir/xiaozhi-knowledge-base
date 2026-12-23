@@ -779,6 +779,17 @@ def _scrape_url(url: str, max_length: int, *, use_jina: bool = True) -> Dict[str
             if jina_res and jina_res.get("success") and jina_res.get("word_count", 0) > word_count:
                 return jina_res
 
+        if not content or word_count < 15:
+            from xiaozhi.services.web_search.fetch import extract_metadata_fallback
+
+            meta_fallback = extract_metadata_fallback(html, max_chars=max_length)
+            if meta_fallback and meta_fallback.get("content"):
+                content = meta_fallback["content"]
+                title = meta_fallback.get("title") or title
+                word_count = len(content.split())
+                extracted["source_type"] = meta_fallback.get("source_type", "meta_excerpt")
+                extracted["content_type"] = meta_fallback.get("content_type", "Ringkasan Metadata Halaman")
+
         if not content:
             return {"success": False, "error": "Tidak ada teks artikel yang berhasil diekstrak dari halaman ini"}
 
@@ -810,16 +821,24 @@ def _scrape_url(url: str, max_length: int, *, use_jina: bool = True) -> Dict[str
         if jina_res and jina_res.get("success"):
             return jina_res
         return {"success": False, "error": "Batas waktu habis (Timeout): Website tujuan terlalu lambat merespons."}
-    except requests.exceptions.ConnectionError:
-        return {"success": False, "error": "Gagal terhubung ke website. Periksa apakah URL aktif dan domain valid."}
+    except requests.exceptions.SSLError as e:
+        from xiaozhi.services.web_search.fetch import classify_scrape_error
+
+        return {"success": False, "error": classify_scrape_error(e)}
+    except requests.exceptions.ConnectionError as e:
+        from xiaozhi.services.web_search.fetch import classify_scrape_error
+
+        return {"success": False, "error": classify_scrape_error(e)}
     except requests.exceptions.HTTPError as e:
-        status = e.response.status_code if e.response is not None else "Unknown"
+        from xiaozhi.services.web_search.fetch import classify_scrape_error
+
+        status = e.response.status_code if e.response is not None else None
         # Try Jina Reader on 403 / 401 / Cloudflare challenge
         if use_jina and status in (401, 403, 503):
             jina_res = scrape_via_jina_reader(safe_url, max_length)
             if jina_res and jina_res.get("success"):
                 return jina_res
-        return {"success": False, "error": f"Website mengembalikan status HTTP {status}"}
+        return {"success": False, "error": classify_scrape_error(e)}
     except Exception as e:
         logger.exception("Error scraping URL %s", safe_url)
         return {"success": False, "error": f"Gagal mengekstrak web: {str(e)[:120]}"}

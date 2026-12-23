@@ -3,7 +3,6 @@
 import json
 from urllib.parse import urlsplit
 
-
 SEARCH_TOOLS = {
     "search_web", "search_web_deep", "search_news", "search_social_media",
     "search_github_repositories", "search_youtube_news", "search_wikipedia",
@@ -76,12 +75,9 @@ def read_search_result(store, owner_id: int, slot: int, number: int = 1,
     title = str(item.get("title") or "")[:250]
     host = (urlsplit(url).hostname or "").lower()
     if source_tool == "search_news" and host == "news.google.com":
-        if str(item.get("source") or "").casefold() == "kompas.com":
-            from xiaozhi.services.news_service import resolve_kompas_article_url
+        from xiaozhi.services.web_search.resolver import resolve_news_article_url
 
-            url = resolve_kompas_article_url(title)
-        else:
-            url = ""
+        url = resolve_news_article_url(title, str(item.get("source") or ""))
         if not url:
             return {"success": False, "status": "headline_only", "title": title,
                     "url": original_url, "snippet": str(item.get("snippet") or "")[:500],
@@ -111,8 +107,12 @@ def read_search_result(store, owner_id: int, slot: int, number: int = 1,
         else:
             page = scrape_url(url, max_length=limit)
             error = str(page.get("error") or "Sumber tidak bisa dibaca.")[:200]
-            failure_status = ("source_blocked" if "HTTP 403" in error or "HTTP 401" in error else
-                              "content_unavailable" if "Tidak ada teks" in error else "source_unavailable")
+            failure_status = (
+                "rate_limited" if "HTTP 429" in error else
+                "source_blocked" if "HTTP 403" in error or "HTTP 401" in error or "Akses ditolak" in error else
+                "content_unavailable" if "Tidak ada teks" in error else
+                "source_unavailable"
+            )
             detail = ({"success": True, "status": "ok", "title": page.get("title") or title,
                        "url": page.get("url") or url, "content": page.get("content") or "",
                        "content_level": page.get("source_type") or "web_article",

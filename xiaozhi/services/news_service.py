@@ -12,7 +12,6 @@ from xml.etree import ElementTree
 import requests
 from bs4 import BeautifulSoup
 
-
 WIB = timezone(timedelta(hours=7))
 GOOGLE_NEWS = "https://news.google.com/rss/search"
 PUBLISHER_FEEDS = {
@@ -156,9 +155,17 @@ def resolve_kompas_article_url(title: str) -> str:
     return best_url if best_score >= 0.88 else ""
 
 
-def search_latest_news(query: str, limit: int = 5, period: str = "otomatis", publisher: str = "all") -> dict:
+def search_latest_news(
+    query: str,
+    limit: int = 5,
+    period: str = "otomatis",
+    publisher: str = "all",
+    *,
+    _allow_fallback: bool = True,
+) -> dict:
     now = datetime.now(WIB)
     query = " ".join(query.split())
+    requested_period = period
     if period == "otomatis":
         period = "hari_ini" if re.search(r"\b(hari ini|saat ini|sekarang)\b", query, re.I) else "24_jam"
     if period not in PERIODS:
@@ -235,6 +242,18 @@ def search_latest_news(query: str, limit: int = 5, period: str = "otomatis", pub
             "date": item["published_at"].isoformat(),
             "content_level": "article_excerpt" if item.get("article_excerpt") else "headline_only",
         })
+    if not results and _allow_fallback and requested_period in ("otomatis", "hari_ini") and period != "7_hari":
+        next_period = "24_jam" if period == "hari_ini" else "7_hari"
+        fallback = search_latest_news(query, limit, next_period, publisher, _allow_fallback=False)
+        if not fallback.get("results") and next_period == "24_jam":
+            fallback = search_latest_news(query, limit, "7_hari", publisher, _allow_fallback=False)
+        if fallback.get("results"):
+            fallback["fallback_from_period"] = period
+            fallback["message"] = (
+                f"Belum ada berita pada periode {period}; "
+                f"menampilkan berita dari periode {fallback['period']}. {fallback['message']}"
+            )
+            return fallback
     return {
         "success": bool(results),
         "checked_at": now.isoformat(),
