@@ -90,6 +90,22 @@ def apply_clova_playback_instructions(
     return response
 
 
+def try_stop_clova_playback(owner_id: int | None, active_mac: str | None = None) -> bool:
+    """Stop active audio playback on an online Clova ON+ speaker only.
+
+    Fails closed (returns False) when target is not an online Clova (e.g. ESP32)
+    so ESP32 playback and instructions remain 100% untouched.
+    """
+    if not is_clova_playback_target(owner_id, active_mac=active_mac):
+        return False
+    try:
+        _gateway_send_clova_payload(int(owner_id), {"action": "audio_stop", "wait_ack": False})
+        return True
+    except Exception as exc:
+        logger.warning("try_stop_clova_playback failed for owner %s: %s", owner_id, exc)
+        return False
+
+
 def _gateway_get_clova_logs(owner_id: int, mac: str = "", request_id: str = "") -> dict:
     q = f"owner_id={int(owner_id)}"
     if mac:
@@ -455,7 +471,7 @@ def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
-        """Clova: info, claim, reset_wifi, playlist_*, alarm_*."""
+        """Clova: info, claim, reset_wifi, stop, pause, resume, bluetooth_on/off, playlist_*, alarm_*."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}
@@ -464,6 +480,10 @@ def register_clova_tools(mcp_server, store, record_mcp_tool_history):
             return _handle_claim_clova(owner_id, confirmed, record_mcp_tool_history)
         if act == "reset_wifi":
             return _handle_reset_clova(owner_id, confirmed, record_mcp_tool_history)
+        if act in ("stop", "audio_stop", "pause", "audio_pause", "resume", "audio_resume"):
+            return _handle_clova_audio_action(owner_id, act, record_mcp_tool_history)
+        if act in ("bluetooth_on", "bt_on", "bluetooth_off", "bt_off"):
+            return _handle_clova_bluetooth(owner_id, act in ("bluetooth_on", "bt_on"), record_mcp_tool_history)
         if act.startswith("alarm_"):
             sub = act[len("alarm_"):]
             return _handle_clova_alarm_mcp(owner_id, store, sub, opts, record_mcp_tool_history)
@@ -843,4 +863,71 @@ def _handle_clova_playlist(
     except Exception as exc:
         logger.warning("clova_playlist(play) failed: %s", exc)
         return {"success": False, "message": "Gateway tidak dapat dihubungi untuk memutar playlist Clova."}
+
+
+def _handle_clova_audio_action(owner_id: int, action: str, record_mcp_tool_history) -> dict:
+    """Stop, pause, or resume audio playback directly on Clova ON+ via Gateway."""
+    act = (action or "").strip().lower()
+    if act in ("stop", "audio_stop"):
+        gw_action = "audio_stop"
+        ok_msg = "Pemutaran lagu di speaker Clova ON+ dihentikan."
+    elif act in ("pause", "audio_pause"):
+        gw_action = "audio_pause"
+        ok_msg = "Pemutaran lagu di speaker Clova ON+ dijeda."
+    else:
+        gw_action = "audio_resume"
+        ok_msg = "Pemutaran lagu di speaker Clova ON+ dilanjutkan."
+    try:
+        _gateway_send_clova_payload(owner_id, {"action": gw_action, "wait_ack": False})
+        resp = {
+            "success": True,
+            "playback_target": "clova",
+            "action": gw_action,
+            "message": ok_msg,
+        }
+        record_mcp_tool_history(owner_id, "clova_device", gw_action, {"action": gw_action}, resp)
+        return resp
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {"success": False, "message": "Speaker Clova ON+ sedang tidak terhubung ke server."}
+        return {"success": False, "message": f"Gagal menjalankan {gw_action} di Clova ON+."}
+    except Exception as exc:
+        logger.warning("clova_device(%s) failed: %s", gw_action, exc)
+        return {"success": False, "message": "Gateway tidak dapat dihubungi untuk mengontrol audio Clova."}
+
+
+def _handle_clova_bluetooth(owner_id: int, enabled: bool, record_mcp_tool_history) -> dict:
+    """Toggle Bluetooth speaker mode on Clova ON+ with bidirectional ACK via Gateway."""
+    label = "bluetooth_on" if enabled else "bluetooth_off"
+    try:
+        res = _gateway_send_clova_payload(
+            owner_id,
+            {"action": "set_bluetooth", "enabled": bool(enabled), "wait_ack": True},
+        )
+        if not res.get("success", True):
+            msg = str(res.get("error") or res.get("message") or "Gagal mengubah mode Bluetooth Clova.")
+            resp = {"success": False, "bluetooth_active": not enabled, "message": msg}
+            record_mcp_tool_history(owner_id, "clova_device", label, {"enabled": bool(enabled)}, resp)
+            return resp
+        msg = (
+            "Mode Bluetooth speaker Clova ON+ diaktifkan."
+            if enabled
+            else "Mode Bluetooth speaker Clova ON+ dimatikan, kembali ke mode XiaoZhi."
+        )
+        resp = {
+            "success": True,
+            "playback_target": "clova",
+            "bluetooth_active": bool(enabled),
+            "message": msg,
+        }
+        record_mcp_tool_history(owner_id, "clova_device", label, {"enabled": bool(enabled)}, resp)
+        return resp
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {"success": False, "message": "Speaker Clova ON+ sedang tidak terhubung ke server."}
+        return {"success": False, "message": "Gagal mengubah mode Bluetooth di speaker Clova ON+."}
+    except Exception as exc:
+        logger.warning("clova_device(%s) failed: %s", label, exc)
+        return {"success": False, "message": "Gateway tidak dapat dihubungi untuk mengubah mode Bluetooth Clova."}
+
 

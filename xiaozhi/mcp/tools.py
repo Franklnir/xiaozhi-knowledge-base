@@ -1665,6 +1665,8 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
         from xiaozhi.services.radio_service import is_radio_id
         current = playback_tracker.get_user_session(owner_id) or {}
         stopped = playback_tracker.stop_user_playback(owner_id)
+        from xiaozhi.mcp.clova_tools import try_stop_clova_playback
+        clova_stopped = try_stop_clova_playback(owner_id, active_mac=mcp_active_mac_ctx.get())
         if is_radio_id(current.get("video_id")) and stopped:
             response_r = {
                 "success": True, "stopped": True, "message": "Pemutaran radio dihentikan.",
@@ -1672,6 +1674,16 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
             }
             record_mcp_tool_history(owner_id, "stop_youtube_song", "stop radio", {}, response_r)
             return response_r
+        if clova_stopped and not stopped:
+            response = {
+                "success": True,
+                "stopped": True,
+                "playback_target": "clova",
+                "message": "Pemutaran lagu di speaker Clova ON+ berhasil dihentikan.",
+                "instructions": "Lagu di speaker Clova ON+ sudah dihentikan. JANGAN panggil `self.audio.abort`. Konfirmasi singkat ke pengguna.",
+            }
+            record_mcp_tool_history(owner_id, "stop_youtube_song", "stop lagu clova", {}, response)
+            return response
         if stopped:
             response = {
                 "success": True,
