@@ -91,9 +91,11 @@ def test_translate_text_reports_missing_requests_only_when_unavailable(monkeypat
     ("raw_city", "expected_query_fragment", "expected_name"),
     [
         ("Kabupaten Lahat", "name=Lahat", "Lahat"),
-        ("Jakarta Selatan", "name=South%20Jakarta", "South Jakarta"),
+        ("Jakarta Selatan", "name=Jakarta&", "Jakarta"),
+        ("Jaktim", "name=Jakarta&", "Jakarta"),
         ("Biruen", "name=Bireuen", "Bireuen"),
         ("Lombok Tengah", "name=Praya", "Praya"),
+        ("Bekasi Timur", "name=Bekasi&", "Bekasi"),
     ],
 )
 def test_get_weather_data_geocoding_cleanup_aliases_and_id_priority(

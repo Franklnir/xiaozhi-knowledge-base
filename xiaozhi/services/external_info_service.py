@@ -50,16 +50,16 @@ _ADMIN_PREFIX_RE = re.compile(
 )
 
 _CITY_ALIASES = {
-    "jakarta selatan": "South Jakarta",
-    "jakarta pusat": "Central Jakarta",
-    "jakarta barat": "West Jakarta",
-    "jakarta timur": "East Jakarta",
-    "jakarta utara": "North Jakarta",
-    "jaksel": "South Jakarta",
-    "jakpus": "Central Jakarta",
-    "jakbar": "West Jakarta",
-    "jaktim": "East Jakarta",
-    "jakut": "North Jakarta",
+    "jakarta selatan": "Jakarta",
+    "jakarta pusat": "Jakarta",
+    "jakarta barat": "Jakarta",
+    "jakarta timur": "Jakarta",
+    "jakarta utara": "Jakarta",
+    "jaksel": "Jakarta",
+    "jakpus": "Jakarta",
+    "jakbar": "Jakarta",
+    "jaktim": "Jakarta",
+    "jakut": "Jakarta",
     "lombok tengah": "Praya",
     "lombok timur": "Selong",
     "lombok barat": "Mataram",
@@ -102,6 +102,15 @@ def _translate_id_direction(name: str) -> str:
     return ""
 
 
+def _strip_id_direction(name: str) -> str:
+    parts = name.split()
+    if len(parts) < 2:
+        return ""
+    if parts[-1].lower() in _ID_DIRECTION_MAP:
+        return " ".join(parts[:-1])
+    return ""
+
+
 def _pick_best_geo_result(results: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if not results:
         return None
@@ -125,10 +134,11 @@ def _query_open_meteo_geo(name: str, language: str = "id") -> List[Dict[str, Any
 
 
 def _geocode_city(raw_city: str) -> Optional[Dict[str, Any]]:
-    """Resolve city coordinates via Open-Meteo with prefix cleanup, aliases, and EN fallback."""
+    """Resolve city coordinates via Open-Meteo with prefix cleanup, aliases, and EN/base-city fallback."""
     stripped = _strip_admin_prefix(raw_city)
     alias = _CITY_ALIASES.get(stripped.lower())
     dir_en = _translate_id_direction(stripped)
+    dir_base = _strip_id_direction(stripped)
 
     attempts: List[tuple[str, str]] = []
     if alias:
@@ -139,6 +149,9 @@ def _geocode_city(raw_city: str) -> Optional[Dict[str, Any]]:
         attempts.append((stripped, "en"))
     if dir_en and dir_en.lower() != (alias or "").lower():
         attempts.append((dir_en, "en"))
+    if dir_base and dir_base.lower() not in {stripped.lower(), (alias or "").lower()}:
+        attempts.append((dir_base, "id"))
+        attempts.append((dir_base, "en"))
 
     seen = set()
     for candidate, lang in attempts:
