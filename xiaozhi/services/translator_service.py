@@ -1,7 +1,7 @@
 """Translation service using free translation APIs."""
 import logging
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger("xiaozhi.translator")
 
@@ -112,35 +112,82 @@ def translate_text(text: str, target_lang: str, source_lang: str = "") -> Dict[s
             "target_lang": target_lang,
         }
 
-    # Try Google Translate (free tier)
-    if HAS_REQUESTS:
-        try:
-            url = "https://translate.googleapis.com/translate_a/single"
-            params = {
-                "client": "gtx",
-                "sl": source_lang,
-                "tl": target_lang,
-                "dt": "t",
-                "q": text,
-            }
-            response = requests.get(url, params=params, timeout=10)
-            if response.status_code == 200:
-                result = response.json()
-                if result and isinstance(result, list) and result[0]:
-                    translated = "".join(item[0] for item in result[0] if item[0])
+    if not HAS_REQUESTS:
+        return {
+            "success": False,
+            "error": "Library requests belum terpasang di server.",
+        }
+
+    # Provider 1: Google Translate (free tier)
+    last_error = ""
+    try:
+        url = "https://translate.googleapis.com/translate_a/single"
+        params = {
+            "client": "gtx",
+            "sl": source_lang,
+            "tl": target_lang,
+            "dt": "t",
+            "q": text,
+        }
+        response = requests.get(url, params=params, timeout=6)
+        if response.status_code == 200:
+            result = response.json()
+            if result and isinstance(result, list) and result[0]:
+                translated = "".join(item[0] for item in result[0] if item and item[0])
+                if translated.strip():
                     return {
                         "success": True,
                         "original": text,
                         "translated": translated,
                         "source_lang": source_lang,
                         "target_lang": target_lang,
+                        "provider": "google",
                     }
-        except Exception as e:
-            logger.warning(f"Translation API failed: {e}")
+        else:
+            last_error = f"HTTP {response.status_code}"
+            logger.warning("Google Translate returned HTTP %s", response.status_code)
+    except Exception as e:
+        last_error = str(e)
+        logger.warning("Google Translate API failed: %s", e)
 
+    # Provider 2 (Fallback): MyMemory free translation API
+    try:
+        mm_url = "https://api.mymemory.translated.net/get"
+        mm_params = {
+            "q": text,
+            "langpair": f"{source_lang}|{target_lang}",
+        }
+        mm_resp = requests.get(mm_url, params=mm_params, timeout=5)
+        if mm_resp.status_code == 200:
+            mm_data = mm_resp.json()
+            mm_status = mm_data.get("responseStatus")
+            translated = str(
+                (mm_data.get("responseData") or {}).get("translatedText") or ""
+            ).strip()
+            if (
+                mm_status in (200, "200")
+                and translated
+                and "MYMEMORY WARNING" not in translated.upper()
+            ):
+                return {
+                    "success": True,
+                    "original": text,
+                    "translated": translated,
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                    "provider": "mymemory",
+                }
+        else:
+            last_error = f"MyMemory HTTP {mm_resp.status_code}"
+            logger.warning("MyMemory Translate returned HTTP %s", mm_resp.status_code)
+    except Exception as e:
+        last_error = str(e)
+        logger.warning("MyMemory Translate API failed: %s", e)
+
+    logger.warning("All translation providers failed: %s", last_error)
     return {
         "success": False,
-        "error": "Terjemahan tidak tersedia. Coba install requests: pip install requests",
+        "error": "Layanan terjemahan sedang gangguan atau batas permintaan tercapai. Silakan coba beberapa saat lagi.",
     }
 
 

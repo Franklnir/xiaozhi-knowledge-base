@@ -77,14 +77,16 @@ def safe_eval(expression: str) -> Dict[str, Any]:
         return {"success": False, "error": "Ekspresi matematika tidak valid."}
 
     expression = re.sub(r"^(?:berapa(?: hasil(?: dari)?)?|hitung(?:kan)?)\s+", "", expression.lower()).rstrip(" ?")
-    conversion = re.fullmatch(r"konversi\s+([+-]?\d+(?:[.,]\d+)?)\s+([a-z]+)\s+ke\s+([a-z]+)", expression)
+    conversion = re.fullmatch(
+        r"(?:(?:konversi|convert)\s+)?([+-]?\d+(?:[.,]\d+)?(?:e[+-]?\d+)?)\s*([a-z]+)\s+(?:ke|to|in|menjadi)\s+([a-z]+)",
+        expression,
+    )
     if conversion:
-        units = {"fahrenheit": "f", "celsius": "c", "celcius": "c", "kelvin": "k"}
         value, source, target = conversion.groups()
         value = float(value.replace(",", "."))
         if not math.isfinite(value) or abs(value) > 1e100:
             return {"success": False, "error": "Nilai konversi melebihi batas."}
-        return convert_unit(value, units.get(source, source), units.get(target, target))
+        return convert_unit(value, source, target)
     expression = re.sub(r"akar\s+(?:dari\s+)?([+-]?\d+(?:[.,]\d+)?)", r"sqrt(\1)", expression)
     expression = re.sub(r"(\d+(?:\.\d+)?)\s*%(\s*dari\s+)?",
                         lambda match: f"({match[1]}/100)" + (" * " if match[2] else ""), expression)
@@ -107,41 +109,112 @@ def safe_eval(expression: str) -> Dict[str, Any]:
     return {"success": True, "expression": expression, "result": result, "message": f"Hasil: {result}"}
 
 
-def convert_unit(value: float, from_unit: str, to_unit: str) -> Dict[str, Any]:
-    """Convert between units."""
-    conversions = {
-        # Length
-        ('m', 'km'): lambda x: x / 1000,
-        ('km', 'm'): lambda x: x * 1000,
-        ('m', 'cm'): lambda x: x * 100,
-        ('cm', 'm'): lambda x: x / 100,
-        ('m', 'ft'): lambda x: x * 3.28084,
-        ('ft', 'm'): lambda x: x / 3.28084,
-        ('km', 'mile'): lambda x: x * 0.621371,
-        ('mile', 'km'): lambda x: x / 0.621371,
-        # Temperature
-        ('c', 'f'): lambda x: x * 9/5 + 32,
-        ('f', 'c'): lambda x: (x - 32) * 5/9,
-        ('c', 'k'): lambda x: x + 273.15,
-        ('k', 'c'): lambda x: x - 273.15,
-        # Weight
-        ('kg', 'lb'): lambda x: x * 2.20462,
-        ('lb', 'kg'): lambda x: x / 2.20462,
-        ('kg', 'g'): lambda x: x * 1000,
-        ('g', 'kg'): lambda x: x / 1000,
-    }
+_UNIT_ALIASES = {
+    # Length
+    "millimeter": "mm", "millimeters": "mm", "milimeter": "mm",
+    "centimeter": "cm", "centimeters": "cm", "sentimeter": "cm",
+    "decimeter": "dm", "desimeter": "dm",
+    "meter": "m", "meters": "m",
+    "dekameter": "dam", "hektometer": "hm",
+    "kilometer": "km", "kilometers": "km", "kms": "km",
+    "inch": "in", "inches": "in", "inci": "in",
+    "foot": "ft", "feet": "ft", "kaki": "ft",
+    "yard": "yd", "yards": "yd",
+    "miles": "mile", "mil": "mile", "mi": "mile",
+    # Weight
+    "milligram": "mg", "miligram": "mg",
+    "gram": "g", "grams": "g", "gr": "g",
+    "kilogram": "kg", "kilograms": "kg", "kilo": "kg",
+    "tonne": "ton", "tonnes": "ton",
+    "ounce": "oz", "ounces": "oz",
+    "pound": "lb", "pounds": "lb", "lbs": "lb", "pon": "lb",
+    # Temperature
+    "celsius": "c", "celcius": "c",
+    "fahrenheit": "f",
+    "kelvin": "k",
+}
 
-    key = (from_unit.lower(), to_unit.lower())
-    if key not in conversions:
-        return {"success": False, "error": f"Konversi {from_unit} → {to_unit} tidak didukung"}
+_LENGTH_TO_METERS = {
+    "mm": 0.001,
+    "cm": 0.01,
+    "dm": 0.1,
+    "m": 1.0,
+    "dam": 10.0,
+    "hm": 100.0,
+    "km": 1000.0,
+    "in": 0.0254,
+    "ft": 0.3048,
+    "yd": 0.9144,
+    "mile": 1609.344,
+}
+
+_WEIGHT_TO_GRAMS = {
+    "mg": 0.001,
+    "g": 1.0,
+    "ons": 100.0,
+    "kg": 1000.0,
+    "ton": 1_000_000.0,
+    "oz": 28.349523125,
+    "lb": 453.59237,
+}
+
+_TEMPERATURE_UNITS = {"c", "f", "k"}
+
+
+def _normalize_unit(unit: str) -> str:
+    clean = (unit or "").strip().lower()
+    return _UNIT_ALIASES.get(clean, clean)
+
+
+def _format_unit_number(value: float):
+    if isinstance(value, float) and math.isfinite(value):
+        if value.is_integer():
+            return int(value)
+        rounded = round(value, 10)
+        return int(rounded) if float(rounded).is_integer() else rounded
+    return value
+
+
+def convert_unit(value: float, from_unit: str, to_unit: str) -> Dict[str, Any]:
+    """Convert between length, weight, and temperature units via base units."""
+    src = _normalize_unit(from_unit)
+    dst = _normalize_unit(to_unit)
 
     try:
-        result = conversions[key](value)
+        if src == dst and (src in _LENGTH_TO_METERS or src in _WEIGHT_TO_GRAMS or src in _TEMPERATURE_UNITS):
+            raw_result = float(value)
+        elif src in _LENGTH_TO_METERS and dst in _LENGTH_TO_METERS:
+            raw_result = (float(value) * _LENGTH_TO_METERS[src]) / _LENGTH_TO_METERS[dst]
+        elif src in _WEIGHT_TO_GRAMS and dst in _WEIGHT_TO_GRAMS:
+            raw_result = (float(value) * _WEIGHT_TO_GRAMS[src]) / _WEIGHT_TO_GRAMS[dst]
+        elif src in _TEMPERATURE_UNITS and dst in _TEMPERATURE_UNITS:
+            if src == "c":
+                celsius = float(value)
+            elif src == "f":
+                celsius = (float(value) - 32.0) * 5.0 / 9.0
+            else:
+                celsius = float(value) - 273.15
+
+            if dst == "c":
+                raw_result = celsius
+            elif dst == "f":
+                raw_result = celsius * 9.0 / 5.0 + 32.0
+            else:
+                raw_result = celsius + 273.15
+        else:
+            return {"success": False, "error": f"Konversi {from_unit} → {to_unit} tidak didukung"}
+
+        if not math.isfinite(raw_result) or abs(raw_result) > 1e100:
+            return {"success": False, "error": "Nilai konversi melebihi batas."}
+
+        result = _format_unit_number(raw_result)
+        from_fmt = _format_unit_number(float(value))
         return {
             "success": True,
-            "from": f"{value} {from_unit}",
-            "to": f"{result} {to_unit}",
+            "from": f"{from_fmt} {src}",
+            "to": f"{result} {dst}",
             "result": result,
+            "message": f"Hasil: {from_fmt} {src} = {result} {dst}",
         }
     except Exception as e:
         return {"success": False, "error": str(e)}

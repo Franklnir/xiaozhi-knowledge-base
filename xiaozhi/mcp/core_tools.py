@@ -15,10 +15,8 @@ def register_core_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def search_course_materials(search_keyword: str) -> dict:
         """
-        Cari materi perkuliahan, tugas, jadwal, pengumuman, catatan dosen, dan data API realtime.
-        Gunakan tool ini untuk pertanyaan umum. Untuk pertanyaan API realtime seperti cuaca, suhu,
-        kelembapan, angin, atau data sensor, keyword Indonesia akan dicocokkan ke field JSON API.
-        Jawaban harus hanya memakai data yang ditemukan dari knowledge base Xiaozhi Indonesia.
+        Cari HANYA materi, catatan, tugas, atau jadwal pribadi yang disimpan user di akun.
+        JANGAN gunakan tool ini untuk pertanyaan umum, cuaca, atau berita (gunakan search_web, search_news, atau get_weather_bmkg).
         """
         try:
             owner_id = mcp_active_owner_ctx.get()
@@ -51,10 +49,8 @@ def register_core_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def read_live_api_data(search_keyword: str = "") -> dict:
         """
-        Baca data API realtime terbaru dari kategori "data dari api".
-        Gunakan tool ini saat user bertanya tentang data API, cuaca, suhu, kelembapan, angin,
-        sensor, status realtime, atau meminta jawaban yang harus berasal dari endpoint API.
-        Jawaban harus hanya berdasarkan raw JSON API yang dikembalikan tool ini.
+        Baca data API kustom milik user di kategori "data dari api" (mis. sensor IoT pribadi).
+        JANGAN gunakan untuk cuaca kota umum atau pertanyaan internet (gunakan get_weather_bmkg/search_web).
         """
         try:
             owner_id = mcp_active_owner_ctx.get()
@@ -87,14 +83,9 @@ def register_core_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def read_material_database(search_keyword: str = "", category: str = "", limit: int = 10) -> dict:
         """
-        Baca database materi EduSmart secara lengkap/detail sesuai pertanyaan.
-        Gunakan tool ini saat user bertanya tentang isi materi, database materi, daftar materi,
-        atau meminta jawaban dari catatan/tugas/pengumuman/jadwal/materi yang tersimpan.
-
-        Args:
-            search_keyword: Kata kunci pertanyaan user. Kosongkan untuk membaca materi terbaru.
-            category: Filter kategori opsional, misalnya "Materi Perkuliahan", "Catatan Dosen", atau "data dari api".
-            limit: Jumlah materi maksimal yang dibaca, 1-25.
+        Baca daftar/isi materi pribadi yang tersimpan di akun EduSmart user.
+        JANGAN gunakan untuk pertanyaan umum (gunakan search_web/search_news/get_weather_bmkg).
+        Args: search_keyword (kosong=terbaru), category (opsional), limit (1-25).
         """
         try:
             owner_id = mcp_active_owner_ctx.get()

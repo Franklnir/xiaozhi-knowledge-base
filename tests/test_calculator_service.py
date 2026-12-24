@@ -14,6 +14,12 @@ from xiaozhi.services.calculator_service import safe_eval
     ("sum([1, 2, 3])", 6),
     ("1e3 / 2", 500),
     ("10 / 50%", 20),
+    ("149600000 km to cm", 14960000000000),
+    ("50 kg in lb", 110.2311310924),
+    ("100 f to k", 310.9277777778),
+    ("2500 g ke kg", 2.5),
+    ("convert 2.5 km to m", 2500),
+    ("100cm ke m", 1),
 ])
 def test_calculator_numeric_input(expression, expected):
     result = safe_eval(expression)

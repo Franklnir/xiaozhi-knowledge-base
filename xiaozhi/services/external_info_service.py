@@ -1,7 +1,8 @@
 """External information service for Xiaozhi: Weather, BMKG Earthquakes, Currency, Wikipedia, and KBBI."""
 import logging
+import re
 import urllib.parse
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -43,6 +44,114 @@ DEFAULT_HEADERS = {
     "User-Agent": "XiaozhiAssistant/2.0 (ESP32 Smart Speaker Assistant; contact@xiaozhi.id)"
 }
 
+_ADMIN_PREFIX_RE = re.compile(
+    r"^(?:kabupaten|kab\.?|kota|kecamatan|kec\.?|provinsi|prov\.?|daerah\s+khusus\s+ibukota|dki)\s+",
+    re.IGNORECASE,
+)
+
+_CITY_ALIASES = {
+    "jakarta selatan": "South Jakarta",
+    "jakarta pusat": "Central Jakarta",
+    "jakarta barat": "West Jakarta",
+    "jakarta timur": "East Jakarta",
+    "jakarta utara": "North Jakarta",
+    "jaksel": "South Jakarta",
+    "jakpus": "Central Jakarta",
+    "jakbar": "West Jakarta",
+    "jaktim": "East Jakarta",
+    "jakut": "North Jakarta",
+    "lombok tengah": "Praya",
+    "lombok timur": "Selong",
+    "lombok barat": "Mataram",
+    "lombok utara": "Tanjung",
+    "biruen": "Bireuen",
+    "jogja": "Yogyakarta",
+    "yogya": "Yogyakarta",
+    "solo": "Surakarta",
+    "tangerang selatan": "South Tangerang",
+    "tangsel": "South Tangerang",
+}
+
+_ID_DIRECTION_MAP = {
+    "utara": "North",
+    "selatan": "South",
+    "barat": "West",
+    "timur": "East",
+    "tengah": "Central",
+    "pusat": "Central",
+}
+
+
+def _strip_admin_prefix(city: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (city or "").strip())
+    while True:
+        updated = _ADMIN_PREFIX_RE.sub("", cleaned).strip()
+        if not updated or updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned
+
+
+def _translate_id_direction(name: str) -> str:
+    parts = name.split()
+    if len(parts) < 2:
+        return ""
+    last = parts[-1].lower()
+    if last in _ID_DIRECTION_MAP:
+        return f"{_ID_DIRECTION_MAP[last]} {' '.join(parts[:-1])}"
+    return ""
+
+
+def _pick_best_geo_result(results: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not results:
+        return None
+    for item in results:
+        if str(item.get("country_code") or "").upper() == "ID":
+            return item
+    return results[0]
+
+
+def _query_open_meteo_geo(name: str, language: str = "id") -> List[Dict[str, Any]]:
+    geo_url = (
+        f"https://geocoding-api.open-meteo.com/v1/search?"
+        f"name={urllib.parse.quote(name)}&count=5&language={language}&format=json"
+    )
+    geo_resp = requests.get(geo_url, headers=DEFAULT_HEADERS, timeout=8)
+    if geo_resp.status_code != 200:
+        return []
+    geo_data = geo_resp.json()
+    results = geo_data.get("results")
+    return results if isinstance(results, list) else []
+
+
+def _geocode_city(raw_city: str) -> Optional[Dict[str, Any]]:
+    """Resolve city coordinates via Open-Meteo with prefix cleanup, aliases, and EN fallback."""
+    stripped = _strip_admin_prefix(raw_city)
+    alias = _CITY_ALIASES.get(stripped.lower())
+    dir_en = _translate_id_direction(stripped)
+
+    attempts: List[tuple[str, str]] = []
+    if alias:
+        attempts.append((alias, "en"))
+        attempts.append((alias, "id"))
+    if stripped:
+        attempts.append((stripped, "id"))
+        attempts.append((stripped, "en"))
+    if dir_en and dir_en.lower() != (alias or "").lower():
+        attempts.append((dir_en, "en"))
+
+    seen = set()
+    for candidate, lang in attempts:
+        key = (candidate.lower(), lang)
+        if key in seen:
+            continue
+        seen.add(key)
+        results = _query_open_meteo_geo(candidate, language=lang)
+        best = _pick_best_geo_result(results)
+        if best:
+            return best
+    return None
+
 
 def get_weather_data(city: str) -> Dict[str, Any]:
     """
@@ -54,22 +163,14 @@ def get_weather_data(city: str) -> Dict[str, Any]:
         return {"success": False, "message": "Nama kota tidak boleh kosong."}
 
     try:
-        # Step 1: Geocoding (Lookup Lat & Lon)
-        geo_url = (
-            f"https://geocoding-api.open-meteo.com/v1/search?"
-            f"name={urllib.parse.quote(cleaned_city)}&count=1&language=id&format=json"
-        )
-        geo_resp = requests.get(geo_url, headers=DEFAULT_HEADERS, timeout=8)
-        geo_data = geo_resp.json()
-
-        results = geo_data.get("results")
-        if not results:
+        # Step 1: Geocoding (Lookup Lat & Lon) with cleanup & fallback
+        loc = _geocode_city(cleaned_city)
+        if not loc:
             return {
                 "success": False,
                 "message": f"Lokasi atau kota '{cleaned_city}' tidak ditemukan di sistem geolokasi.",
             }
 
-        loc = results[0]
         lat = loc.get("latitude")
         lon = loc.get("longitude")
         name = loc.get("name", cleaned_city)
