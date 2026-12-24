@@ -64,9 +64,9 @@ def _utc_now_iso() -> str:
 def _clean_version(raw: str) -> str:
     ver = (raw or "").strip().lstrip("vV")
     if not ver:
-        raise ValueError("Versi wajib diisi (contoh: 1.6.1).")
+        raise ValueError("Versi wajib diisi (contoh: 1.7.4).")
     if not re.fullmatch(r"[0-9A-Za-z._-]{1,32}", ver):
-        raise ValueError("Format versi tidak valid (gunakan huruf/angka/titik, mis. 1.6.1).")
+        raise ValueError("Format versi tidak valid (gunakan huruf/angka/titik, mis. 1.7.4).")
     return ver
 
 
@@ -245,14 +245,32 @@ def save_clova_release_bundle(
 
     s3 = storage_service._get_s3()
     if s3 and S3_BUCKET_PRIVATE:
-        s3.put_object(
-            Bucket=S3_BUCKET_PRIVATE,
-            Key=S3_CLOVA_RELEASE_ZIP_KEY,
-            Body=file_bytes,
-            ContentType="application/zip",
-        )
+        if size_bytes >= 16 * 1024 * 1024 and hasattr(s3, "upload_fileobj"):
+            import io
+            from boto3.s3.transfer import TransferConfig
+
+            s3.upload_fileobj(
+                io.BytesIO(file_bytes),
+                S3_BUCKET_PRIVATE,
+                S3_CLOVA_RELEASE_ZIP_KEY,
+                ExtraArgs={"ContentType": "application/zip"},
+                Config=TransferConfig(
+                    multipart_threshold=16 * 1024 * 1024,
+                    multipart_chunksize=16 * 1024 * 1024,
+                    max_concurrency=4,
+                ),
+            )
+        else:
+            s3.put_object(
+                Bucket=S3_BUCKET_PRIVATE,
+                Key=S3_CLOVA_RELEASE_ZIP_KEY,
+                Body=file_bytes,
+                ContentType="application/zip",
+            )
         storage_backend = f"s3:{S3_BUCKET_PRIVATE}"
         manifest["storage_backend"] = storage_backend
+        manifest["s3_bucket"] = S3_BUCKET_PRIVATE
+        manifest["s3_key"] = S3_CLOVA_RELEASE_ZIP_KEY
         s3.put_object(
             Bucket=S3_BUCKET_PRIVATE,
             Key=S3_CLOVA_RELEASE_MANIFEST_KEY,
@@ -326,7 +344,7 @@ def get_clova_release_bundle_info() -> Dict[str, Any]:
     return {
         "available": True,
         "preset_scope": CLOVA_PRESET_SCOPE,
-        "version": str(manifest.get("version") or "1.6.1"),
+        "version": str(manifest.get("version") or "1.7.4"),
         "filename": str(manifest.get("filename") or "Clova-Xiaozhi-Simple-Release.zip"),
         "size_bytes": size_bytes,
         "size_mb": f"{size_bytes / (1024 * 1024):.1f}",
