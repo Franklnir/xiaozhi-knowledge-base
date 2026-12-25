@@ -78,6 +78,12 @@ def _gateway_internal_key() -> str:
     return os.getenv("GATEWAY_INTERNAL_KEY", "").strip() or str(APP_SECRET_KEY or "")
 
 
+def _relay_mqtt_device_credentials() -> tuple[str, str]:
+    username = os.getenv("MQTT_DEVICE_USERNAME", "xiaozhi_device").strip() or "xiaozhi_device"
+    password = os.getenv("MQTT_DEVICE_PASSWORD", "").strip()
+    return username, password
+
+
 @router.get("/relay-nyata", response_class=HTMLResponse)
 async def relay_nyata_page(request: Request, mode: str = Query(default=None)):
     if mode in ("virtual", "simulasi"):
@@ -90,10 +96,13 @@ async def relay_nyata_page(request: Request, mode: str = Query(default=None)):
     feature_settings = store.get_feature_settings(user["id"])
     virtual_enabled = bool(feature_settings.get("virtual_smarthome_enabled", True))
     quota = store.user_quota(user["id"])
+    mqtt_device_user, mqtt_device_pass = _relay_mqtt_device_credentials()
     api_defaults = {
         "max_relays": REAL_RELAY_MAX_RELAYS,
         "poll_interval_ms": REAL_RELAY_POLL_INTERVAL_MS,
         "device_online_window_seconds": REAL_RELAY_DEVICE_ONLINE_SECONDS,
+        "mqtt_device_username": mqtt_device_user,
+        "mqtt_device_password": mqtt_device_pass,
     }
     return render(
         request,

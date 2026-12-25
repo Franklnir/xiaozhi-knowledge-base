@@ -48,6 +48,9 @@ services:
       - MIDTRANS_SERVER_KEY=${MIDTRANS_SERVER_KEY:-}
       - MIDTRANS_CLIENT_KEY=${MIDTRANS_CLIENT_KEY:-}
       - MIDTRANS_IS_PRODUCTION=${MIDTRANS_IS_PRODUCTION:-false}
+      # MQTT Device Credentials (for generated ESP32/ESP8266 Relay sketches)
+      - MQTT_DEVICE_USERNAME=${MQTT_DEVICE_USERNAME:-xiaozhi_device}
+      - MQTT_DEVICE_PASSWORD=${MQTT_DEVICE_PASSWORD:-}
     volumes:
       - ./data:/app/data
     mem_limit: 750m

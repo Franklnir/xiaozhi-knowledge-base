@@ -1,6 +1,7 @@
 """Arduino project archive download for a user's relay room."""
 
 import io
+import os
 from pathlib import Path
 import re
 import zipfile
@@ -18,6 +19,22 @@ from xiaozhi.dependencies import (
 
 
 router = APIRouter()
+
+
+def _cpp_escape(value: str) -> str:
+    return (
+        str(value or "")
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", "")
+        .replace("\n", "")
+    )
+
+
+def _relay_mqtt_device_credentials() -> tuple[str, str]:
+    username = os.getenv("MQTT_DEVICE_USERNAME", "xiaozhi_device").strip() or "xiaozhi_device"
+    password = os.getenv("MQTT_DEVICE_PASSWORD", "").strip()
+    return _cpp_escape(username), _cpp_escape(password)
 
 
 @router.api_route("/api/relay-nyata/{room_id}/download-project-zip", methods=["GET", "POST"])
@@ -85,6 +102,7 @@ async def download_arduino_project_zip(room_id: int, request: Request):
         num_relays = max(1, min(len(room.get("relays", [])) or int(room.get("jumlah_relay", 2) or 2), len(default_pins)))
         pins_str = ", ".join(str(p) for p in default_pins[:num_relays])
         states_str = ", ".join(["false"] * num_relays)
+        mqtt_user, mqtt_pass = _relay_mqtt_device_credentials()
 
         code = f"""/*
  * ============================================================
@@ -118,6 +136,8 @@ const char* WIFI_PASSWORD = "PASSWORD_WIFI";
 // ============================================================
 const char* MQTT_BROKER   = "mqtt.xiaozhiscig.biz.id";
 const int   MQTT_PORT     = 1883;
+const char* MQTT_USERNAME = "{mqtt_user}";
+const char* MQTT_PASSWORD = "{mqtt_pass}";
 const char* CLIENT_ID     = "{room.get('api_client_id', 'esp32_relay')}";
 const char* DEVICE_TOKEN  = "{room.get('api_token', '')}";
 
@@ -421,9 +441,23 @@ void reconnectMQTT() {{
     #endif
 
     // LWT: Jika koneksi putus mendadak, Mosquitto otomatis mempublikasikan "offline"
-    if (mqttClient.connect(dynamicClientId, TOPIC_AVAILABILITY, 1, true, "offline")) {{
+    bool mqttConnected = false;
+    if (MQTT_USERNAME[0] != '\\0' && MQTT_PASSWORD[0] != '\\0') {{
+        mqttConnected = mqttClient.connect(
+            dynamicClientId,
+            MQTT_USERNAME,
+            MQTT_PASSWORD,
+            TOPIC_AVAILABILITY,
+            1,
+            true,
+            "offline"
+        );
+    }} else {{
+        mqttConnected = mqttClient.connect(dynamicClientId, TOPIC_AVAILABILITY, 1, true, "offline");
+    }}
+    if (mqttConnected) {{
         triggerActivityLed(3);
-        Serial.printf(" BERHASIL! (ID: %s)\\n", dynamicClientId);
+        Serial.printf(" BERHASIL! (ID: %s, Auth: %s)\\n", dynamicClientId, (MQTT_USERNAME[0] != '\\0' && MQTT_PASSWORD[0] != '\\0') ? MQTT_USERNAME : "anonymous");
         mqttClient.publish(TOPIC_AVAILABILITY, "online", true);
         mqttClient.subscribe(TOPIC_COMMAND, 1);
         Serial.printf("[MQTT] Subscribed ke topic: %s\\n", TOPIC_COMMAND);

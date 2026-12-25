@@ -1789,6 +1789,8 @@
     const MAX_RELAYS = {{ api_defaults.max_relays|tojson }};
     const POLL_INTERVAL_MS = {{ api_defaults.poll_interval_ms|tojson }};
     const DEVICE_ONLINE_WINDOW_SECONDS = {{ api_defaults.device_online_window_seconds|tojson }};
+    const MQTT_DEVICE_USERNAME = {{ (api_defaults.mqtt_device_username or 'xiaozhi_device')|tojson }};
+    const MQTT_DEVICE_PASSWORD = {{ (api_defaults.mqtt_device_password or '')|tojson }};
     const VIRTUAL_ENABLED = {{ virtual_smarthome_enabled|tojson }};
 
     const relayModal = document.getElementById("relayModal");
@@ -2375,6 +2377,8 @@
         const pinArray = `const int RELAY_PINS[NUM_RELAYS] = { ${pins} };`;
         const ssid = cppStringLiteral(wifiSsid || "WIFI_RUMAH_ANDA");
         const pass = cppStringLiteral(wifiPass || "PASSWORD_WIFI");
+        const mqttUser = cppStringLiteral(MQTT_DEVICE_USERNAME || "xiaozhi_device");
+        const mqttPass = cppStringLiteral(MQTT_DEVICE_PASSWORD || "");
         const logicStr = activeLow ? "true" : "false";
         const ledPinVal = (profile.ledPin !== undefined) ? profile.ledPin : 2;
         const ledActiveLowVal = (profile.ledActiveLow !== undefined) ? profile.ledActiveLow : false;
@@ -2440,6 +2444,8 @@ const char* WIFI_PASSWORD = "${pass}";
 // ============================================================
 const char* MQTT_BROKER   = "mqtt.xiaozhiscig.biz.id";
 const int   MQTT_PORT     = 1883;
+const char* MQTT_USERNAME = "${mqttUser}";
+const char* MQTT_PASSWORD = "${mqttPass}";
 const char* CLIENT_ID     = "${room.api_client_id}";
 const char* DEVICE_TOKEN  = "${room.api_token}";
 
@@ -2743,9 +2749,23 @@ void reconnectMQTT() {
     #endif
 
     // LWT: Jika koneksi putus mendadak, Mosquitto otomatis mempublikasikan "offline"
-    if (mqttClient.connect(dynamicClientId, TOPIC_AVAILABILITY, 1, true, "offline")) {
+    bool mqttConnected = false;
+    if (MQTT_USERNAME[0] != '\\0' && MQTT_PASSWORD[0] != '\\0') {
+        mqttConnected = mqttClient.connect(
+            dynamicClientId,
+            MQTT_USERNAME,
+            MQTT_PASSWORD,
+            TOPIC_AVAILABILITY,
+            1,
+            true,
+            "offline"
+        );
+    } else {
+        mqttConnected = mqttClient.connect(dynamicClientId, TOPIC_AVAILABILITY, 1, true, "offline");
+    }
+    if (mqttConnected) {
         triggerActivityLed(3);
-        Serial.printf(" BERHASIL! (ID: %s)\\n", dynamicClientId);
+        Serial.printf(" BERHASIL! (ID: %s, Auth: %s)\\n", dynamicClientId, (MQTT_USERNAME[0] != '\\0' && MQTT_PASSWORD[0] != '\\0') ? MQTT_USERNAME : "anonymous");
         mqttClient.publish(TOPIC_AVAILABILITY, "online", true);
         mqttClient.subscribe(TOPIC_COMMAND, 1);
         Serial.printf("[MQTT] Subscribed ke topic: %s\\n", TOPIC_COMMAND);
@@ -3681,6 +3701,8 @@ void loop() {
             client_id: room.api_client_id,
             token: room.api_token,
             mqtt_broker: "mqtt.xiaozhiscig.biz.id:1883",
+            mqtt_username: MQTT_DEVICE_USERNAME || "xiaozhi_device",
+            mqtt_auth_mode: MQTT_DEVICE_PASSWORD ? "authenticated (xiaozhi_device)" : "anonymous",
             mqtt_topics: {
                 command_subscribe: `xiaozhi/relay/${slug}/set`,
                 hardware_state_ack: `xiaozhi/relay/${slug}/state`,
