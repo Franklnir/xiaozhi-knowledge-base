@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -24,6 +25,134 @@ import (
 	"gateway-go/internal/config"
 	"gateway-go/internal/store"
 )
+
+type cappedBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf bytes.Buffer
+}
+
+func newCappedBuffer(max int) *cappedBuffer {
+	if max <= 0 {
+		max = 4096
+	}
+	return &cappedBuffer{max: max}
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rem := c.max - c.buf.Len()
+	if rem > 0 {
+		if len(p) > rem {
+			c.buf.Write(p[:rem])
+		} else {
+			c.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (c *cappedBuffer) Snippet() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := strings.Join(strings.Fields(c.buf.String()), " ")
+	if len(s) > 400 {
+		return s[:400] + "..."
+	}
+	return s
+}
+
+func (h *AudioStreamHandler) resolveLiveAudioSource(ctx context.Context, videoID string) (InternalResolveResponse, int, string) {
+	resolveURL := fmt.Sprintf("%s/internal/audio/resolve/%s", strings.TrimRight(h.cfg.PythonBackendURL, "/"), videoID)
+	reqCtx, cancelReq := context.WithTimeout(ctx, 18*time.Second)
+	defer cancelReq()
+
+	req, err := http.NewRequestWithContext(reqCtx, "GET", resolveURL, nil)
+	if err != nil {
+		log.Printf("[AUDIO ERROR] Failed to create resolve request: %v", err)
+		return InternalResolveResponse{}, http.StatusInternalServerError, "Failed to resolve audio"
+	}
+
+	resp, err := h.httpClient.Do(req)
+	if err != nil {
+		log.Printf("[AUDIO ERROR] Python resolver request failed for %s: %v", videoID, err)
+		return InternalResolveResponse{}, http.StatusBadGateway, "Unable to extract audio stream from YouTube"
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[AUDIO ERROR] Python resolver returned status %d for %s", resp.StatusCode, videoID)
+		return InternalResolveResponse{}, http.StatusBadGateway, "Unable to extract audio stream from YouTube"
+	}
+
+	var resolveData InternalResolveResponse
+	if err := json.NewDecoder(resp.Body).Decode(&resolveData); err != nil || resolveData.SourceURL == "" {
+		log.Printf("[AUDIO ERROR] Invalid resolver response for %s: %v", videoID, err)
+		return InternalResolveResponse{}, http.StatusNotFound, "Direct audio URL not found"
+	}
+	return resolveData, http.StatusOK, ""
+}
+
+func buildLiveFFmpegArgs(sourceURL, bitrate string, sampleRate int, startSec float64, isVideo, wantMP3 bool) ([]string, string, int) {
+	reconnectAtEOF := "1"
+	if isVideo {
+		reconnectAtEOF = "0"
+	}
+	args := []string{
+		"-hide_banner",
+		"-loglevel", "warning",
+		"-reconnect", "1",
+		"-reconnect_at_eof", reconnectAtEOF,
+		"-reconnect_streamed", "1",
+		"-reconnect_delay_max", "5",
+		"-headers", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\n",
+	}
+	if isVideo {
+		args = append(args, "-rw_timeout", "8000000")
+	}
+
+	if startSec > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.2f", startSec))
+	}
+
+	vbr := "on"
+	if isVideo {
+		vbr = "constrained"
+	}
+	if wantMP3 {
+		bitrate = "96k"
+		sampleRate = 24000
+		args = append(args,
+			"-i", sourceURL,
+			"-vn",
+			"-ac", "2",
+			"-ar", "24000",
+			"-c:a", "libmp3lame",
+			"-b:a", "96k",
+			"-f", "mp3",
+			"pipe:1",
+		)
+	} else {
+		args = append(args,
+			"-i", sourceURL,
+			"-vn",
+			"-ac", "1",
+			"-ar", strconv.Itoa(sampleRate),
+			"-c:a", "libopus",
+			"-b:a", bitrate,
+			"-vbr", vbr,
+			"-compression_level", "5",
+			"-application", "audio",
+			"-flush_packets", "1",
+			"-frame_duration", "60",
+			"-page_duration", "60000",
+			"-f", "ogg",
+			"pipe:1",
+		)
+	}
+	return args, bitrate, sampleRate
+}
 
 type AudioStreamHandler struct {
 	cfg         *config.Config
@@ -598,138 +727,96 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// 2. LIVE PATH: Resolve direct YouTube audio URL via Python backend resolver
-	resolveURL := fmt.Sprintf("%s/internal/audio/resolve/%s", strings.TrimRight(h.cfg.PythonBackendURL, "/"), videoID)
-	reqCtx, cancelReq := context.WithTimeout(r.Context(), 18*time.Second)
-	defer cancelReq()
-
-	req, err := http.NewRequestWithContext(reqCtx, "GET", resolveURL, nil)
-	if err != nil {
-		log.Printf("[AUDIO ERROR] Failed to create resolve request: %v", err)
-		http.Error(w, "Failed to resolve audio", http.StatusInternalServerError)
-		return
-	}
-
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
-		log.Printf("[AUDIO ERROR] Python resolver request failed for %s: %v", videoID, err)
-		http.Error(w, "Unable to extract audio stream from YouTube", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("[AUDIO ERROR] Python resolver returned status %d for %s", resp.StatusCode, videoID)
-		http.Error(w, "Unable to extract audio stream from YouTube", http.StatusBadGateway)
-		return
-	}
-
-	var resolveData InternalResolveResponse
-	if err := json.NewDecoder(resp.Body).Decode(&resolveData); err != nil || resolveData.SourceURL == "" {
-		log.Printf("[AUDIO ERROR] Invalid resolver response for %s: %v", videoID, err)
-		http.Error(w, "Direct audio URL not found", http.StatusNotFound)
-		return
-	}
-
-	// 3. EXECUTE FFMPEG WITH ZERO-COPY PIPE
+	// 2 & 3. LIVE PATH: Resolve direct YouTube audio URL + execute FFmpeg with capped stderr capture
+	// and 1x automatic re-resolve/retry when initial buffer returns 0 bytes (transient upstream/FFmpeg hiccup).
 	ffmpegBin := "ffmpeg"
-	reconnectAtEOF := "1"
-	if isVideo {
-		reconnectAtEOF = "0"
-	}
-	args := []string{
-		"-reconnect", "1",
-		"-reconnect_at_eof", reconnectAtEOF,
-		"-reconnect_streamed", "1",
-		"-reconnect_delay_max", "5",
-		"-headers", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\n",
-	}
-	if isVideo {
-		args = append(args, "-rw_timeout", "8000000")
-	}
+	maxLiveAttempts := 2
+	var (
+		resolveData  InternalResolveResponse
+		cmd          *exec.Cmd
+		stderrBuf    *cappedBuffer
+		streamReader io.Reader
+	)
+	baseBitrate := bitrate
+	baseSampleRate := sampleRate
 
-	if startSec > 0 {
-		args = append(args, "-ss", fmt.Sprintf("%.2f", startSec))
-	}
+	for attempt := 0; attempt < maxLiveAttempts; attempt++ {
+		if r.Context().Err() != nil {
+			return
+		}
+		var errStatus int
+		var errMsg string
+		resolveData, errStatus, errMsg = h.resolveLiveAudioSource(r.Context(), videoID)
+		if errStatus != http.StatusOK {
+			if attempt+1 < maxLiveAttempts && errStatus >= http.StatusInternalServerError && r.Context().Err() == nil {
+				log.Printf("[AUDIO RETRY] Resolve failed for %s (attempt %d/%d, status=%d), retrying...", videoID, attempt+1, maxLiveAttempts, errStatus)
+				continue
+			}
+			http.Error(w, errMsg, errStatus)
+			return
+		}
 
-	vbr := "on"
-	if isVideo {
-		vbr = "constrained"
-	}
-	if wantMP3 {
-		bitrate = "96k"
-		sampleRate = 24000
-		args = append(args,
-			"-i", resolveData.SourceURL,
-			"-vn",
-			"-ac", "2",
-			"-ar", "24000",
-			"-c:a", "libmp3lame",
-			"-b:a", "96k",
-			"-f", "mp3",
-			"pipe:1",
-		)
-	} else {
-		args = append(args,
-			"-i", resolveData.SourceURL,
-			"-vn",
-			"-ac", "1",
-			"-ar", strconv.Itoa(sampleRate),
-			"-c:a", "libopus",
-			"-b:a", bitrate,
-			"-vbr", vbr,
-			"-compression_level", "5",
-			"-application", "audio",
-			"-flush_packets", "1",
-			"-frame_duration", "60",
-			"-page_duration", "60000",
-			"-f", "ogg",
-			"pipe:1",
-		)
-	}
+		args, effBitrate, effSampleRate := buildLiveFFmpegArgs(resolveData.SourceURL, baseBitrate, baseSampleRate, startSec, isVideo, wantMP3)
+		bitrate = effBitrate
+		sampleRate = effSampleRate
 
-	cmd := exec.CommandContext(r.Context(), ffmpegBin, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		log.Printf("[AUDIO ERROR] Failed to open FFmpeg stdout pipe: %v", err)
-		http.Error(w, "Failed to initialize audio stream", http.StatusInternalServerError)
-		return
-	}
+		cmd = exec.CommandContext(r.Context(), ffmpegBin, args...)
+		stderrBuf = newCappedBuffer(4096)
+		cmd.Stderr = stderrBuf
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			log.Printf("[AUDIO ERROR] Failed to open FFmpeg stdout pipe: %v", err)
+			http.Error(w, "Failed to initialize audio stream", http.StatusInternalServerError)
+			return
+		}
 
-	if err := cmd.Start(); err != nil {
-		log.Printf("[AUDIO ERROR] Failed to start FFmpeg: %v", err)
-		http.Error(w, "Failed to start audio encoder", http.StatusInternalServerError)
-		return
-	}
+		if err := cmd.Start(); err != nil {
+			log.Printf("[AUDIO ERROR] Failed to start FFmpeg: %v", err)
+			http.Error(w, "Failed to start audio encoder", http.StatusInternalServerError)
+			return
+		}
 
-	var streamReader io.Reader = stdout
-	if isVideo {
-		buffered, n, err := bufferVideoAudio(stdout, bitrate)
-		if err != nil || n == 0 || (startSec > 0 && n < 2600) {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			log.Printf("[VIDEO AUDIO] Initial buffer unavailable for %s", videoID)
-			if startSec > 0 && err == nil && n < 2600 {
-				http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
-			} else {
+		streamReader = stdout
+		if isVideo {
+			buffered, n, bufErr := bufferVideoAudio(stdout, bitrate)
+			if bufErr != nil || n == 0 || (startSec > 0 && n < 2600) {
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+				}
+				_ = cmd.Wait()
+				stderrMsg := stderrBuf.Snippet()
+				log.Printf("[VIDEO AUDIO] Initial buffer unavailable for %s (attempt %d/%d, bytes=%d, err=%v, stderr=%q)", videoID, attempt+1, maxLiveAttempts, n, bufErr, stderrMsg)
+				if startSec > 0 && bufErr == nil && n > 0 && n < 2600 {
+					http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				if attempt+1 < maxLiveAttempts && r.Context().Err() == nil {
+					continue
+				}
 				http.Error(w, "Unable to read video audio", http.StatusBadGateway)
+				return
 			}
-			return
-		}
-		streamReader = buffered
-	} else if startSec > 0 {
-		buf := make([]byte, 4096)
-		n, readErr := io.ReadAtLeast(stdout, buf, 2600)
-		if n < 2600 && (readErr == io.EOF || readErr == io.ErrUnexpectedEOF) {
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
+			streamReader = buffered
+		} else if startSec > 0 {
+			buf := make([]byte, 4096)
+			n, readErr := io.ReadAtLeast(stdout, buf, 2600)
+			if n < 2600 && (readErr == io.EOF || readErr == io.ErrUnexpectedEOF) {
+				if cmd.Process != nil {
+					_ = cmd.Process.Kill()
+				}
+				_ = cmd.Wait()
+				stderrMsg := stderrBuf.Snippet()
+				if n == 0 && attempt+1 < maxLiveAttempts && r.Context().Err() == nil {
+					log.Printf("[AUDIO RETRY] Initial seek buffer empty for %s (attempt %d/%d, stderr=%q), retrying...", videoID, attempt+1, maxLiveAttempts, stderrMsg)
+					continue
+				}
+				log.Printf("[AUDIO STREAM EOF] Seek %.2fs is at/beyond track duration for %s (read only %d bytes, stderr=%q)", startSec, videoID, n, stderrMsg)
+				http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
+				return
 			}
-			_ = cmd.Wait()
-			log.Printf("[AUDIO STREAM EOF] Seek %.2fs is at/beyond track duration for %s (read only %d bytes)", startSec, videoID, n)
-			http.Error(w, "Track reached end of file", http.StatusRequestedRangeNotSatisfiable)
-			return
+			streamReader = io.MultiReader(bytes.NewReader(buf[:n]), stdout)
 		}
-		streamReader = io.MultiReader(bytes.NewReader(buf[:n]), stdout)
+		break
 	}
 
 	title := resolveData.Title
@@ -784,7 +871,7 @@ func (h *AudioStreamHandler) HandleStream(w http.ResponseWriter, r *http.Request
 	waitErr := cmd.Wait()
 	if isVideo && (streamErr != nil || waitErr != nil) && r.Context().Err() == nil {
 		reason = "aborted"
-		log.Printf("[VIDEO AUDIO] Stream interrupted for %s after %d bytes (read/write: %v, encoder: %v)", videoID, totalBytes, streamErr, waitErr)
+		log.Printf("[VIDEO AUDIO] Stream interrupted for %s after %d bytes (read/write: %v, encoder: %v, stderr=%q)", videoID, totalBytes, streamErr, waitErr, stderrBuf.Snippet())
 		return
 	}
 	log.Printf("[STREAM END] Video %s finished, streamed %d bytes", videoID, totalBytes)

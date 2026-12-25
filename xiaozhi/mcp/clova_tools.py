@@ -116,13 +116,20 @@ def _gateway_get_clova_logs(owner_id: int, mac: str = "", request_id: str = "") 
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def _gateway_command_timeout(payload: dict) -> int:
+    action = str((payload or {}).get("action") or "").strip().lower()
+    if action == "set_bluetooth":
+        return 25
+    return 10
+
+
 def _gateway_send_clova_payload(owner_id: int, payload: dict, request_id: str = "") -> dict:
     url = f"{_gateway_base_url()}/api/internal/clova/command"
     body_obj = dict(payload)
     body_obj["owner_id"] = int(owner_id)
     body = json.dumps(body_obj).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=_internal_headers(request_id), method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=_gateway_command_timeout(body_obj)) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 

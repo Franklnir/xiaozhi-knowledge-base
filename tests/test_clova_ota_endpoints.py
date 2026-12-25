@@ -159,4 +159,9 @@ def test_clova_templates_have_step3_download_ota_online_and_mode_lock():
     assert "Harap stop lagu terlebih dahulu sebelum mengubah mode pemutaran." in clova_tpl
     assert "Perangkat Anda sedang offline." in clova_tpl
     assert "pastikan Clova tetap dalam kondisi online selama proses update berlangsung" in clova_tpl
+    assert "bluetooth:'#06b6d4'" in clova_tpl
+
+    from xiaozhi.mcp.clova_tools import _gateway_command_timeout
+    assert _gateway_command_timeout({"action": "set_bluetooth", "enabled": True}) == 25
+    assert _gateway_command_timeout({"action": "set_volume", "volume": 50}) == 10
 

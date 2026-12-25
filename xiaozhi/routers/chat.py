@@ -1729,7 +1729,7 @@ async def api_clova_release_bundle_download(request: Request):
             ip=client_ip,
         )
 
-    ver = str(manifest.get("version") or "1.7.4")
+    ver = str(manifest.get("version") or "1.7.8")
     size_bytes = int(manifest.get("size_bytes") or 0)
     sha256 = str(manifest.get("sha256") or "")
     download_name = str(manifest.get("filename") or f"Clova-Xiaozhi-Simple-Release-v{ver}.zip")

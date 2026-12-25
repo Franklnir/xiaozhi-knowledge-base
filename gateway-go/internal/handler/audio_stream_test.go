@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -189,5 +190,77 @@ func TestFindPlaylistCacheFileSelection(t *testing.T) {
 	gotFallback, srFallback, brFallback := findPlaylistCacheFile(dir, vid, 24000, "32k")
 	if gotFallback != f48 || srFallback != 24000 || brFallback != "48k" {
 		t.Fatalf("S3 fallback lookup = (%s, %d, %s), want 24000/48k", gotFallback, srFallback, brFallback)
+	}
+}
+
+func TestCappedBufferLimitsGrowth(t *testing.T) {
+	cb := newCappedBuffer(32)
+	n, err := cb.Write([]byte("line1\n  line2   with   spaces   and more text exceeding cap"))
+	if err != nil || n == 0 {
+		t.Fatalf("Write returned (%d, %v)", n, err)
+	}
+	if len(cb.buf.Bytes()) != 32 {
+		t.Fatalf("expected buffer capped at 32 bytes, got %d", len(cb.buf.Bytes()))
+	}
+	if s := cb.Snippet(); !strings.Contains(s, "line1 line2") {
+		t.Fatalf("unexpected snippet: %q", s)
+	}
+}
+
+func TestVideoAudioInitialBufferAutoRetryOnZeroBytes(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	source, err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-f", "lavfi",
+		"-i", "sine=frequency=440:sample_rate=48000:duration=3",
+		"-f", "wav", "pipe:1").Output()
+	if err != nil {
+		t.Fatalf("create audio fixture: %v", err)
+	}
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/broken.wav" {
+			http.Error(w, "upstream transient 403", http.StatusForbidden)
+			return
+		}
+		http.ServeContent(w, r, "sample.wav", time.Time{}, bytes.NewReader(source))
+	}))
+	defer origin.Close()
+
+	var resolveCalls atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/audio/resolve/abcdefghijk" {
+			call := resolveCalls.Add(1)
+			if call == 1 {
+				fmt.Fprintf(w, `{"source_url": %q, "title": "Retry Test"}`, origin.URL+"/broken.wav")
+				return
+			}
+			fmt.Fprintf(w, `{"source_url": %q, "title": "Retry Test"}`, origin.URL+"/sample.wav")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer backend.Close()
+
+	h := NewAudioStreamHandler(&config.Config{AudioCacheDir: t.TempDir(), PythonBackendURL: backend.URL}, nil, nil)
+	r := chi.NewRouter()
+	r.Get("/api/audio/stream/{video_id}", h.HandleStream)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/audio/stream/abcdefghijk?mode=video&chip=clova&fmt=mp3", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 after auto-retry, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if resolveCalls.Load() != 2 {
+		t.Fatalf("expected exactly 2 resolve attempts (1 fail + 1 retry), got %d", resolveCalls.Load())
+	}
+	if rec.Header().Get("Content-Type") != "audio/mpeg" || rec.Body.Len() < 10000 {
+		t.Fatalf("unexpected mp3 response: ct=%q len=%d", rec.Header().Get("Content-Type"), rec.Body.Len())
 	}
 }

@@ -566,6 +566,7 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	ackTimeout := clovaAckTimeout(action)
 	select {
 	case ack := <-ackCh:
 		rttMs := time.Since(startedAt).Milliseconds()
@@ -597,8 +598,8 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			"transport":  transport,
 		})
 		return
-	case <-time.After(6 * time.Second):
-		timeoutMsg := fmt.Sprintf("TIMEOUT: Clova tidak merespons konfirmasi %s dalam 6 detik", action)
+	case <-time.After(ackTimeout):
+		timeoutMsg := fmt.Sprintf("TIMEOUT: Clova tidak merespons konfirmasi %s dalam %d detik", action, int(ackTimeout/time.Second))
 		log.Printf("[%s] [CLOVA] %s (owner=%d mac=%s)", reqID, timeoutMsg, req.OwnerID, ownedDev.MAC)
 		errEntry := h.deviceHub.AppendClovaLogWithSource(ownedDev.MAC, "control", "timeout", timeoutMsg, reqID)
 		if h.userEventHub != nil {
@@ -620,6 +621,13 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
+}
+
+func clovaAckTimeout(action string) time.Duration {
+	if strings.EqualFold(strings.TrimSpace(action), "set_bluetooth") {
+		return 22 * time.Second
+	}
+	return 6 * time.Second
 }
 
 // HandleClovaUnclaimed handles GET /api/internal/clova/unclaimed

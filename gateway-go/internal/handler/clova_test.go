@@ -299,3 +299,56 @@ func TestClovaAlarmSyncHandler(t *testing.T) {
 		t.Fatal("expected alarm_sync frame queued on device channel")
 	}
 }
+
+func TestClovaSetBluetoothAckTimeout(t *testing.T) {
+	if got := clovaAckTimeout("set_bluetooth"); got != 22*time.Second {
+		t.Fatalf("clovaAckTimeout(set_bluetooth) = %v, want 22s", got)
+	}
+	if got := clovaAckTimeout("SET_BLUETOOTH"); got != 22*time.Second {
+		t.Fatalf("clovaAckTimeout(SET_BLUETOOTH) = %v, want 22s", got)
+	}
+	if got := clovaAckTimeout("set_volume"); got != 6*time.Second {
+		t.Fatalf("clovaAckTimeout(set_volume) = %v, want 6s", got)
+	}
+
+	cfg := &config.Config{InternalAPIKey: "test-secret-key"}
+	dh := hub.NewDeviceHub()
+	dh.Register(&hub.ConnectedDevice{
+		MAC:     "C0:84:7D:00:C8:20",
+		Chip:    "clova",
+		OwnerID: 42,
+	})
+	h := NewClovaHandler(cfg, dh)
+
+	// Simulate Clova acknowledging set_bluetooth asynchronously
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dev, ok := dh.Get("C0:84:7D:00:C8:20")
+		if !ok {
+			return
+		}
+		select {
+		case <-dev.CommandChannel():
+			time.Sleep(40 * time.Millisecond)
+			dh.ResolveClovaAck("req-bt-ack-22s", "C0:84:7D:00:C8:20", hub.ClovaAck{
+				RequestID: "req-bt-ack-22s",
+				Action:    "set_bluetooth",
+				Status:    "ok",
+				Detail:    "bluetooth=on",
+			})
+		case <-time.After(1 * time.Second):
+		}
+	}()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/internal/clova/command", bytes.NewBufferString(`{"owner_id":42,"action":"set_bluetooth","enabled":true,"wait_ack":true}`))
+	req.Header.Set("X-Internal-Key", "test-secret-key")
+	req.Header.Set("X-Request-ID", "req-bt-ack-22s")
+	h.HandleClovaCommand(rec, req)
+	<-done
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ack_detail":"bluetooth=on"`) {
+		t.Fatalf("expected 200 bluetooth=on ACK, got %d %s", rec.Code, rec.Body.String())
+	}
+}
