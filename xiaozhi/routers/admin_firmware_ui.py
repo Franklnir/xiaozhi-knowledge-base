@@ -12,7 +12,7 @@ from xiaozhi.services.preset_approval_service import (
 )
 import logging
 import secrets
-from fastapi import APIRouter, Request, Form, Query, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Request, Form, Query, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from xiaozhi.dependencies import render, require_admin, redirect_with_message, get_store, validate_csrf
@@ -45,6 +45,7 @@ async def admin_products_page(request: Request, status: Optional[str] = None):
     return render(request, "admin/firmware_products.html", {
         "user": user,
         "page": "admin_firmware_products",
+        "active_page": "admin_firmware_products",
         "products": products,
         "current_filter": status or "all",
     })
@@ -89,6 +90,7 @@ async def admin_approvals_page(request: Request):
     return render(request, "admin/firmware_approvals.html", {
         "user": user,
         "page": "admin_firmware_approvals",
+        "active_page": "admin_firmware_approvals",
         "approvals": approvals,
         "preset_granted": preset_granted,
         "presets": presets,
@@ -133,8 +135,14 @@ async def admin_update_flasher_tutorial_video(
 
 
 @router.post("/preset-approvals/grant")
-async def admin_grant_preset_action(request: Request, username: str = Form(...), preset_id: str = Form("esp32s3_cam")):
+async def admin_grant_preset_action(
+    request: Request,
+    username: str = Form(...),
+    preset_id: str = Form("esp32s3_cam"),
+    csrf_token: str = Form(...),
+):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     store = get_store()
     raw_username = (username or "").strip()
 
@@ -158,8 +166,14 @@ async def admin_grant_preset_action(request: Request, username: str = Form(...),
 
 
 @router.post("/preset-approvals/revoke")
-async def admin_revoke_preset_action(request: Request, username: str = Form(...), preset_id: str = Form("esp32s3_cam")):
+async def admin_revoke_preset_action(
+    request: Request,
+    username: str = Form(...),
+    preset_id: str = Form("esp32s3_cam"),
+    csrf_token: str = Form(...),
+):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     success = revoke_preset_access(username, user, preset_id)
     if success:
         return redirect_with_message("/admin/firmware/approvals", f"Akses preset '{username}' berhasil dicabut.")
@@ -177,8 +191,10 @@ async def admin_save_preset_action(
     description: str = Form(""),
     changelog: str = Form(""),
     firmware_file: Optional[UploadFile] = File(None),
+    csrf_token: str = Form(...),
 ):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     req_id = resolve_request_id(request, prefix="req_adm")
     client_ip = request.client.host if request.client else ""
     file_bytes = None
@@ -273,8 +289,14 @@ async def admin_lookup_flasher_request_log(request: Request, request_id: str):
 
 
 @router.post("/presets/{preset_id}/set-active-version")
-async def admin_set_active_version_action(request: Request, preset_id: str, version: str = Form(...)):
+async def admin_set_active_version_action(
+    request: Request,
+    preset_id: str,
+    version: str = Form(...),
+    csrf_token: str = Form(...),
+):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     try:
         updated = set_active_preset_version(preset_id=preset_id, version=version, admin_user=user)
         return redirect_with_message(
@@ -324,8 +346,10 @@ async def admin_generate_claim_code_action(
     license_type: str = Form("firmware"),
     trial_plays_max: int = Form(25),
     note: str = Form(""),
+    csrf_token: str = Form(...),
 ):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     req_id = f"req_gen_{secrets.token_hex(6)}"
     try:
         code_rec = generate_claim_code(
@@ -345,8 +369,13 @@ async def admin_generate_claim_code_action(
 
 
 @router.post("/claim-codes/{code_id}/delete")
-async def admin_delete_claim_code_action(request: Request, code_id: str):
+async def admin_delete_claim_code_action(
+    request: Request,
+    code_id: str,
+    csrf_token: str = Form(...),
+):
     user = require_admin(request)
+    validate_csrf(request, csrf_token, user)
     success = delete_claim_code(code_id, user)
     if success:
         return redirect_with_message("/admin/firmware/approvals", "Kode lisensi berhasil dihapus.")
@@ -426,6 +455,7 @@ async def admin_finance_dashboard(
     return render(request, "admin/firmware_finance.html", {
         "user": user,
         "page": "admin_firmware_finance",
+        "active_page": "admin_firmware_finance",
         "finance": finance_data,
         "orders": orders,
         "total_orders": total_orders,

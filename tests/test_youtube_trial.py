@@ -135,6 +135,7 @@ def test_admin_router_endpoints_secrets_integration(tmp_path, monkeypatch):
 
     monkeypatch.setattr(deps, "get_store", lambda: store)
     monkeypatch.setattr("xiaozhi.routers.admin_firmware_ui.require_admin", lambda req: admin_user)
+    monkeypatch.setattr("xiaozhi.routers.admin_firmware_ui.validate_csrf", lambda req, token, user: True)
     monkeypatch.setattr("xiaozhi.routers.admin.require_admin", lambda req: admin_user)
     monkeypatch.setattr("xiaozhi.routers.admin.validate_csrf", lambda req, token, user: True)
     monkeypatch.setattr("xiaozhi.routers.admin.get_store", lambda: store)
@@ -153,6 +154,7 @@ def test_admin_router_endpoints_secrets_integration(tmp_path, monkeypatch):
             "license_type": "trial_youtube",
             "trial_plays_max": "15",
             "note": "Test Note",
+            "csrf_token": "dummy_csrf",
         },
     )
     assert gen_resp.status_code == 303

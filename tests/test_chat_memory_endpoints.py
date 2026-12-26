@@ -47,21 +47,25 @@ def test_admin_chat_memory_stats_endpoint(test_client):
     assert data["status"] == "healthy"
 
 
-def test_admin_chat_memory_compact_validation(test_client):
+def test_admin_chat_memory_compact_validation(test_client, monkeypatch):
     client, store, admin, normal = test_client
+    monkeypatch.setattr("xiaozhi.routers.admin_chat_memory.validate_csrf", lambda *args, **kwargs: True)
     
     # Invalid days
-    res = client.post("/admin/api/chat-memory/compact?days=0")
+    res = client.post("/admin/api/chat-memory/compact?days=0", headers={"X-CSRF-Token": "test"})
     assert res.status_code == 400
     assert res.json()["error_code"] == "INVALID_DAYS_RANGE"
 
     # Invalid batch size
-    res = client.post("/admin/api/chat-memory/compact?batch_size=500")
+    res = client.post("/admin/api/chat-memory/compact?batch_size=500", headers={"X-CSRF-Token": "test"})
     assert res.status_code == 400
     assert res.json()["error_code"] == "INVALID_BATCH_SIZE"
 
     # Valid execution (no records to compact yet)
-    res = client.post("/admin/api/chat-memory/compact?days=7&min_size_kb=2&batch_size=20")
+    res = client.post(
+        "/admin/api/chat-memory/compact?days=7&min_size_kb=2&batch_size=20",
+        headers={"X-CSRF-Token": "test"},
+    )
     assert res.status_code == 200
     data = res.json()
     assert data["success"] is True

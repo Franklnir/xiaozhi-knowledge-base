@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional, Set
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request, Form, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -29,10 +30,38 @@ from xiaozhi.services.mcp_service import (
     signal_mcp_reload,
 )
 
+from xiaozhi.services.admin_overview_service import (
+    get_admin_overview_metrics,
+    invalidate_admin_overview_cache,
+    paginate_admin_users,
+)
+from xiaozhi.services.db_maintenance import prune_old_mqtt_events
 from xiaozhi.services.playback_tracker import playback_tracker
 
 logger = logging.getLogger("xiaozhi.admin")
 router = APIRouter()
+
+_prune_lock = threading.Lock()
+_last_prune_ts = 0.0
+_PRUNE_COOLDOWN_SEC = 30.0
+
+
+def _is_same_origin_ws(websocket: WebSocket) -> bool:
+    """Reject cross-site WebSocket handshakes (CSWSH) when an Origin header is supplied."""
+    origin = (websocket.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    host = (
+        websocket.headers.get("x-forwarded-host")
+        or websocket.headers.get("host")
+        or ""
+    ).split(",")[0].strip().lower()
+    if not host:
+        return False
+    parsed = urlparse(origin)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
+    return parsed.netloc.lower() == host
 
 # Active admin websocket connections for real-time dashboard sync
 _admin_ws_clients: Set[WebSocket] = set()
@@ -202,6 +231,113 @@ async def broadcast_admin_users_update():
         _admin_ws_clients.discard(ws)
 
 
+@router.get("/admin/overview", response_class=HTMLResponse)
+async def admin_overview_page(request: Request):
+    """Lightweight mini-Grafana overview page (0 extra containers, cached metrics)."""
+    admin = require_admin(request)
+    return render(
+        request,
+        "admin/overview.html",
+        {
+            "user": admin,
+            "csrf_token": make_csrf_token(admin),
+            "active_page": "admin_overview",
+            "page": "admin_overview",
+        },
+    )
+
+
+@router.get("/admin/api/overview-metrics")
+async def admin_api_overview_metrics(request: Request, force: bool = False):
+    """Return 60s cached lightweight system/DB/activity metrics for /admin/overview."""
+    require_admin(request)
+    store = get_store()
+    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=force)
+    metrics = await asyncio.to_thread(
+        get_admin_overview_metrics,
+        store,
+        totals=snapshot["totals"],
+        force=force,
+    )
+    return {"success": True, "data": metrics}
+
+
+@router.get("/admin/console", response_class=HTMLResponse)
+async def admin_console_page(request: Request):
+    """Dedicated Live Server & MCP Console (SSE) separated from /admin user list."""
+    admin = require_admin(request)
+    return render(
+        request,
+        "admin/console.html",
+        {
+            "user": admin,
+            "csrf_token": make_csrf_token(admin),
+            "active_page": "admin_console",
+            "page": "admin_console",
+        },
+    )
+
+
+@router.get("/admin/api/users-page")
+async def admin_api_users_page(
+    request: Request,
+    page: int = 1,
+    per_page: int = 25,
+    q: str = "",
+    filter: str = "all",
+):
+    """Server-side paginated, filtered, and sorted user list for Admin panel."""
+    require_admin(request)
+    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
+    paged = paginate_admin_users(
+        snapshot["users"],
+        page=page,
+        per_page=per_page,
+        q=q,
+        filter_mode=filter,
+    )
+    return {"success": True, **paged}
+
+
+@router.post("/admin/api/maintenance/prune-mqtt")
+async def admin_api_maintenance_prune_mqtt(
+    request: Request,
+    csrf_token: str = Form(...),
+):
+    """Manually trigger bounded batch cleanup of mqtt_gateway_events older than 7 days."""
+    global _last_prune_ts
+    admin = require_admin(request)
+    validate_csrf(request, csrf_token, admin)
+
+    now = time.monotonic()
+    with _prune_lock:
+        remaining = _PRUNE_COOLDOWN_SEC - (now - _last_prune_ts)
+        if _last_prune_ts > 0 and remaining > 0:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "success": False,
+                    "message": f"Tunggu {int(remaining) + 1} detik sebelum menjalankan prune lagi.",
+                },
+            )
+        _last_prune_ts = now
+
+    store = get_store()
+    deleted = await asyncio.to_thread(
+        prune_old_mqtt_events,
+        store,
+        retention_days=7,
+        batch_size=5000,
+        max_batches=10,
+    )
+    invalidate_admin_overview_cache()
+    return {
+        "success": True,
+        "deleted": int(deleted),
+        "message": f"Berhasil membersihkan {int(deleted):,} baris mqtt_gateway_events (> 7 hari).",
+    }
+
+
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_page(request: Request):
     admin = require_admin(request)
@@ -331,6 +467,9 @@ async def admin_api_users_data(request: Request, compact: bool = False):
 @router.websocket("/ws/admin/users")
 async def admin_users_websocket(websocket: WebSocket):
     """Real-time WebSocket connection for compact Admin User List & YouTube Music sync."""
+    if not _is_same_origin_ws(websocket):
+        await websocket.close(code=1008)
+        return
     user = get_current_user(websocket)
     if not user or user.get("role") != "admin":
         await websocket.close(code=1008)

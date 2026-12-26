@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="app-page">
+    <header class="app-page-header">
+        <div>
+            <p class="app-eyebrow">Admin Control Center</p>
+            <h1 class="app-title">Overview &amp; Kesehatan Sistem</h1>
+            <p class="app-subtitle">Ringkasan ringan ala mini-Grafana (cache 60 detik, tanpa container tambahan).</p>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="overviewUpdatedAt" class="app-chip app-chip-small app-chip-neutral">Memuat...</span>
+            <button type="button" class="app-button app-button-small" onclick="loadOverviewMetrics(true)">Refresh</button>
+        </div>
+    </header>
+
+    {% include "admin/_nav.html" %}
+
+    <section class="app-stat-grid">
+        <div class="app-stat-card">
+            <p class="app-stat-label">Total User</p>
+            <p class="app-stat-value" id="ovUsers">-</p>
+        </div>
+        <div class="app-stat-card">
+            <p class="app-stat-label">Aktif Hari Ini</p>
+            <p class="app-stat-value" id="ovActiveToday">-</p>
+        </div>
+        <div class="app-stat-card">
+            <p class="app-stat-label">YouTube Aktif</p>
+            <p class="app-stat-value" id="ovYtActive">-</p>
+        </div>
+        <div class="app-stat-card">
+            <p class="app-stat-label">DB Latency</p>
+            <p class="app-stat-value" id="ovDbLatency">-</p>
+        </div>
+    </section>
+
+    <div class="overview-grid">
+        <section class="overview-panel" style="grid-column: span 2 / span 2;">
+            <h2 class="app-section-title" style="margin:0 0 10px 0;">Aktivitas &amp; Stream 7 Hari Terakhir</h2>
+            <div id="ovDailyChart" style="min-height:190px; display:flex; align-items:center; justify-content:center; color:var(--app-muted); font-size:13px;">
+                Memuat grafik 7 hari...
+            </div>
+            <div style="display:flex; gap:14px; font-size:11.5px; color:var(--app-muted); margin-top:8px;">
+                <span><strong style="color:#0284c7;">■</strong> MCP Tool Calls</span>
+                <span><strong style="color:#10b981;">■</strong> YouTube Streams</span>
+                <span><strong style="color:#ef4444;">■</strong> Gagal</span>
+            </div>
+        </section>
+
+        <section class="overview-panel">
+            <h2 class="app-section-title" style="margin:0 0 10px 0;">Alert &amp; Kesehatan</h2>
+            <div id="ovAlertsBox" style="font-size:12.5px;">Memuat alert...</div>
+        </section>
+    </div>
+
+    <div class="overview-grid">
+        <section class="overview-panel">
+            <h2 class="app-section-title" style="margin:0 0 12px 0;">Top 8 MCP Tools (7 Hari)</h2>
+            <div id="ovTopToolsBox" style="font-size:12.5px;">Memuat data tools...</div>
+        </section>
+
+        <section class="overview-panel">
+            <h2 class="app-section-title" style="margin:0 0 12px 0;">Resource Server &amp; Database</h2>
+            <div id="ovResourceBox" style="font-size:12.5px;">Memuat resource...</div>
+            <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--app-border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <span style="font-size:12px; color:var(--app-muted);">Bersihkan event MQTT &gt; 7 hari (batch aman).</span>
+                <button type="button" id="ovPruneBtn" class="app-button app-button-small" style="background:#f59e0b; color:#111;" onclick="pruneMqttEventsNow()">Prune MQTT &gt; 7h</button>
+            </div>
+            <div id="ovPruneMsg" style="font-size:12px; margin-top:6px;"></div>
+        </section>
+    </div>
+</div>
+
+<script>
+    window.ADMIN_OVERVIEW_CSRF = {{ csrf_token|tojson }};
+</script>
+<script src="/static/js/admin_overview.js?v=20261226"></script>
+{% endblock %}

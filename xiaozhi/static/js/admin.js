@@ -4,6 +4,16 @@ const userData = (window.ADMIN_BOOTSTRAP && window.ADMIN_BOOTSTRAP.userData) || 
 let currentEditUserId = null;
 let currentToolsUserId = null;
 
+function safeHttpUrl(raw) {
+    if (!raw) return '';
+    try {
+        const parsed = new URL(String(raw), window.location.origin);
+        return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+    } catch (e) {
+        return '';
+    }
+}
+
     // ── Edit Overlay ─────────────────────────────────────────────────────
 
     function openEditOverlay(userId, username) {
@@ -38,7 +48,7 @@ let currentToolsUserId = null;
             const statusDiv = document.getElementById('mcpBlockStatus');
 
             if (userSetting && userSetting.mcp_blocked) {
-                statusDiv.innerHTML = `<span class="block-badge block-badge-blocked">DIBLOKIR</span> <span style="font-size:12px;color:#64748b">${userSetting.blocked_reason || ''}</span>`;
+                statusDiv.innerHTML = `<span class="block-badge block-badge-blocked">DIBLOKIR</span> <span style="font-size:12px;color:#64748b">${escapeHtml(userSetting.blocked_reason || '')}</span>`;
                 document.getElementById('btnBlockMcp').style.display = 'none';
                 document.getElementById('btnUnblockMcp').style.display = '';
             } else {
@@ -112,25 +122,34 @@ let currentToolsUserId = null;
     function renderAdminToolsGrid(tools) {
         const grid = document.getElementById('mcpToolsGrid');
         if (!grid) return;
-        grid.innerHTML = tools.map(tool => `
-            <div class="mcp-tool-item" data-name="${(tool.title + ' ' + tool.name + ' ' + (tool.category_label || '')).toLowerCase()}">
+        const defaultToolIcon = '<svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+        grid.innerHTML = tools.map(tool => {
+            const safeName = escapeHtml(tool.name || '');
+            const safeTitle = escapeHtml(tool.title || formatToolName(String(tool.name || '')));
+            const safeCategory = escapeHtml(tool.category_label || 'Umum');
+            const safeSearch = escapeHtml((String(tool.title || '') + ' ' + String(tool.name || '') + ' ' + String(tool.category_label || '')).toLowerCase());
+            const iconHtml = tool.icon ? escapeHtml(tool.icon) : defaultToolIcon;
+            return `
+            <div class="mcp-tool-item" data-name="${safeSearch}">
                 <input type="checkbox"
-                    id="tool-${tool.name}"
+                    id="tool-${safeName}"
                     ${tool.enabled ? 'checked' : ''}
-                    onchange="toggleTool('${tool.name}', this.checked)">
-                <span style="font-size: 18px; flex-shrink: 0;">${tool.icon || '<svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'}</span>
+                    data-tool-name="${safeName}"
+                    onchange="toggleTool(this.dataset.toolName, this.checked)">
+                <span style="font-size: 18px; flex-shrink: 0;">${iconHtml}</span>
                 <div style="flex:1; min-width:0;">
-                    <div class="mcp-tool-name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${tool.title || formatToolName(tool.name)}">
-                        ${tool.title || formatToolName(tool.name)}
+                    <div class="mcp-tool-name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${safeTitle}">
+                        ${safeTitle}
                     </div>
                     <div style="font-size:11px;color:#64748b;display:flex;align-items:center;gap:6px;margin-top:2px;">
-                        <span style="font-family:monospace;font-size:10px;">${tool.name}</span>
-                        <span style="background:#e2e8f0;border-radius:3px;padding:1px 5px;font-size:9.5px;font-weight:600;">${tool.category_label || 'Umum'}</span>
+                        <span style="font-family:monospace;font-size:10px;">${safeName}</span>
+                        <span style="background:#e2e8f0;border-radius:3px;padding:1px 5px;font-size:9.5px;font-weight:600;">${safeCategory}</span>
                     </div>
                 </div>
                 <span class="mcp-tool-status ${tool.enabled ? 'active' : 'inactive'}">${tool.enabled ? 'ON' : 'OFF'}</span>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     function filterAdminTools() {
@@ -207,7 +226,7 @@ let currentToolsUserId = null;
                 content.innerHTML = `
                     <div style="font-size:11px; color:#64748b; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
                         <span>Ditemukan <strong>${d.history.length}</strong> catatan riwayat</span>
-                        <span>Request ID: <code>${d.request_id || '-'}</code></span>
+                        <span>Request ID: <code>${escapeHtml(d.request_id || '-')}</code></span>
                     </div>
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         ${d.history.map(h => `
@@ -216,13 +235,13 @@ let currentToolsUserId = null;
                                     <span class="app-chip app-chip-small ${h.action === 'bind' ? 'app-chip-success' : 'app-chip-neutral'}" style="font-weight:700; text-transform:uppercase; font-size:10px;">
                                         ${h.action === 'bind' ? 'Diikat (Bind)' : 'Dilepas (Detach)'}
                                     </span>
-                                    <span style="font-size:11px; color:#64748b;">${h.bound_at || '-'}</span>
+                                    <span style="font-size:11px; color:#64748b;">${escapeHtml(h.bound_at || '-')}</span>
                                 </div>
                                 <div style="font-size:12px; font-weight:600; color:#1e293b;">
-                                    Slot ${h.slot_number || 1} &bull; MAC: <code style="color:#047857; font-weight:800;">${h.device_mac || '-'}</code>
+                                    Slot ${escapeHtml(h.slot_number || 1)} &bull; MAC: <code style="color:#047857; font-weight:800;">${escapeHtml(h.device_mac || '-')}</code>
                                 </div>
                                 <div style="font-size:11px; color:#64748b; margin-top:2px;">
-                                    ${h.notes || '-'} ${h.request_id ? `&bull; <code style="font-size:10px;">Req: ${h.request_id}</code>` : ''}
+                                    ${escapeHtml(h.notes || '-')} ${h.request_id ? `&bull; <code style="font-size:10px;">Req: ${escapeHtml(h.request_id)}</code>` : ''}
                                 </div>
                             </div>
                         `).join('')}
@@ -280,7 +299,7 @@ let currentToolsUserId = null;
             return;
         }
         const fd = new FormData();
-        fd.append("csrf_token", CSRF_TOKEN);
+        fd.append("csrf_token", csrfToken);
         try {
             const r = await fetch(`/admin/users/${userId}/unlock-trial`, {
                 method: "POST",
@@ -694,31 +713,36 @@ let currentToolsUserId = null;
             } else {
                 container.innerHTML = `
                     <div style="display:flex;flex-direction:column;gap:10px" id="activeStreamsList">
-                        ${streams.map(s => `
-                            <div class="stream-card" id="stream-card-${s.session_id}">
-                                ${s.thumbnail_url ? `<img src="${s.thumbnail_url}" alt="Thumbnail" style="width:60px;height:45px;border-radius:6px;object-fit:cover;flex-shrink:0;">` : `<div style="width:60px;height:45px;border-radius:6px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><svg class="app-icon app-icon-md" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>`}
+                        ${streams.map(s => {
+                            const sid = escapeHtml(s.session_id || '');
+                            const thumb = safeHttpUrl(s.thumbnail_url);
+                            const videoUrl = safeHttpUrl(s.video_url) || '#';
+                            return `
+                            <div class="stream-card" id="stream-card-${sid}">
+                                ${thumb ? `<img src="${escapeHtml(thumb)}" alt="Thumbnail" style="width:60px;height:45px;border-radius:6px;object-fit:cover;flex-shrink:0;">` : `<div style="width:60px;height:45px;border-radius:6px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><svg class="app-icon app-icon-md" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>`}
                                 <div style="flex:1;min-width:0">
                                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                                         <span class="music-bar-anim"><span></span><span></span><span></span></span>
-                                        <a href="${s.video_url}" target="_blank" style="font-weight:600;font-size:13.5px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px;">
-                                            ${s.title}
+                                        <a href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight:600;font-size:13.5px;color:#0f172a;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px;">
+                                            ${escapeHtml(s.title || '')}
                                         </a>
                                         <span class="app-chip app-chip-small app-chip-success" style="font-size:10.5px">
-                                            <span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg> ${s.stream_type}</span>
+                                            <span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg> ${escapeHtml(s.stream_type || '')}</span>
                                         </span>
                                     </div>
                                     <div style="display:flex;align-items:center;gap:12px;margin-top:4px;font-size:11.5px;color:#64748b;flex-wrap:wrap">
-                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> <strong>${s.username}</strong> (ID ${s.user_id})</span>
-                                        ${s.device_mac ? `<span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg> <code>${s.device_mac}</code></span>` : ''}
-                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Berjalan: <strong>${s.elapsed_formatted}</strong></span>
-                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> ${s.bytes_formatted} (${s.bitrate})</span>
+                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> <strong>${escapeHtml(s.username || '')}</strong> (ID ${escapeHtml(s.user_id)})</span>
+                                        ${s.device_mac ? `<span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg> <code>${escapeHtml(s.device_mac)}</code></span>` : ''}
+                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Berjalan: <strong>${escapeHtml(s.elapsed_formatted || '')}</strong></span>
+                                        <span><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> ${escapeHtml(s.bytes_formatted || '')} (${escapeHtml(s.bitrate || '')})</span>
                                     </div>
                                 </div>
-                                <button type="button" class="app-button app-button-small" style="background:#dc2626;color:white;flex-shrink:0" onclick="stopPlayback('${s.session_id}')">
+                                <button type="button" class="app-button app-button-small" style="background:#dc2626;color:white;flex-shrink:0" data-session-id="${sid}" onclick="stopPlayback(this.dataset.sessionId)">
                                     <span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg> Hentikan</span>
                                 </button>
                             </div>
-                        `).join('')}
+                        `;
+                        }).join('')}
                     </div>
                 `;
             }
@@ -786,7 +810,7 @@ let currentToolsUserId = null;
                                 </span>
                                 ${u.device_mac ? `
                                     <div style="display: inline-flex; align-items: center; gap: 5px;">
-                                        <code style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; color: #10b981;">${u.device_mac}</code>
+                                        <code style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; color: #10b981;">${escapeHtml(u.device_mac)}</code>
                                         <span class="app-chip app-chip-small app-chip-success" style="font-size: 9px; padding: 1px 5px; font-weight: 700; border-radius: 4px;">Tersimpan OK</span>
                                     </div>
                                 ` : ''}
@@ -797,11 +821,11 @@ let currentToolsUserId = null;
                             <div style="display: flex; flex-direction: column; gap: 3px; align-items: flex-start;">
                                 <div style="display: inline-flex; align-items: center; gap: 5px;">
                                     <code style="font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 800; color: #10b981; background: rgba(16, 185, 129, 0.1); padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.25);">
-                                        ${u.device_mac}
+                                        ${escapeHtml(u.device_mac)}
                                     </code>
                                     <span class="app-chip app-chip-small app-chip-success" style="font-size: 9.5px; padding: 1px 6px; font-weight: 700; border-radius: 4px;">Tersimpan OK</span>
                                 </div>
-                                ${u.device_name ? `<span style="font-size: 10px; color: var(--app-muted); padding-left: 2px;">${u.device_name}</span>` : ''}
+                                ${u.device_name ? `<span style="font-size: 10px; color: var(--app-muted); padding-left: 2px;">${escapeHtml(u.device_name)}</span>` : ''}
                             </div>
                         `;
                     } else if (isConnected) {
@@ -869,6 +893,7 @@ let currentToolsUserId = null;
     let sseFilterCategory = 'all';
 
     function initAdminSSE() {
+        if (!document.getElementById('adminLiveConsole')) return;
         if (adminSSE) {
             try { adminSSE.close(); } catch(e) {}
         }
@@ -930,7 +955,7 @@ let currentToolsUserId = null;
         else if (category === 'material') { catColor = '#fb923c'; }
         else if (category === 'system') { catColor = '#94a3b8'; }
 
-        row.innerHTML = `<span style="color:#64748b;">[${timeStr}]</span> <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;color:${catColor};background:rgba(255,255,255,0.06);margin-right:6px;">${catLabel}</span> <span>${escapeHtml(message)}</span>`;
+        row.innerHTML = `<span style="color:#64748b;">[${escapeHtml(timeStr)}]</span> <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;color:${catColor};background:rgba(255,255,255,0.06);margin-right:6px;">${escapeHtml(catLabel)}</span> <span>${escapeHtml(message)}</span>`;
 
         consoleEl.appendChild(row);
 
@@ -1000,12 +1025,11 @@ let currentToolsUserId = null;
     window.addEventListener("pagehide", closeAdminLiveConnections);
     window.addEventListener("beforeunload", closeAdminLiveConnections);
 
-    // Initialize real-time WebSocket & SSE slightly after first paint so initial navigation feels instant
+    // Initialize real-time WebSocket slightly after first paint; SSE Console now runs exclusively on /admin/console
     document.addEventListener("DOMContentLoaded", function() {
         applyFilters();
         setTimeout(function() {
             initAdminWebSocket();
-            initAdminSSE();
         }, 150);
     });
 

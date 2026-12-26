@@ -24,6 +24,8 @@
         </div>
     </header>
 
+    {% include "admin/_nav.html" %}
+
     {% if message %}
     <div class="app-alert app-alert-info">{{ message }}</div>
     {% endif %}
@@ -423,43 +425,18 @@
         </div>
     </section>
 
-    <!-- Live Server & MCP Console (SSE) -->
-    <section class="app-card" style="margin-top: 24px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:12px;">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <h2 class="app-section-title" style="margin:0; display:flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Live Server &amp; MCP Console (SSE)</h2>
-                <span id="sseStatusBadge" class="app-chip app-chip-small app-chip-info" style="font-size:10.5px;padding:2px 8px;display:inline-flex;align-items:center;gap:5px;">
-                    <span id="sseStatusDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#38bdf8;"></span>
-                    <span id="sseStatusText">Menyambungkan SSE...</span>
-                </span>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="app-button app-button-small" id="toggleAutoScrollBtn" onclick="toggleConsoleAutoScroll()" style="font-size:11.5px;">
-                    <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg> Auto-Scroll: ON
-                </button>
-                <button type="button" class="app-button app-button-small" onclick="clearLiveConsole()" style="font-size:11.5px;">
-                    <span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Bersihkan</span>
-                </button>
-                <button type="button" class="app-button app-button-small" onclick="reconnectSSE()" style="font-size:11.5px;">
-                    <span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Reconnect</span>
-                </button>
-            </div>
+    <!-- Live Server & MCP Console moved to dedicated /admin/console page to keep /admin lightweight -->
+    <section class="app-card" style="margin-top: 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <h2 class="app-section-title" style="margin:0; display:flex; align-items:center; gap:6px;">
+                <svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                Live Server &amp; MCP Console (SSE)
+            </h2>
+            <p class="app-subtitle" style="margin:4px 0 0 0; font-size:12.5px;">Dipisahkan ke halaman khusus agar Daftar User tidak membuka stream log di latar belakang.</p>
         </div>
-
-        <!-- Filter category tags -->
-        <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:12px;font-weight:700;color:var(--app-muted);margin-right:4px;">Kategori:</span>
-            <button type="button" class="filter-pill active" data-sse-cat="all" onclick="setConsoleFilter('all')">Semua Log</button>
-            <button type="button" class="filter-pill" data-sse-cat="mcp" onclick="setConsoleFilter('mcp')"><span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 8h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M12 16v6"/><path d="M8 2v2"/><path d="M16 2v2"/></svg> MCP Bridge</span></button>
-            <button type="button" class="filter-pill" data-sse-cat="audio" onclick="setConsoleFilter('audio')"><span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Audio Stream</span></button>
-            <button type="button" class="filter-pill" data-sse-cat="chat" onclick="setConsoleFilter('chat')"><span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Tanya AI</span></button>
-            <button type="button" class="filter-pill" data-sse-cat="material" onclick="setConsoleFilter('material')"><span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> Knowledge</span></button>
-            <button type="button" class="filter-pill" data-sse-cat="system" onclick="setConsoleFilter('system')"><span style="display:inline-flex; align-items:center; gap:4px;"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> System</span></button>
-        </div>
-
-        <!-- Terminal Console Screen -->
-        <div id="adminLiveConsole" style="background:#0a0e17;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono','Courier New',monospace;font-size:12px;line-height:1.6;border-radius:8px;padding:14px;height:340px;overflow-y:auto;border:2px solid #1e293b;box-shadow:inset 0 2px 8px rgba(0,0,0,0.6);">
-            <div style="color:#64748b;font-style:italic;">Memulai koneksi Server-Sent Events (SSE) ke /admin/api/logs/stream...</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/admin/overview" class="app-button app-button-small" style="text-decoration:none;">Buka Overview</a>
+            <a href="/admin/console" class="app-button app-button-primary app-button-small" style="text-decoration:none;">Buka Live Console &rarr;</a>
         </div>
     </section>
 </div>
@@ -563,7 +540,7 @@
         }
     };
 </script>
-<script src="/static/js/admin.js?v=20261226"></script>
+<script src="/static/js/admin.js?v=20261226b"></script>
 
 <!-- Modal Riwayat Tautan Board ID (Admin) -->
 <div id="adminBoardHistoryModal" style="display: none; position: fixed; inset: 0; z-index: 99999; background: rgba(0, 0, 0, 0.75);  align-items: center; justify-content: center; padding: 16px;">
@@ -594,14 +571,21 @@ async function viewBoardHistoryAdmin(mac) {
     const content = document.getElementById("adminBoardHistContent");
     if (!modal) return;
     modal.style.display = "flex";
-    title.innerHTML = `Audit Riwayat: <code style="color: #10b981; font-family: monospace;">${mac}</code>`;
+    const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
+    title.textContent = '';
+    title.appendChild(document.createTextNode('Audit Riwayat: '));
+    const codeEl = document.createElement('code');
+    codeEl.style.color = '#10b981';
+    codeEl.style.fontFamily = 'monospace';
+    codeEl.textContent = mac == null ? '' : String(mac);
+    title.appendChild(codeEl);
     content.innerHTML = `<div style="text-align: center; padding: 40px; color: var(--app-muted);"><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg> Mengambil data riwayat audit...</div>`;
     
     try {
         const res = await fetch("/api/devices/history/" + encodeURIComponent(mac));
         const data = await res.json();
         if (!res.ok || !data.success) {
-            content.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">${data.detail || "Gagal memuat riwayat."}</div>`;
+            content.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">${esc(data.detail || "Gagal memuat riwayat.")}</div>`;
             return;
         }
         
@@ -630,16 +614,16 @@ async function viewBoardHistoryAdmin(mac) {
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                         <div style="font-weight: 700; font-size: 14px; color: var(--app-text, #fff); display: flex; align-items: center; gap: 6px;">
                             <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                            <span>${h.username || 'User ID ' + h.user_id}</span>
-                            <span style="font-size: 11.5px; color: var(--app-muted, #94a3b8); font-weight: 500;">(ID Akun: ${h.user_id})</span>
+                            <span>${esc(h.username || 'User ID ' + h.user_id)}</span>
+                            <span style="font-size: 11.5px; color: var(--app-muted, #94a3b8); font-weight: 500;">(ID Akun: ${esc(h.user_id)})</span>
                         </div>
                         ${statusBadge}
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; font-size: 12px; color: var(--app-muted, #94a3b8);">
-                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> <strong>Pernah Tertaut:</strong> ${h.linked_at_str || h.linked_at || '-'}</div>
-                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> <strong>Terakhir Aktif:</strong> ${h.last_active_str || h.last_active_at || '-'}</div>
-                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 8h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M12 16v6"/><path d="M8 2v2"/><path d="M16 2v2"/></svg> <strong>Terakhir Tertaut / Diputus:</strong> ${h.unlinked_at_str ? h.unlinked_at_str : '<span style="color: #10b981; font-weight: 600;">Masih aktif sampai sekarang</span>'}</div>
-                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <strong>Catatan / Alasan:</strong> ${h.notes || 'Normal binding'}</div>
+                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> <strong>Pernah Tertaut:</strong> ${esc(h.linked_at_str || h.linked_at || '-')}</div>
+                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> <strong>Terakhir Aktif:</strong> ${esc(h.last_active_str || h.last_active_at || '-')}</div>
+                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 8h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2a3 3 0 0 1 3-3z"/><path d="M12 16v6"/><path d="M8 2v2"/><path d="M16 2v2"/></svg> <strong>Terakhir Tertaut / Diputus:</strong> ${h.unlinked_at_str ? esc(h.unlinked_at_str) : '<span style="color: #10b981; font-weight: 600;">Masih aktif sampai sekarang</span>'}</div>
+                        <div><svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <strong>Catatan / Alasan:</strong> ${esc(h.notes || 'Normal binding')}</div>
                     </div>
                 </div>`;
             });
@@ -647,7 +631,7 @@ async function viewBoardHistoryAdmin(mac) {
         }
         content.innerHTML = html;
     } catch(err) {
-        content.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">Error: ${err.message}</div>`;
+        content.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">Error: ${esc(err.message)}</div>`;
     }
 }
 </script>

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="app-page">
+    <header class="app-page-header">
+        <div>
+            <p class="app-eyebrow">Monitoring &amp; Logs</p>
+            <h1 class="app-title">Live Server &amp; MCP Console (SSE)</h1>
+            <p class="app-subtitle">Dipisah dari halaman Daftar User agar manajemen user tetap ringan.</p>
+        </div>
+        <span id="sseStatusBadge" class="app-chip app-chip-small app-chip-info" style="display:inline-flex;align-items:center;gap:5px;">
+            <span id="sseStatusDot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#38bdf8;"></span>
+            <span id="sseStatusText">Menyambungkan SSE...</span>
+        </span>
+    </header>
+
+    {% include "admin/_nav.html" %}
+
+    <section class="app-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span style="font-size:12px;font-weight:700;color:var(--app-muted);margin-right:4px;">Kategori:</span>
+                <button type="button" class="filter-pill active" data-sse-cat="all" onclick="setConsoleFilter('all')">Semua Log</button>
+                <button type="button" class="filter-pill" data-sse-cat="mcp" onclick="setConsoleFilter('mcp')">MCP Bridge</button>
+                <button type="button" class="filter-pill" data-sse-cat="audio" onclick="setConsoleFilter('audio')">Audio Stream</button>
+                <button type="button" class="filter-pill" data-sse-cat="chat" onclick="setConsoleFilter('chat')">Chat</button>
+                <button type="button" class="filter-pill" data-sse-cat="material" onclick="setConsoleFilter('material')">Materi</button>
+                <button type="button" class="filter-pill" data-sse-cat="system" onclick="setConsoleFilter('system')">System</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="app-button app-button-small" id="toggleAutoScrollBtn" onclick="toggleConsoleAutoScroll()">Auto-Scroll: ON</button>
+                <button type="button" class="app-button app-button-small" onclick="clearLiveConsole()">Bersihkan</button>
+                <button type="button" class="app-button app-button-small" onclick="reconnectSSE()">Reconnect</button>
+            </div>
+        </div>
+        <div id="adminLiveConsole" style="background:#0a0e17;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:1.6;border-radius:8px;padding:14px;height:460px;overflow-y:auto;border:2px solid #1e293b;">
+            <div style="color:#64748b;font-style:italic;">Menunggu event server...</div>
+        </div>
+    </section>
+</div>
+
+<script src="/static/js/admin_console.js?v=20261226"></script>
+{% endblock %}

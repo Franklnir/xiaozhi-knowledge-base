@@ -59,7 +59,14 @@ async def admin_api_chat_memory_compact(
     Jalankan pembersihan dan kompresi arsip payload JSON riwayat percakapan secara bertahap.
     Aman, idempoten, dan dibatasi waktu eksekusi agar tidak membebani CPU VPS.
     """
-    require_admin(request)
+    admin = require_admin(request)
+    csrf_token = (request.headers.get("x-csrf-token") or "").strip()
+    if not csrf_token:
+        content_type = (request.headers.get("content-type") or "").lower()
+        if "form" in content_type or "multipart" in content_type:
+            form = await request.form()
+            csrf_token = str(form.get("csrf_token") or "").strip()
+    validate_csrf(request, csrf_token, admin)
     store = get_store()
 
     if not (1 <= days <= 365):

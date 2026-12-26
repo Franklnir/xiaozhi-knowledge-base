@@ -1,0 +1,28 @@
+<link rel="stylesheet" href="/static/css/admin_nav.css?v=20261226">
+<nav class="admin-subnav" aria-label="Navigasi Admin">
+    <div class="admin-subnav-group">
+        <span class="admin-subnav-label">Ringkasan</span>
+        <a href="/admin/overview" class="admin-subnav-link{% if active_page == 'admin_overview' %} active{% endif %}">Overview</a>
+    </div>
+    <div class="admin-subnav-group">
+        <span class="admin-subnav-label">Users</span>
+        <a href="/admin" class="admin-subnav-link{% if active_page == 'admin' %} active{% endif %}">Daftar User</a>
+        <a href="/admin/access-plus" class="admin-subnav-link{% if active_page == 'access_plus' %} active{% endif %}">Akses Plus</a>
+    </div>
+    <div class="admin-subnav-group">
+        <span class="admin-subnav-label">Monitor</span>
+        <a href="/admin/activity-monitor" class="admin-subnav-link{% if active_page == 'admin_activity_monitor' %} active{% endif %}">Aktivitas</a>
+        <a href="/admin/console" class="admin-subnav-link{% if active_page == 'admin_console' %} active{% endif %}">Live Console</a>
+        <a href="/admin/mcp-monitor" class="admin-subnav-link{% if active_page == 'admin_mcp' %} active{% endif %}">MCP Monitor</a>
+    </div>
+    <div class="admin-subnav-group">
+        <span class="admin-subnav-label">Bisnis</span>
+        <a href="/admin/firmware/approvals" class="admin-subnav-link{% if active_page == 'admin_firmware_approvals' %} active{% endif %}">Firmware</a>
+        <a href="/admin/firmware/products" class="admin-subnav-link{% if active_page == 'admin_firmware_products' %} active{% endif %}">Produk</a>
+        <a href="/admin/firmware/finance" class="admin-subnav-link{% if active_page == 'admin_firmware_finance' %} active{% endif %}">Keuangan</a>
+    </div>
+    <div class="admin-subnav-group">
+        <span class="admin-subnav-label">Sistem</span>
+        <a href="/admin/announcement" class="admin-subnav-link{% if active_page == 'admin_announcement' %} active{% endif %}">Pengumuman</a>
+    </div>
+</nav>
