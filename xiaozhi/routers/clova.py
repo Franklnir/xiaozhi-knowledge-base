@@ -343,9 +343,17 @@ async def api_clova_command(request: Request):
         if not isinstance(eq, list) or len(eq) != 5:
             return JSONResponse({"success": False, "request_id": req_id, "message": "EQ harus berisi 5 band (-12 sampai 12)."}, status_code=400)
         try:
-            payload["eq"] = [int(v) for v in eq]
+            vals = [int(v) for v in eq]
         except (TypeError, ValueError):
             return JSONResponse({"success": False, "request_id": req_id, "message": "Nilai band EQ harus angka bulat."}, status_code=400)
+        if any(v < -15 or v > 15 for v in vals):
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Rentang band EQ harus antara -15 dB s/d +15 dB."}, status_code=400)
+        payload["eq"] = vals
+        if "eq_enabled" in body:
+            payload["eq_enabled"] = bool(body.get("eq_enabled"))
+        eq_preset = str(body.get("eq_preset") or "").strip()[:32]
+        if eq_preset:
+            payload["eq_preset"] = eq_preset
     elif action == "set_led":
         led = str(body.get("led") or "").strip().lower()
         if led not in {"green", "blue", "purple", "magenta", "yellow", "red", "cyan", "white", "off"}:

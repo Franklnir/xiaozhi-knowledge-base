@@ -1069,19 +1069,25 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     <div class="app-card clova-card-eq" style="padding:18px 20px;">
         <div class="clova-head">
             <div>
-                <h2 class="clova-title">5-Band Curve Equalizer</h2>
-                <div class="clova-sub">Geser titik pada kurva (-12 dB s/d +12 dB), pilih preset, atau simpan hingga 3 profil custom.</div>
+                <h2 class="clova-title">5-Band Parametric Equalizer</h2>
+                <div class="clova-sub">Geser titik kurva atau slider halus (-15 dB s/d +15 dB). Efek DSP aktif live di musik Direct, Via Server &amp; suara XiaoZhi.</div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" id="btnEqToggle" class="app-button" style="font-size:11.5px;padding:6px 10px;font-weight:800;background:#10b981;color:#fff;border-color:#059669;" onclick="toggleClovaEqEnabled()">EQ: ON</button>
                 <button type="button" class="app-button" style="font-size:11.5px;padding:6px 10px;" onclick="resetEqFlat()">Reset 0 dB</button>
                 <button type="button" class="app-button app-button-primary" style="font-size:12px;padding:6px 14px;font-weight:800;" onclick="sendClovaEq()">Terapkan EQ</button>
             </div>
         </div>
 
-        <!-- Hidden range inputs kept in sync for backward compatibility -->
-        <div style="display:none;">
+        <!-- Fine-tune range sliders synced with curve (-15..+15 dB) -->
+        <div id="clovaEqSlidersRow" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--app-border);background:var(--app-soft, rgba(148,163,184,0.06));">
+            {% set eq_labels = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'] %}
             {% for idx in range(5) %}
-            <input id="eqBand{{ idx }}" type="range" min="-12" max="12" value="0">
+            <label style="display:flex;flex-direction:column;gap:3px;text-align:center;font-size:10.5px;font-weight:700;color:var(--app-muted);">
+                <span>{{ eq_labels[idx] }}</span>
+                <input id="eqBand{{ idx }}" type="range" min="-15" max="15" value="0" style="width:100%;" oninput="onEqSliderInput({{ idx }}, this.value)">
+                <strong id="eqBandVal{{ idx }}" style="font-size:11px;color:var(--app-text);">0 dB</strong>
+            </label>
             {% endfor %}
         </div>
 
@@ -1117,6 +1123,16 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
                 <img src="/static/img/eq/night.png" alt="Malam" loading="lazy">
                 <span>Malam</span>
             </button>
+        </div>
+
+        <!-- 6 Extra Studio Presets (12 total built-in presets) -->
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="subbass" onclick="selectBuiltinPreset('subbass', [12,6,-1,-2,-1])">Sub Bass</button>
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="rock" onclick="selectBuiltinPreset('rock', [5,2,-2,4,6])">Rock</button>
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="acoustic" onclick="selectBuiltinPreset('acoustic', [3,1,2,4,3])">Akustik</button>
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="podcast" onclick="selectBuiltinPreset('podcast', [-4,-1,5,6,1])">Podcast</button>
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="pop" onclick="selectBuiltinPreset('pop', [2,4,1,3,5])">Pop</button>
+            <button type="button" class="app-button clova-eq-preset-card" style="flex:1;min-width:86px;padding:5px 8px;font-size:11.5px;font-weight:700;" data-preset="clarity" onclick="selectBuiltinPreset('clarity', [-2,0,3,7,9])">Clarity</button>
         </div>
 
         <!-- 3 Renameable Custom EQ Slots (strictly max 3) -->
@@ -1543,10 +1559,13 @@ let fallbackPollTimer = null;
 let clovaDraggingVol = false;
 let activeLogTab = 'control';
 
-/* ===== Curve Equalizer State (5 bands: -12..+12 dB) ===== */
+/* ===== Curve Equalizer State (5 bands: -15..+15 dB) ===== */
 const EQ_FREQS = ['60', '230', '910', '3.6K', '14K'];
 const EQ_CUSTOM_STORAGE_KEY = 'clova_eq_custom_slots_v1';
+const EQ_MIN_DB = -15;
+const EQ_MAX_DB = 15;
 let eqValues = [0, 0, 0, 0, 0];
+let eqEnabled = true;
 let eqDraggingBand = -1;
 let activeEqPresetKey = 'flat';
 
@@ -1564,7 +1583,7 @@ function loadCustomEqSlots() {
         return parsed.slice(0, 3).map((item, idx) => ({
             name: String((item && item.name) || `Custom ${idx + 1}`).slice(0, 24),
             values: (item && Array.isArray(item.values) && item.values.length === 5)
-                ? item.values.map(v => Math.max(-12, Math.min(12, parseInt(v, 10) || 0)))
+                ? item.values.map(v => Math.max(EQ_MIN_DB, Math.min(EQ_MAX_DB, parseInt(v, 10) || 0)))
                 : defaults[idx].values.slice()
         }));
     } catch (e) {
@@ -1581,7 +1600,29 @@ function syncHiddenEqInputs() {
     eqValues.forEach((v, i) => {
         const inp = document.getElementById('eqBand' + i);
         if (inp) inp.value = v;
+        const lbl = document.getElementById('eqBandVal' + i);
+        if (lbl) lbl.textContent = (v > 0 ? '+' : '') + v + ' dB';
     });
+    const tgl = document.getElementById('btnEqToggle');
+    if (tgl) {
+        tgl.textContent = eqEnabled ? 'EQ: ON' : 'EQ: OFF';
+        tgl.style.background = eqEnabled ? '#10b981' : '#64748b';
+        tgl.style.borderColor = eqEnabled ? '#059669' : '#475569';
+    }
+}
+
+function onEqSliderInput(idx, rawVal) {
+    const v = Math.max(EQ_MIN_DB, Math.min(EQ_MAX_DB, parseInt(rawVal, 10) || 0));
+    eqValues[idx] = v;
+    activeEqPresetKey = 'custom';
+    updateActiveEqPresetHighlight();
+    renderEqCurve();
+}
+
+function toggleClovaEqEnabled() {
+    eqEnabled = !eqEnabled;
+    syncHiddenEqInputs();
+    sendClovaEq();
 }
 
 function buildSmoothCurvePath(pts) {
@@ -1609,10 +1650,10 @@ function renderEqCurve() {
     const W = 560, padL = 46, padR = 26, padT = 30, padB = 34;
     const plotW = W - padL - padR;
     const plotH = 215 - padT - padB;
-    const dbToY = (db) => padT + ((12 - db) / 24) * plotH;
+    const dbToY = (db) => padT + ((EQ_MAX_DB - db) / (EQ_MAX_DB - EQ_MIN_DB)) * plotH;
     const bandToX = (i) => padL + 42 + (i * ((plotW - 84) / 4));
 
-    const gridDbs = [12, 6, 0, -6, -12];
+    const gridDbs = [15, 7, 0, -7, -15];
     let html = '';
     gridDbs.forEach(db => {
         const y = dbToY(db);
@@ -1666,8 +1707,8 @@ function updateBandFromPointer(clientX, clientY, forcedBand) {
             if (dist < bestDist) { bestDist = dist; idx = i; }
         }
     }
-    const rawDb = 12 - ((relY - padT) / plotH) * 24;
-    const clamped = Math.max(-12, Math.min(12, Math.round(rawDb)));
+    const rawDb = EQ_MAX_DB - ((relY - padT) / plotH) * (EQ_MAX_DB - EQ_MIN_DB);
+    const clamped = Math.max(EQ_MIN_DB, Math.min(EQ_MAX_DB, Math.round(rawDb)));
     if (eqValues[idx] !== clamped) {
         eqValues[idx] = clamped;
         activeEqPresetKey = '';
@@ -2550,7 +2591,12 @@ async function testClovaMic() {
 function setClovaLed(color) { sendCommand({action: 'set_led', led: color}); }
 function sendClovaEq() {
     syncHiddenEqInputs();
-    sendCommand({action: 'set_eq', eq: eqValues.slice(0, 5)});
+    sendCommand({
+        action: 'set_eq',
+        eq: eqValues.slice(0, 5),
+        eq_enabled: eqEnabled,
+        eq_preset: activeEqPresetKey || 'custom',
+    });
 }
 function applyEqPreset(vals) {
     eqValues = vals.slice(0, 5);

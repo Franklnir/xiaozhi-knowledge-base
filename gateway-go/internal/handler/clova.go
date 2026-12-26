@@ -163,6 +163,8 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		Confirmed    bool                 `json:"confirmed"`
 		Volume       *int                 `json:"volume,omitempty"`
 		EQ           []int                `json:"eq,omitempty"`
+		EQEnabled    *bool                `json:"eq_enabled,omitempty"`
+		EQPreset     string               `json:"eq_preset,omitempty"`
 		LED          string               `json:"led,omitempty"`
 		Muted        *bool                `json:"muted,omitempty"`
 		Enabled      *bool                `json:"enabled,omitempty"`
@@ -379,12 +381,18 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			return
 		}
 		for _, band := range req.EQ {
-			if band < -12 || band > 12 {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "each eq band must be between -12 and 12", "request_id": reqID})
+			if band < -15 || band > 15 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "each eq band must be between -15 and 15", "request_id": reqID})
 				return
 			}
 		}
 		cmdObj["eq"] = req.EQ
+		if req.EQEnabled != nil {
+			cmdObj["eq_enabled"] = *req.EQEnabled
+		}
+		if p := strings.TrimSpace(req.EQPreset); p != "" && len(p) <= 32 {
+			cmdObj["eq_preset"] = p
+		}
 	case "set_led":
 		color := strings.ToLower(strings.TrimSpace(req.LED))
 		allowed := map[string]bool{
