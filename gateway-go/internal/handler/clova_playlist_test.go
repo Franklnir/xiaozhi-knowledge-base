@@ -109,4 +109,32 @@ func TestClovaDirectPlaylistRepeatClampAndAutoAdvance(t *testing.T) {
 	}
 }
 
+func TestClovaPlaylistRoutesTikTokViaServerKeepsYouTubeDirect(t *testing.T) {
+	dh := hub.NewDeviceHub()
+	h := NewClovaHandler(nil, dh)
+
+	ytPayload, ytLabel := h.buildClovaPlaylistAudioPayload(42, "C0:84:7D:00:C8:20", ClovaPlaylistTrack{
+		TrackID: 1,
+		VideoID: "dQw4w9WgXcQ",
+		Title:   "YouTube Direct Song",
+	}, 1, 1, false, false)
+	if ytPayload["mode"] != "clova" || ytPayload["stream_url"] != nil || ytLabel != "Playlist Direct" {
+		t.Fatalf("expected YouTube track to stay direct clova without stream_url, got label=%q payload=%+v", ytLabel, ytPayload)
+	}
+
+	ttPayload, ttLabel := h.buildClovaPlaylistAudioPayload(42, "C0:84:7D:00:C8:20", ClovaPlaylistTrack{
+		TrackID: 2,
+		VideoID: "tt_7709392880686697736",
+		Title:   "Ngana so pigi",
+	}, 1, 1, false, false)
+	if ttPayload["mode"] != "server" || ttLabel != "Playlist TikTok (via Server)" {
+		t.Fatalf("expected TikTok track routed via server, got label=%q payload=%+v", ttLabel, ttPayload)
+	}
+	su, _ := ttPayload["stream_url"].(string)
+	want := "https://xiaozhiscig.biz.id/api/audio/stream/tt_7709392880686697736?fmt=mp3&owner_id=42&mac=C0%3A84%3A7D%3A00%3AC8%3A20"
+	if su != want {
+		t.Fatalf("unexpected TikTok stream_url:\n got: %s\nwant: %s", su, want)
+	}
+}
+
 func intPtr(v int) *int { return &v }

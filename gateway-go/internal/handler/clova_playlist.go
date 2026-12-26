@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -178,13 +179,17 @@ func (h *ClovaHandler) broadcastPlaylistState(ownerID int64, snap ClovaPlaylistS
 }
 
 // dispatchClovaDirectTrack sends a Direct YouTube play command ONLY to the owned Clova device.
-// It NEVER touches ESP32 audio_queue or server audio proxy.
-func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track ClovaPlaylistTrack, repeatCur int, repeatMax int, shuffle bool, hasNext bool, reqID string) (string, bool) {
-	audioPayload, _ := json.Marshal(map[string]any{
+// YouTube tracks stay 100% Direct ("mode":"clova", zero auto-fallback).
+// TikTok tracks ("tt_...") are routed via the authenticated server MP3 stream since Clova's
+// direct WebM/Opus decoder only supports YouTube googlevideo streams.
+func (h *ClovaHandler) buildClovaPlaylistAudioPayload(ownerID int64, mac string, track ClovaPlaylistTrack, repeatCur int, repeatMax int, shuffle bool, hasNext bool) (map[string]any, string) {
+	vid := strings.TrimSpace(track.VideoID)
+	isTikTok := strings.HasPrefix(strings.ToLower(vid), "tt_")
+	payload := map[string]any{
 		"type":           "audio_command",
 		"action":         "play",
 		"mode":           "clova",
-		"video_id":       track.VideoID,
+		"video_id":       vid,
 		"title":          track.Title,
 		"duration":       track.Duration,
 		"playlist_track": track.TrackID,
@@ -192,7 +197,32 @@ func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track
 		"repeat_count":   repeatMax,
 		"shuffle":        shuffle,
 		"has_next":       hasNext,
-	})
+	}
+	label := "Playlist Direct"
+	if isTikTok {
+		baseURL := ""
+		if h.cfg != nil {
+			baseURL = strings.TrimRight(strings.TrimSpace(h.cfg.ServerBaseURL), "/")
+		}
+		if baseURL == "" {
+			baseURL = "https://xiaozhiscig.biz.id"
+		}
+		payload["mode"] = "server"
+		payload["stream_url"] = fmt.Sprintf(
+			"%s/api/audio/stream/%s?fmt=mp3&owner_id=%d&mac=%s",
+			baseURL,
+			url.PathEscape(vid),
+			ownerID,
+			url.QueryEscape(mac),
+		)
+		label = "Playlist TikTok (via Server)"
+	}
+	return payload, label
+}
+
+func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track ClovaPlaylistTrack, repeatCur int, repeatMax int, shuffle bool, hasNext bool, reqID string) (string, bool) {
+	payloadMap, label := h.buildClovaPlaylistAudioPayload(ownerID, mac, track, repeatCur, repeatMax, shuffle, hasNext)
+	audioPayload, _ := json.Marshal(payloadMap)
 	transport := ""
 	sent := false
 	if _, ok := h.deviceHub.EnqueueCommandForOwner(ownerID, mac, "clova", audioPayload); ok {
@@ -218,7 +248,7 @@ func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track
 			mac,
 			"control",
 			"cmd",
-			fmt.Sprintf("→ Playlist Direct (%s): %s", extra, track.Title),
+			fmt.Sprintf("→ %s (%s): %s", label, extra, track.Title),
 			reqID,
 		)
 		if h.userEventHub != nil {
