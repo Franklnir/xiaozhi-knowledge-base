@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from xiaozhi.config import APP_SECRET_KEY, FIRMWARE_PRESET_SECRET
-from xiaozhi.marketplace.storage import storage_service, LOCAL_STORAGE_DIR
+from xiaozhi.services.object_storage import storage_service, LOCAL_STORAGE_DIR
 from xiaozhi.services.clova_flasher_service import infer_flash_mode, is_free_preset
 
 logger = logging.getLogger("xiaozhi.preset_approval")

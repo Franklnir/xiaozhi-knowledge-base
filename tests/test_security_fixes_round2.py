@@ -5,9 +5,6 @@ Covers:
 4. CSRF subject binding (issue #4).
 6. Reserved usernames / no implicit admin elevation / info leakage (issue #6).
 """
-import hashlib
-import os
-
 import pytest
 
 
@@ -41,66 +38,6 @@ def sec_env(tmp_path, monkeypatch):
 
     return store, make_client
 
-
-
-# ── Issue #1: Midtrans webhook signature hardening ───────────────────────────
-
-def _midtrans(monkeypatch, key):
-    from xiaozhi.marketplace.payments import midtrans as module
-    monkeypatch.setattr(module, "MIDTRANS_SERVER_KEY", key)
-    return module.MidtransPaymentProvider()
-
-
-def _signed_payload(order, gross, key, txn="txn-1", status="settlement"):
-    sig = hashlib.sha512(f"{order}200{gross}{key}".encode()).hexdigest()
-    return {
-        "order_id": order,
-        "status_code": "200",
-        "gross_amount": gross,
-        "signature_key": sig,
-        "transaction_status": status,
-        "fraud_status": "accept",
-        "transaction_id": txn,
-    }
-
-
-@pytest.mark.parametrize("bad_key", ["", "   ", "short", "CHANGE_ME"])
-def test_midtrans_rejects_when_server_key_unset_or_weak(monkeypatch, bad_key):
-    import asyncio, json
-    provider = _midtrans(monkeypatch, bad_key)
-    payload = _signed_payload("ORDER-1", "1000.00", bad_key)
-    with pytest.raises(PermissionError):
-        asyncio.run(provider.verify_webhook({}, json.dumps(payload).encode()))
-
-
-def test_midtrans_accepts_valid_signature_with_real_key(monkeypatch):
-    import asyncio, json
-    key = "a-real-midtrans-server-key-0123456789"
-    provider = _midtrans(monkeypatch, key)
-    payload = _signed_payload("ORDER-2", "20000.00", key)
-    event = asyncio.run(provider.verify_webhook({}, json.dumps(payload).encode()))
-    assert event.status == "PAID"
-    assert event.amount == 20000
-    assert event.order_number == "ORDER-2"
-
-
-def test_midtrans_rejects_forged_signature_with_real_key(monkeypatch):
-    import asyncio, json
-    key = "a-real-midtrans-server-key-0123456789"
-    provider = _midtrans(monkeypatch, key)
-    # Attacker computes the signature with an empty key.
-    payload = _signed_payload("ORDER-3", "20000.00", "")
-    with pytest.raises(PermissionError):
-        asyncio.run(provider.verify_webhook({}, json.dumps(payload).encode()))
-
-
-def test_midtrans_rejects_non_positive_amount(monkeypatch):
-    import asyncio, json
-    key = "a-real-midtrans-server-key-0123456789"
-    provider = _midtrans(monkeypatch, key)
-    payload = _signed_payload("ORDER-4", "0.00", key)
-    with pytest.raises(ValueError):
-        asyncio.run(provider.verify_webhook({}, json.dumps(payload).encode()))
 
 
 # ── Issue #4: CSRF token subject binding ─────────────────────────────────────
@@ -177,7 +114,6 @@ def test_ensure_admin_user_still_updates_password_for_real_admin(sec_env):
 
 def test_active_announcement_hides_internal_fields(sec_env):
     from xiaozhi.routers.admin import api_get_active_announcement
-    from xiaozhi.services import announcement_service
     from xiaozhi.services.announcement_service import save_announcement
 
     save_announcement(

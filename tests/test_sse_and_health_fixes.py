@@ -44,7 +44,7 @@ def test_health_storage_runs_s3_probe_off_event_loop(monkeypatch):
             return {"Buckets": [{"Name": "pub"}, {"Name": "priv"}]}
 
     fake_storage = SimpleNamespace(has_s3=True, _get_s3=lambda: FakeS3())
-    monkeypatch.setattr("xiaozhi.marketplace.storage.storage_service", fake_storage)
+    monkeypatch.setattr("xiaozhi.services.object_storage.storage_service", fake_storage)
     monkeypatch.setattr("xiaozhi.config.S3_BUCKET_PUBLIC", "pub")
     monkeypatch.setattr("xiaozhi.config.S3_BUCKET_PRIVATE", "priv")
     monkeypatch.setattr("xiaozhi.dependencies.get_current_user", lambda _req: {"role": "admin"})
@@ -66,7 +66,7 @@ def test_health_storage_anonymous_hides_details(monkeypatch):
             return {"Buckets": [{"Name": "pub"}, {"Name": "priv"}]}
 
     fake_storage = SimpleNamespace(has_s3=True, _get_s3=lambda: FakeS3())
-    monkeypatch.setattr("xiaozhi.marketplace.storage.storage_service", fake_storage)
+    monkeypatch.setattr("xiaozhi.services.object_storage.storage_service", fake_storage)
     monkeypatch.setattr("xiaozhi.config.S3_BUCKET_PUBLIC", "pub")
     monkeypatch.setattr("xiaozhi.config.S3_BUCKET_PRIVATE", "priv")
     monkeypatch.setattr("xiaozhi.dependencies.get_current_user", lambda _req: None)

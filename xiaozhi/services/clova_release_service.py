@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from xiaozhi.config import S3_BUCKET_PRIVATE
-from xiaozhi.marketplace.storage import storage_service
+from xiaozhi.services.object_storage import storage_service
 
 logger = logging.getLogger("xiaozhi.clova.release")
 

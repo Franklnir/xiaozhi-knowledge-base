@@ -226,17 +226,13 @@ def test_admin_approvals_page_clean_without_changelog_tab(isolated_env, monkeypa
     admin = {"id": 1, "username": "admin_user", "role": "admin"}
     client = TestClient(app)
 
-    class _FakeApprovals:
-        def get_pending_approvals(self):
-            return []
-
     monkeypatch.setattr(admin_fw_router_mod, "require_admin", lambda req: admin)
-    monkeypatch.setattr(admin_fw_router_mod, "get_approval_service", lambda: _FakeApprovals())
 
     page_resp = client.get("/admin/firmware/approvals")
     assert page_resp.status_code == 200
     assert "tabBtnServerChangelog" not in page_resp.text
     assert "/admin/firmware/server-changelog" not in page_resp.text
+    assert "/admin/firmware/catalog-approvals" not in page_resp.text
 
 
 def test_user_flash_history_service_and_per_user_isolation(isolated_env):

@@ -451,13 +451,6 @@
         </div>
 
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <a href="/admin/firmware/catalog-approvals" class="app-button" style="text-decoration:none; font-weight:800; font-size:12.5px; border:2px solid #111; background:var(--app-surface); box-shadow:2px 2px 0 #111; display:inline-flex; align-items:center; gap:6px;">
-                <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-                <span>Approval Katalog</span>
-                {% if approvals %}
-                <span class="app-chip app-chip-warning" style="font-size:10.5px; padding:1px 6px;">{{ approvals|length }} review</span>
-                {% endif %}
-            </a>
             <button type="button" class="app-button app-button-primary" onclick="focusUploadForm()" style="font-weight:850; font-size:12.5px; display:inline-flex; align-items:center; gap:6px;">
                 <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span>Upload Firmware</span>
@@ -1009,7 +1002,7 @@
 
                 <div style="flex:2; min-width:260px;">
                     <label class="app-label" style="display:block; font-weight:800; font-size:12px; margin-bottom:4px;">
-                        Catatan Penerima / Nomor Pesanan Marketplace (Opsional):
+                        Catatan Penerima (Opsional):
                     </label>
                     <input type="text" name="note" placeholder="misal: Pembeli Kit Tokopedia Order #99182 / Bpk. Hendra" class="app-input" style="width:100%; font-size:12.5px; padding:7px 10px;">
                 </div>
