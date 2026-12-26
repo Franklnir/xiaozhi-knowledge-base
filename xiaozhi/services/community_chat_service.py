@@ -129,7 +129,6 @@ async def start_pg_chat_listener(store) -> None:
     import threading
     import time
     import psycopg
-    from psycopg.rows import dict_row
 
     loop = asyncio.get_running_loop()
 
@@ -141,18 +140,19 @@ async def start_pg_chat_listener(store) -> None:
                     with conn.cursor() as cur:
                         cur.execute("LISTEN community_chat;")
                     logger.info("PostgreSQL LISTEN 'community_chat' active.")
-                    for notify in conn.notifies(timeout=5):
-                        payload_raw = notify.payload
-                        try:
-                            data = json.loads(payload_raw)
-                            if "id" in data:
-                                msg = store.get_community_chat(int(data["id"]))
-                                if msg:
-                                    asyncio.run_coroutine_threadsafe(chat_hub.broadcast_new_message(msg), loop)
-                            elif "delete_id" in data:
-                                asyncio.run_coroutine_threadsafe(chat_hub.broadcast_delete_message(int(data["delete_id"])), loop)
-                        except Exception as err:
-                            logger.error("Error processing community_chat notify signal: %s", err)
+                    while True:
+                        for notify in conn.notifies(timeout=30):
+                            payload_raw = notify.payload
+                            try:
+                                data = json.loads(payload_raw)
+                                if "id" in data:
+                                    msg = store.get_community_chat(int(data["id"]))
+                                    if msg:
+                                        asyncio.run_coroutine_threadsafe(chat_hub.broadcast_new_message(msg), loop)
+                                elif "delete_id" in data:
+                                    asyncio.run_coroutine_threadsafe(chat_hub.broadcast_delete_message(int(data["delete_id"])), loop)
+                            except Exception as err:
+                                logger.error("Error processing community_chat notify signal: %s", err)
             except Exception as exc:
                 logger.warning("PostgreSQL chat listener disconnected (%s). Reconnecting in 5s...", exc)
                 time.sleep(5)

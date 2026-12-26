@@ -384,7 +384,7 @@ class PostgresConversationMixin:
         return count > 0
 
     def get_today_users_activity(self, today_date: str = "") -> Dict[int, Dict[str, Any]]:
-        """Ambil ringkasan aktivitas user hari ini (stream youtube, mcp tools yang terpanggil) akurat WIB."""
+        """Ambil ringkasan aktivitas user hari ini (stream youtube, mcp tools) via range UTC terindeks & agregasi SQL."""
         import re
         from datetime import datetime, timezone, timedelta
 
@@ -395,91 +395,138 @@ class PostgresConversationMixin:
         else:
             today_date = str(today_date).strip()
 
+        start_wib = datetime.strptime(today_date, "%Y-%m-%d").replace(tzinfo=wib)
+        start_utc = start_wib.astimezone(timezone.utc)
+        end_utc = (start_wib + timedelta(days=1)).astimezone(timezone.utc)
+
         activity: Dict[int, Dict[str, Any]] = {}
+
+        def _ensure(uid: int) -> Dict[str, Any]:
+            if uid not in activity:
+                activity[uid] = {
+                    "tools_count": 0,
+                    "youtube_count": 0,
+                    "tools_list": [],
+                    "last_tool": "",
+                    "last_song": "",
+                    "last_activity_time": "",
+                    "last_activity_raw": "",
+                    "last_message_preview": "",
+                }
+            return activity[uid]
 
         with self._get_resource_conn(role="admin") as conn:
             with conn.cursor() as cur:
-                # 1. Chat history (tools, MCP, voice queries)
-                sql_chat = """
-                    SELECT owner_id, tool_name, source, user_message, xiaozhi_answer,
-                           TO_CHAR(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as created_at
-                    FROM chat_history
-                    WHERE DATE(created_at AT TIME ZONE 'Asia/Jakarta') = %s::date
-                    ORDER BY id DESC
-                """
-                cur.execute(sql_chat, (today_date,))
-                chat_rows = [dict(r) for r in cur.fetchall()]
+                # 1. Aggregated chat_history using sargable created_at range index
+                cur.execute(
+                    """
+                    WITH today_chat AS (
+                        SELECT owner_id, id, tool_name, source, user_message, xiaozhi_answer, created_at
+                        FROM chat_history
+                        WHERE created_at >= %s AND created_at < %s
+                    ),
+                    agg AS (
+                        SELECT
+                            owner_id,
+                            COUNT(*) FILTER (WHERE NULLIF(BTRIM(COALESCE(tool_name, '')), '') IS NOT NULL) AS tools_count,
+                            COUNT(*) FILTER (
+                                WHERE LOWER(COALESCE(tool_name, '')) LIKE '%%youtube%%'
+                                   OR LOWER(COALESCE(source, '')) LIKE '%%youtube%%'
+                                   OR LOWER(COALESCE(tool_name, '')) LIKE '%%audio%%'
+                                   OR LOWER(COALESCE(tool_name, '')) LIKE '%%playlist%%'
+                            ) AS youtube_count,
+                            ARRAY_AGG(DISTINCT BTRIM(tool_name)) FILTER (WHERE NULLIF(BTRIM(COALESCE(tool_name, '')), '') IS NOT NULL) AS tools_list,
+                            MAX(created_at) AS max_ts
+                        FROM today_chat
+                        WHERE owner_id IS NOT NULL
+                        GROUP BY owner_id
+                    ),
+                    latest_tool AS (
+                        SELECT DISTINCT ON (owner_id) owner_id, BTRIM(tool_name) AS last_tool
+                        FROM today_chat
+                        WHERE owner_id IS NOT NULL AND NULLIF(BTRIM(COALESCE(tool_name, '')), '') IS NOT NULL
+                        ORDER BY owner_id, id DESC
+                    ),
+                    latest_msg AS (
+                        SELECT DISTINCT ON (owner_id)
+                               owner_id,
+                               LEFT(COALESCE(NULLIF(user_message, ''), xiaozhi_answer, ''), 60) AS last_preview
+                        FROM today_chat
+                        WHERE owner_id IS NOT NULL AND COALESCE(NULLIF(user_message, ''), xiaozhi_answer, '') <> ''
+                        ORDER BY owner_id, id DESC
+                    )
+                    SELECT
+                        a.owner_id,
+                        a.tools_count,
+                        a.youtube_count,
+                        a.tools_list,
+                        TO_CHAR(a.max_ts AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') AS last_raw,
+                        COALESCE(lt.last_tool, '') AS last_tool,
+                        COALESCE(lm.last_preview, '') AS last_preview
+                    FROM agg a
+                    LEFT JOIN latest_tool lt ON lt.owner_id = a.owner_id
+                    LEFT JOIN latest_msg lm ON lm.owner_id = a.owner_id
+                    """,
+                    (start_utc, end_utc),
+                )
+                for r in cur.fetchall():
+                    uid = int(r["owner_id"]) if r.get("owner_id") is not None else 0
+                    if not uid:
+                        continue
+                    slot = _ensure(uid)
+                    slot["tools_count"] = int(r.get("tools_count") or 0)
+                    slot["youtube_count"] = int(r.get("youtube_count") or 0)
+                    tools_list = r.get("tools_list") or []
+                    slot["tools_list"] = [str(t) for t in tools_list if t][:15]
+                    slot["last_tool"] = str(r.get("last_tool") or "")
+                    slot["last_message_preview"] = str(r.get("last_preview") or "")
+                    raw_time = str(r.get("last_raw") or "")
+                    if raw_time:
+                        slot["last_activity_raw"] = raw_time
+                        slot["last_activity_time"] = raw_time[11:16] if len(raw_time) >= 16 else raw_time
 
-                # 2. Audio queue (YouTube & music streams played/queued today)
-                sql_audio = """
-                    SELECT owner_id, title, video_id, status,
-                           TO_CHAR(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as created_at
-                    FROM audio_queue
-                    WHERE DATE(created_at AT TIME ZONE 'Asia/Jakarta') = %s::date
-                    ORDER BY id DESC
-                """
-                cur.execute(sql_audio, (today_date,))
-                audio_rows = [dict(r) for r in cur.fetchall()]
-
-        # Process chat history
-        for r in chat_rows:
-            uid = int(r["owner_id"]) if r.get("owner_id") is not None else 0
-            if not uid:
-                continue
-            if uid not in activity:
-                activity[uid] = {
-                    "tools_count": 0,
-                    "youtube_count": 0,
-                    "tools_list": [],
-                    "last_tool": "",
-                    "last_song": "",
-                    "last_activity_time": "",
-                    "last_activity_raw": "",
-                    "last_message_preview": "",
-                }
-            tname = str(r.get("tool_name") or "").strip()
-            source = str(r.get("source") or "").strip()
-            is_yt = ("youtube" in tname.lower()) or ("youtube" in source.lower()) or ("audio" in tname.lower()) or ("playlist" in tname.lower())
-            if is_yt:
-                activity[uid]["youtube_count"] += 1
-            if tname:
-                activity[uid]["tools_count"] += 1
-                if tname not in activity[uid]["tools_list"]:
-                    activity[uid]["tools_list"].append(tname)
-            if not activity[uid]["last_tool"] and tname:
-                activity[uid]["last_tool"] = tname
-            raw_time = str(r.get("created_at") or "")
-            if raw_time and raw_time > activity[uid].get("last_activity_raw", ""):
-                activity[uid]["last_activity_raw"] = raw_time
-                activity[uid]["last_activity_time"] = raw_time[11:16] if len(raw_time) >= 16 else raw_time
-            if not activity[uid]["last_message_preview"]:
-                msg = str(r.get("user_message") or r.get("xiaozhi_answer") or "")
-                if msg:
-                    activity[uid]["last_message_preview"] = msg[:60]
-
-        # Process audio queue (make sure all YouTube songs played are counted & last song is captured!)
-        for a in audio_rows:
-            uid = int(a["owner_id"]) if a.get("owner_id") is not None else 0
-            if not uid:
-                continue
-            if uid not in activity:
-                activity[uid] = {
-                    "tools_count": 0,
-                    "youtube_count": 0,
-                    "tools_list": [],
-                    "last_tool": "",
-                    "last_song": "",
-                    "last_activity_time": "",
-                    "last_activity_raw": "",
-                    "last_message_preview": "",
-                }
-            activity[uid]["youtube_count"] += 1
-            if not activity[uid]["last_song"] and a.get("title"):
-                activity[uid]["last_song"] = str(a["title"])
-            raw_time = str(a.get("created_at") or "")
-            if raw_time and raw_time > activity[uid].get("last_activity_raw", ""):
-                activity[uid]["last_activity_raw"] = raw_time
-                activity[uid]["last_activity_time"] = raw_time[11:16] if len(raw_time) >= 16 else raw_time
+                # 2. Aggregated audio_queue using sargable created_at range index
+                cur.execute(
+                    """
+                    WITH today_audio AS (
+                        SELECT owner_id, id, title, created_at
+                        FROM audio_queue
+                        WHERE created_at >= %s AND created_at < %s
+                          AND owner_id IS NOT NULL
+                    ),
+                    agg AS (
+                        SELECT owner_id, COUNT(*) AS yt_cnt, MAX(created_at) AS max_ts
+                        FROM today_audio
+                        GROUP BY owner_id
+                    ),
+                    latest_song AS (
+                        SELECT DISTINCT ON (owner_id) owner_id, title
+                        FROM today_audio
+                        WHERE NULLIF(BTRIM(COALESCE(title, '')), '') IS NOT NULL
+                        ORDER BY owner_id, id DESC
+                    )
+                    SELECT
+                        a.owner_id,
+                        a.yt_cnt,
+                        TO_CHAR(a.max_ts AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') AS last_raw,
+                        COALESCE(ls.title, '') AS last_song
+                    FROM agg a
+                    LEFT JOIN latest_song ls ON ls.owner_id = a.owner_id
+                    """,
+                    (start_utc, end_utc),
+                )
+                for a in cur.fetchall():
+                    uid = int(a["owner_id"]) if a.get("owner_id") is not None else 0
+                    if not uid:
+                        continue
+                    slot = _ensure(uid)
+                    slot["youtube_count"] += int(a.get("yt_cnt") or 0)
+                    if not slot["last_song"] and a.get("last_song"):
+                        slot["last_song"] = str(a["last_song"])
+                    raw_time = str(a.get("last_raw") or "")
+                    if raw_time and raw_time > slot.get("last_activity_raw", ""):
+                        slot["last_activity_raw"] = raw_time
+                        slot["last_activity_time"] = raw_time[11:16] if len(raw_time) >= 16 else raw_time
 
         return activity
 

@@ -38,7 +38,10 @@ router = APIRouter()
 _admin_ws_clients: Set[WebSocket] = set()
 _admin_snapshot_lock = threading.Lock()
 _admin_snapshot_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
-_ADMIN_SNAPSHOT_TTL_SEC = 2.5
+_ADMIN_SNAPSHOT_TTL_SEC = 5.0
+_admin_broadcast_lock = asyncio.Lock()
+_last_admin_broadcast_ts = 0.0
+_ADMIN_BROADCAST_MIN_INTERVAL_SEC = 1.5
 
 
 def invalidate_admin_snapshot_cache() -> None:
@@ -114,6 +117,7 @@ def get_admin_dashboard_snapshot(*, force: bool = False) -> Dict[str, Any]:
         "live_apis": sum(u.get("usage", {}).get("live_apis", 0) for u in managed_users),
         "relay_rooms": sum(u.get("usage", {}).get("relay_rooms", 0) for u in managed_users),
         "youtube_active": len(active_streams),
+        "mac_saved": sum(1 for u in managed_users if u.get("device_mac")),
         "users_active_today": sum(1 for u in managed_users if u.get("activity_today", {}).get("has_activity")),
         "users_tools_today": sum(1 for u in managed_users if u.get("activity_today", {}).get("has_tools")),
         "users_stream_today": sum(1 for u in managed_users if u.get("activity_today", {}).get("has_stream")),
@@ -131,16 +135,67 @@ def get_admin_dashboard_snapshot(*, force: bool = False) -> Dict[str, Any]:
     return snapshot
 
 
+def build_compact_admin_payload(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a compact WS/polling payload containing only KPI totals, active streams, and active/connected users."""
+    compact_users = []
+    for u in snapshot.get("users") or []:
+        act = u.get("activity_today") or {}
+        mcp = u.get("mcp_status") or {}
+        is_relevant = bool(
+            u.get("is_playing")
+            or u.get("youtube_stream")
+            or mcp.get("connected")
+            or act.get("has_activity")
+        )
+        if not is_relevant:
+            continue
+        compact_users.append({
+            "id": u.get("id"),
+            "username": u.get("username") or "",
+            "email": u.get("email") or "",
+            "device_mac": u.get("device_mac") or "",
+            "device_name": u.get("device_name") or "",
+            "is_playing": bool(u.get("is_playing") or u.get("youtube_stream")),
+            "current_track": u.get("current_track") or "",
+            "mcp_status": {"connected": bool(mcp.get("connected"))},
+            "activity_today": {
+                "has_activity": bool(act.get("has_activity")),
+                "has_stream": bool(act.get("has_stream")),
+                "has_tools": bool(act.get("has_tools")),
+                "tools_count": int(act.get("tools_count") or 0),
+                "youtube_count": int(act.get("youtube_count") or 0),
+                "last_song": act.get("last_song") or "",
+            },
+        })
+    return {
+        "compact": True,
+        "totals": snapshot.get("totals") or {},
+        "active_streams": snapshot.get("active_streams") or [],
+        "total_active_streams": int(snapshot.get("total_active_streams") or 0),
+        "users": compact_users,
+    }
+
+
 async def broadcast_admin_users_update():
-    """Broadcast real-time user list and playback update to all connected admin websockets."""
+    """Broadcast compact, debounced real-time delta update to connected admin websockets."""
+    global _last_admin_broadcast_ts
     invalidate_admin_snapshot_cache()
     if not _admin_ws_clients:
         return
-    snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=True)
+    async with _admin_broadcast_lock:
+        now = time.monotonic()
+        elapsed = now - _last_admin_broadcast_ts
+        if elapsed < _ADMIN_BROADCAST_MIN_INTERVAL_SEC:
+            await asyncio.sleep(_ADMIN_BROADCAST_MIN_INTERVAL_SEC - elapsed)
+        if not _admin_ws_clients:
+            return
+        snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=True)
+        payload = build_compact_admin_payload(snapshot)
+        _last_admin_broadcast_ts = time.monotonic()
     stale = set()
     for ws in list(_admin_ws_clients):
         try:
-            await ws.send_json({"type": "update", "data": snapshot})
+            await ws.send_json({"type": "update", "data": payload})
         except Exception:
             stale.add(ws)
     for ws in stale:
@@ -265,16 +320,17 @@ def _snapshot_digest(snapshot: Dict[str, Any]) -> str:
 
 
 @router.get("/admin/api/users-data")
-async def admin_api_users_data(request: Request):
-    """REST endpoint for admin user data snapshot (used for initial load and fallback)."""
+async def admin_api_users_data(request: Request, compact: bool = False):
+    """REST endpoint for admin user data snapshot (supports compact=1 for lightweight polling)."""
     require_admin(request)
     snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
-    return {"success": True, **snapshot}
+    data = build_compact_admin_payload(snapshot) if compact else snapshot
+    return {"success": True, **data}
 
 
 @router.websocket("/ws/admin/users")
 async def admin_users_websocket(websocket: WebSocket):
-    """Real-time WebSocket connection for live Admin User List & YouTube Music sync."""
+    """Real-time WebSocket connection for compact Admin User List & YouTube Music sync."""
     user = get_current_user(websocket)
     if not user or user.get("role") != "admin":
         await websocket.close(code=1008)
@@ -283,27 +339,28 @@ async def admin_users_websocket(websocket: WebSocket):
     await websocket.accept()
     _admin_ws_clients.add(websocket)
     try:
-        # Send initial snapshot (reuses short TTL cache right after GET /admin)
         snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
-        last_digest = _snapshot_digest(snapshot)
-        await websocket.send_json({"type": "init", "data": snapshot})
+        payload = build_compact_admin_payload(snapshot)
+        last_digest = _snapshot_digest(payload)
+        await websocket.send_json({"type": "init", "data": payload})
 
         while True:
             try:
-                # Wait for any client ping or message; tick every 6s (instead of 2.5s) and skip unchanged idle payloads
-                msg = await asyncio.wait_for(websocket.receive_text(), timeout=6.0)
+                msg = await asyncio.wait_for(websocket.receive_text(), timeout=12.0)
                 if msg == "ping":
                     await websocket.send_json({"type": "pong"})
                 elif msg == "refresh":
                     snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot, force=True)
-                    last_digest = _snapshot_digest(snapshot)
-                    await websocket.send_json({"type": "update", "data": snapshot})
+                    payload = build_compact_admin_payload(snapshot)
+                    last_digest = _snapshot_digest(payload)
+                    await websocket.send_json({"type": "update", "data": payload})
             except asyncio.TimeoutError:
                 snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
-                cur_digest = _snapshot_digest(snapshot)
-                if cur_digest != last_digest or snapshot.get("active_streams"):
+                payload = build_compact_admin_payload(snapshot)
+                cur_digest = _snapshot_digest(payload)
+                if cur_digest != last_digest:
                     last_digest = cur_digest
-                    await websocket.send_json({"type": "tick", "data": snapshot})
+                    await websocket.send_json({"type": "tick", "data": payload})
     except WebSocketDisconnect:
         pass
     except Exception:

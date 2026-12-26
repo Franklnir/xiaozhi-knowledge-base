@@ -139,12 +139,23 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.debug("Clova InnerTube startup sync skipped: %s", exc)
 
+    # Periodic PostgreSQL retention cleanup for high-volume event tables (e.g. mqtt_gateway_events)
+    db_maint_task = None
+    if hasattr(store, "_get_resource_conn"):
+        try:
+            from xiaozhi.services.db_maintenance import run_db_maintenance_periodically
+            db_maint_task = asyncio.create_task(run_db_maintenance_periodically(store), name="db-maintenance")
+        except Exception as exc:
+            logger.debug("DB maintenance task skipped: %s", exc)
+
     loop_watch = asyncio.create_task(watch_event_loop(), name="event-loop-monitor")
     try:
         yield
     finally:
         loop_watch.cancel()
-        await asyncio.gather(loop_watch, return_exceptions=True)
+        if db_maint_task is not None:
+            db_maint_task.cancel()
+        await asyncio.gather(loop_watch, *([db_maint_task] if db_maint_task is not None else []), return_exceptions=True)
         if supervisor is not None:
             await stop_mcp_background(supervisor)
         logger.info("Shutting down Xiaozhi Indonesia...")

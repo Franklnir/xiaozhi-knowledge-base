@@ -1264,6 +1264,7 @@
     function startPolling() {
         if (pollInterval) clearInterval(pollInterval);
         pollInterval = setInterval(async () => {
+            if (document.hidden) return;
             const dateVal = document.getElementById('dateInput').value;
             const userVal = document.getElementById('userSelect').value;
             const typeVal = document.getElementById('typeInput').value;
