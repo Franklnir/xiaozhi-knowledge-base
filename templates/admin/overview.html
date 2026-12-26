@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
+<link rel="stylesheet" href="/static/css/admin_nav.css?v=20261226b">
 <div class="app-page">
     <header class="app-page-header">
         <div>
@@ -13,8 +14,6 @@
             <button type="button" class="app-button app-button-small" onclick="loadOverviewMetrics(true)">Refresh</button>
         </div>
     </header>
-
-    {% include "admin/_nav.html" %}
 
     <section class="app-stat-grid">
         <div class="app-stat-card">

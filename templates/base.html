@@ -34,6 +34,20 @@
     <meta name="author" content="Xiaozhi Indonesia Team">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="theme-color" content="#047857">
+    <style>
+        .admin-sidebar-group { margin: 2px 0; }
+        .admin-sidebar-summary {
+            list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px;
+            color: var(--app-muted, #64748b); border-radius: 8px; user-select: none;
+        }
+        .admin-sidebar-summary::-webkit-details-marker { display: none; }
+        .admin-sidebar-summary::after { content: "▸"; font-size: 10px; opacity: 0.7; }
+        .admin-sidebar-group[open] > .admin-sidebar-summary::after { content: "▾"; }
+        .admin-sidebar-summary:hover { background: rgba(148, 163, 184, 0.12); color: var(--app-text, #0f172a); }
+        .admin-sidebar-sublist { padding-left: 8px; border-left: 2px solid var(--app-border, #e2e8f0); margin: 2px 0 4px 12px; }
+        .admin-sidebar-sublink { padding-top: 6px !important; padding-bottom: 6px !important; font-size: 13px !important; }
+    </style>
     <meta name="google-site-verification" content="_erMCXcNmYeZR3sEVoyllB5Ud5ShMJJSB4JwbPk9L0A" />
 
     <!-- Open Graph / Facebook / WhatsApp -->
@@ -444,28 +458,59 @@
 
 
             {% if user.role == 'admin' %}
+            {% set _ap = active_page or page or '' %}
             <div class="app-sidebar-section">Admin</div>
-            <a href="/admin" class="app-sidebar-link {% if page == 'admin' %}is-active{% endif %}">
-                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-                Manajemen User
+            <a href="/admin/overview" class="app-sidebar-link {% if _ap == 'admin_overview' %}is-active{% endif %}">
+                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="4"/><rect x="14" y="11" width="7" height="10"/><rect x="3" y="14" width="7" height="7"/></svg></span>
+                Overview
             </a>
-            <a href="/admin/activity-monitor" class="app-sidebar-link {% if page == 'admin_activity_monitor' %}is-active{% endif %}">
-                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></span>
-                Monitor Aktivitas & Musik
-            </a>
-            <a href="/admin/access-plus" class="app-sidebar-link {% if page == 'admin_access_plus' %}is-active{% endif %}">
-                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
-                <span>Akses Plus</span>
-                <span class="app-chip app-chip-small" style="font-size:9.5px; padding:1px 6px; background:#f59e0b; color:#fff; font-weight:900; border-radius:10px; margin-left:auto;">PLUS</span>
-            </a>
-            <a href="/admin/announcement" class="app-sidebar-link {% if page == 'admin_announcement' %}is-active{% endif %}">
-                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg></span>
-                Manajemen Pengumuman
-            </a>
-            <a href="/admin/firmware/approvals" class="app-sidebar-link {% if page == 'admin_firmware_approvals' %}is-active{% endif %}">
-                <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></svg></span>
-                Approval Firmware
-            </a>
+
+            <details class="admin-sidebar-group"{% if _ap in ['admin', 'admin_access_plus', 'access_plus'] %} open{% endif %}>
+                <summary class="admin-sidebar-summary">Users</summary>
+                <div class="admin-sidebar-sublist">
+                    <a href="/admin" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                        Daftar User
+                    </a>
+                    <a href="/admin/access-plus" class="app-sidebar-link admin-sidebar-sublink {% if _ap in ['admin_access_plus', 'access_plus'] %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
+                        <span>Akses Plus</span>
+                        <span class="app-chip app-chip-small" style="font-size:9px; padding:1px 5px; background:#f59e0b; color:#fff; font-weight:900; border-radius:10px; margin-left:auto;">PLUS</span>
+                    </a>
+                </div>
+            </details>
+
+            <details class="admin-sidebar-group"{% if _ap in ['admin_activity_monitor', 'admin_console', 'admin_mcp'] %} open{% endif %}>
+                <summary class="admin-sidebar-summary">Monitor</summary>
+                <div class="admin-sidebar-sublist">
+                    <a href="/admin/activity-monitor" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin_activity_monitor' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></span>
+                        Aktivitas &amp; Musik
+                    </a>
+                    <a href="/admin/console" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin_console' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
+                        Live Console
+                    </a>
+                    <a href="/admin/mcp-monitor" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin_mcp' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg></span>
+                        MCP Monitor
+                    </a>
+                </div>
+            </details>
+
+            <details class="admin-sidebar-group"{% if _ap in ['admin_firmware_approvals', 'admin_announcement'] %} open{% endif %}>
+                <summary class="admin-sidebar-summary">Sistem</summary>
+                <div class="admin-sidebar-sublist">
+                    <a href="/admin/firmware/approvals" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin_firmware_approvals' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></svg></span>
+                        Firmware &amp; OTA
+                    </a>
+                    <a href="/admin/announcement" class="app-sidebar-link admin-sidebar-sublink {% if _ap == 'admin_announcement' %}is-active{% endif %}">
+                        <span class="app-sidebar-link-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg></span>
+                        Pengumuman
+                    </a>
+                </div>
+            </details>
             {% endif %}
         </nav>
 

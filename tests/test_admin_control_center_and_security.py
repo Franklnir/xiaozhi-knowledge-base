@@ -216,10 +216,24 @@ def test_admin_websocket_rejects_cross_origin(monkeypatch):
 
 def test_admin_frontend_security_and_nav_wiring():
     admin_html = Path("templates/admin.html").read_text(encoding="utf-8")
-    assert 'admin/_nav.html' in admin_html
     assert 'href="/admin/console"' in admin_html
     assert 'id="adminLiveConsole"' not in admin_html
     assert "title.innerHTML = `Audit Riwayat:" not in admin_html
+    assert "admin/_nav.html" not in admin_html
+
+    base_html = Path("templates/base.html").read_text(encoding="utf-8")
+    for href in (
+        "/admin/overview",
+        "/admin",
+        "/admin/access-plus",
+        "/admin/activity-monitor",
+        "/admin/console",
+        "/admin/mcp-monitor",
+        "/admin/firmware/approvals",
+        "/admin/announcement",
+    ):
+        assert f'href="{href}"' in base_html
+    assert "admin-sidebar-group" in base_html
 
     admin_js = Path("xiaozhi/static/js/admin.js").read_text(encoding="utf-8")
     assert "CSRF_TOKEN" not in admin_js
@@ -235,8 +249,12 @@ def test_admin_frontend_security_and_nav_wiring():
         "templates/admin/activity_monitor.html",
         "templates/admin/access_plus.html",
         "templates/admin_mcp.html",
+        "templates/admin/firmware_approvals.html",
     ):
-        assert "admin/_nav.html" in Path(tmpl).read_text(encoding="utf-8")
+        assert "admin/_nav.html" not in Path(tmpl).read_text(encoding="utf-8")
+
+    ov_html = Path("templates/admin/overview.html").read_text(encoding="utf-8")
+    assert "/static/css/admin_nav.css" in ov_html
 
     ov_js = Path("xiaozhi/static/js/admin_overview.js").read_text(encoding="utf-8")
     con_js = Path("xiaozhi/static/js/admin_console.js").read_text(encoding="utf-8")
