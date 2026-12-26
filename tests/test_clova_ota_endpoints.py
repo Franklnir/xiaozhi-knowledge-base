@@ -160,6 +160,16 @@ def test_clova_templates_have_step3_download_ota_online_and_mode_lock():
     assert "Perangkat Anda sedang offline." in clova_tpl
     assert "pastikan Clova tetap dalam kondisi online selama proses update berlangsung" in clova_tpl
     assert "bluetooth:'#06b6d4'" in clova_tpl
+    # Dedicated #clovaOfflineOverlay (separate from #clovaGateOverlay) for Pure Bluetooth / Offline guidance
+    assert 'id="clovaOfflineOverlay"' in clova_tpl
+    assert 'id="clovaGateOverlay"' in clova_tpl
+    assert "is-offline-overlay" in clova_tpl
+    assert "function syncClovaOfflineOverlay()" in clova_tpl
+    assert "tahan tombol O (tengah)" in clova_tpl
+    assert "lampu LED berubah hijau" in clova_tpl
+    assert "5 menit" in clova_tpl
+    assert "Tutup Sementara" in clova_tpl
+    assert "if (!hasTok || !everConn || shell.classList.contains('is-locked'))" in clova_tpl
 
     from xiaozhi.mcp.clova_tools import _gateway_command_timeout
     assert _gateway_command_timeout({"action": "set_bluetooth", "enabled": True}) == 25
