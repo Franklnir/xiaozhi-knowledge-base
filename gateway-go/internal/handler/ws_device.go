@@ -133,7 +133,7 @@ func (h *WSDeviceHandler) HandleDeviceAudioWS(w http.ResponseWriter, r *http.Req
 		LastPing:    time.Now(),
 	}
 	h.devHub.Register(dev)
-	defer h.devHub.Unregister(normMAC)
+	defer h.devHub.UnregisterIfSame(normMAC, dev)
 
 	log.Printf("[WS-DEVICE] ESP32 Connected: MAC=%s (Owner=%d, Chip=%s, IP=%s)", normMAC, ownerID, chip, clientIP)
 

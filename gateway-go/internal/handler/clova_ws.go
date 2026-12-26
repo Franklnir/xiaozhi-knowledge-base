@@ -130,9 +130,9 @@ func (h *ClovaHandler) HandleClovaMQTTWS(w http.ResponseWriter, r *http.Request)
 	}
 
 	defer func() {
-		h.deviceHub.Unregister(normMAC)
-		log.Printf("[%s] [CLOVA-WSS] Disconnected owner=%d mac=%s", reqID, ownerID, normMAC)
-		if h.userEventHub != nil {
+		removed := h.deviceHub.UnregisterIfSame(normMAC, dev)
+		log.Printf("[%s] [CLOVA-WSS] Disconnected owner=%d mac=%s (removed=%v)", reqID, ownerID, normMAC, removed)
+		if removed && h.userEventHub != nil {
 			h.userEventHub.Broadcast(ownerID, "clova_update", map[string]any{
 				"mac":    normMAC,
 				"online": false,

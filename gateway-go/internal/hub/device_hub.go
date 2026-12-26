@@ -144,6 +144,22 @@ func (h *DeviceHub) Unregister(mac string) {
 	delete(h.devices, mac)
 }
 
+// UnregisterIfSame removes mac only if the currently registered entry is still dev.
+// Prevents a closing stale WebSocket from deleting a newer reconnected socket.
+func (h *DeviceHub) UnregisterIfSame(mac string, dev *ConnectedDevice) bool {
+	if mac == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	cur, ok := h.devices[mac]
+	if !ok || (dev != nil && cur != dev) {
+		return false
+	}
+	delete(h.devices, mac)
+	return true
+}
+
 // UpdatePing records heartbeat/activity from a device.
 func (h *DeviceHub) UpdatePing(mac string) {
 	if mac == "" {
