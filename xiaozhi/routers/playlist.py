@@ -32,6 +32,11 @@ from xiaozhi.services.radio_service import (
     radio_stations,
     radio_statuses,
 )
+from xiaozhi.services.media_meta_service import (
+    check_lookup_rate_limit,
+    lookup_media_metadata,
+    lookup_youtube_oembed_meta,
+)
 
 logger = logging.getLogger("xiaozhi.playlist")
 router = APIRouter()
@@ -209,6 +214,42 @@ async def api_playlist_radio_status(request: Request):
     )
 
 
+@router.get("/api/v1/playlist/lookup-meta")
+async def api_playlist_lookup_meta(
+    request: Request,
+    url: str = Query("", max_length=1024, description="YouTube, TikTok, or registered radio URL"),
+):
+    """Free, SSRF-safe, rate-limited metadata lookup to auto-fill Title & Artist in the playlist modal."""
+    user = require_user(request)
+    raw_url = (url or "").strip()
+    if not raw_url:
+        raise HTTPException(status_code=400, detail="Parameter url wajib diisi.")
+    if not check_lookup_rate_limit(f"u:{user['id']}"):
+        raise HTTPException(
+            status_code=429,
+            detail="Terlalu banyak permintaan deteksi otomatis. Tunggu sebentar lalu coba lagi.",
+        )
+    try:
+        meta = await asyncio.wait_for(
+            asyncio.to_thread(lookup_media_metadata, raw_url),
+            timeout=10.0,
+        )
+    except asyncio.TimeoutError:
+        return JSONResponse(
+            {
+                "success": True,
+                "found": False,
+                "title": "",
+                "artist": "",
+                "thumbnail_url": "",
+                "error": "Waktu habis saat mengambil info link.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    status_code = 200 if meta.get("success") else 400
+    return JSONResponse(meta, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/api/v1/playlist")
 async def api_add_playlist_track(request: Request):
     user = require_user(request)
@@ -307,9 +348,12 @@ async def api_add_playlist_track(request: Request):
     track_duration = dur_info.get("formatted_duration") or ""
 
     if platform == "youtube":
-        if not title:
-            fetched_title = _fetch_youtube_title_oembed(full_url)
-            title = fetched_title or f"YouTube Video ({video_id})"
+        if not title or not artist:
+            fetched_title, fetched_artist = lookup_youtube_oembed_meta(full_url)
+            if not title:
+                title = fetched_title or f"YouTube Video ({video_id})"
+            if not artist and fetched_artist:
+                artist = fetched_artist
     elif platform == "tiktok":
         if not title or not artist:
             fetched_title, fetched_artist = _fetch_tiktok_metadata(full_url)

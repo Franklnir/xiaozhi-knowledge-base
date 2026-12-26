@@ -681,6 +681,7 @@
                         <div style="min-width:0; flex:1;">
                             <div id="addPreviewTag" style="font-size:11px; font-weight:800; text-transform:uppercase;"></div>
                             <div id="addPreviewId" style="font-family:monospace; font-size:12px; font-weight:700; color:var(--app-text); word-break:break-all;"></div>
+                            <div id="addMetaStatus" style="display:none; font-size:11px; font-weight:600; color:var(--app-muted); margin-top:3px;"></div>
                         </div>
                     </div>
 
@@ -695,6 +696,7 @@
                             placeholder="Contoh: Rungkad - Happy Asmara" 
                             class="app-input" 
                             maxlength="200"
+                            oninput="this.dataset.autofilled='0'"
                         >
                     </div>
 
@@ -709,6 +711,7 @@
                             placeholder="Contoh: Happy Asmara" 
                             class="app-input" 
                             maxlength="120"
+                            oninput="this.dataset.autofilled='0'"
                         >
                     </div>
 
@@ -950,6 +953,131 @@
         } catch (_) {}
     }
 
+    // Live metadata auto-fill state (debounced, cancellable, never overwrites manual input)
+    let _metaLookupTimer = null;
+    let _metaLookupAbort = null;
+    let _lastLookupUrl = '';
+
+    function cancelMetaLookup() {
+        if (_metaLookupTimer) {
+            clearTimeout(_metaLookupTimer);
+            _metaLookupTimer = null;
+        }
+        if (_metaLookupAbort) {
+            _metaLookupAbort.abort();
+            _metaLookupAbort = null;
+        }
+    }
+
+    function setMetaStatus(text, color) {
+        const el = document.getElementById('addMetaStatus');
+        if (!el) return;
+        if (!text) {
+            el.style.display = 'none';
+            el.textContent = '';
+            return;
+        }
+        el.style.display = 'block';
+        el.style.color = color || 'var(--app-muted)';
+        el.textContent = text;
+    }
+
+    function applyAutoFillField(inputId, value) {
+        const el = document.getElementById(inputId);
+        if (!el || !value) return false;
+        const current = el.value.trim();
+        const isAutofilled = el.dataset.autofilled === '1';
+        if (!current || isAutofilled) {
+            el.value = value;
+            el.dataset.autofilled = '1';
+            return true;
+        }
+        return false;
+    }
+
+    function scheduleMetaLookup(rawUrl, info) {
+        const trimmed = (rawUrl || '').trim();
+        if (!info || (info.platform !== 'youtube' && info.platform !== 'tiktok')) {
+            cancelMetaLookup();
+            _lastLookupUrl = '';
+            return;
+        }
+        if (trimmed === _lastLookupUrl) return;
+        cancelMetaLookup();
+        setMetaStatus('Mengambil judul & artis otomatis...', 'var(--app-muted)');
+
+        _metaLookupTimer = setTimeout(async () => {
+            _metaLookupTimer = null;
+            // Ensure input still matches
+            const urlInput = document.getElementById('addYoutubeUrl');
+            if (!urlInput || urlInput.value.trim() !== trimmed) return;
+
+            const controller = new AbortController();
+            _metaLookupAbort = controller;
+            _lastLookupUrl = trimmed;
+
+            try {
+                const resp = await fetch(
+                    '/api/v1/playlist/lookup-meta?url=' + encodeURIComponent(trimmed),
+                    {
+                        method: 'GET',
+                        headers: { 'Accept': 'application/json' },
+                        credentials: 'same-origin',
+                        signal: controller.signal
+                    }
+                );
+                if (controller.signal.aborted) return;
+                if (resp.status === 429) {
+                    setMetaStatus('Terlalu cepat — judul akan diisi otomatis saat Simpan.', '#b45309');
+                    return;
+                }
+                if (!resp.ok) {
+                    setMetaStatus('Info otomatis belum tersedia (bisa isi manual atau biarkan kosong).', 'var(--app-muted)');
+                    return;
+                }
+                const data = await resp.json().catch(() => null);
+                if (!data || !data.found) {
+                    setMetaStatus('Info otomatis belum ditemukan (tetap dicoba ulang saat Simpan).', 'var(--app-muted)');
+                    return;
+                }
+
+                // Update fields safely without overwriting manual input
+                const filledTitle = applyAutoFillField('addTrackTitle', data.title);
+                const filledArtist = applyAutoFillField('addTrackArtist', data.artist);
+
+                // Update preview box text & thumbnail safely via DOM properties
+                const idEl = document.getElementById('addPreviewId');
+                const thumb = document.getElementById('addPreviewThumb');
+                const iconBox = document.getElementById('addPreviewIconBox');
+                if (idEl && data.title) {
+                    idEl.textContent = data.artist ? (data.title + ' — ' + data.artist) : data.title;
+                }
+                if (thumb && data.thumbnail_url && data.platform === 'tiktok') {
+                    thumb.onerror = () => {
+                        thumb.style.display = 'none';
+                        if (iconBox) iconBox.style.display = 'flex';
+                    };
+                    thumb.src = data.thumbnail_url;
+                    thumb.style.display = 'block';
+                    if (iconBox) iconBox.style.display = 'none';
+                }
+
+                if (filledTitle || filledArtist) {
+                    setMetaStatus('✓ Judul & artis terisi otomatis (bisa diedit).', '#059669');
+                } else {
+                    setMetaStatus('✓ Info link terdeteksi (input manual Anda tidak diubah).', '#059669');
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                setMetaStatus('Gagal mengambil info otomatis — akan dicoba lagi saat Simpan.', 'var(--app-muted)');
+            } finally {
+                if (_metaLookupAbort === controller) {
+                    _metaLookupAbort = null;
+                }
+            }
+        }, 450);
+    }
+
     // Add URL live preview with Auto-Detection
     function onAddUrlChanged(val) {
         const info = detectMediaSource(val);
@@ -970,6 +1098,7 @@
         if (info) {
             box.style.display = 'flex';
             if (info.platform === 'youtube') {
+                thumb.onerror = null;
                 thumb.src = "https://img.youtube.com/vi/" + info.id + "/mqdefault.jpg";
                 thumb.style.display = 'block';
                 if (iconBox) iconBox.style.display = 'none';
@@ -982,7 +1111,9 @@
                     badge.style.border = '1px solid #ef4444';
                     badge.textContent = '📺 YouTube Terdeteksi';
                 }
+                scheduleMetaLookup(val, info);
             } else if (info.platform === 'tiktok') {
+                thumb.onerror = null;
                 thumb.style.display = 'none';
                 if (iconBox) iconBox.style.display = 'flex';
                 tagEl.innerHTML = '<span style="color:#00f2fe; font-weight:800;">✓ TikTok Terdeteksi (Auto)</span>';
@@ -994,7 +1125,11 @@
                     badge.style.border = '1px solid #fe2c55';
                     badge.textContent = '🎵 TikTok Terdeteksi';
                 }
+                scheduleMetaLookup(val, info);
             } else if (info.platform === 'radio') {
+                cancelMetaLookup();
+                _lastLookupUrl = '';
+                thumb.onerror = null;
                 thumb.style.display = 'none';
                 if (iconBox) iconBox.style.display = 'none';
                 tagEl.textContent = info.unregistered ? '📻 Tautan Noice terdeteksi' : '📻 Radio Live';
@@ -1008,8 +1143,18 @@
                     badge.style.border = '1px solid #0d9488';
                     badge.textContent = info.unregistered ? '📻 Noice terdeteksi' : '📻 Radio terdeteksi';
                 }
+                if (!info.unregistered && info.title) {
+                    const filled = applyAutoFillField('addTrackTitle', info.title);
+                    applyAutoFillField('addTrackArtist', 'Radio Live');
+                    setMetaStatus(filled ? '✓ Nama stasiun radio terisi otomatis.' : '', '#059669');
+                } else {
+                    setMetaStatus('', '');
+                }
             }
         } else {
+            cancelMetaLookup();
+            _lastLookupUrl = '';
+            setMetaStatus('', '');
             box.style.display = 'none';
             if (badge) badge.style.display = 'none';
         }
@@ -1017,12 +1162,20 @@
 
     // Modal controls: Add Track
     function openAddTrackModal() {
+        cancelMetaLookup();
+        _lastLookupUrl = '';
         document.getElementById('formAddTrack').reset();
+        const titleEl = document.getElementById('addTrackTitle');
+        const artistEl = document.getElementById('addTrackArtist');
+        if (titleEl) titleEl.dataset.autofilled = '0';
+        if (artistEl) artistEl.dataset.autofilled = '0';
+        setMetaStatus('', '');
         onAddUrlChanged('');
         document.getElementById('modalAddTrack').classList.add('is-active');
         setTimeout(() => document.getElementById('addYoutubeUrl').focus(), 50);
     }
     function closeAddTrackModal() {
+        cancelMetaLookup();
         document.getElementById('modalAddTrack').classList.remove('is-active');
     }
 
