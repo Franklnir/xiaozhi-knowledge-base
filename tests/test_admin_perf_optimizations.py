@@ -94,6 +94,17 @@ def test_admin_static_extraction_and_listen_loop_fixes():
 
     pg_conv = Path("xiaozhi/database/postgres_conversation.py").read_text(encoding="utf-8")
     assert "WHERE created_at >= %s AND created_at < %s" in pg_conv
+    assert "DATE(aq.created_at AT TIME ZONE" not in pg_conv
+    assert "DATE(ch.created_at AT TIME ZONE" not in pg_conv
+
+    from xiaozhi.database.postgres_conversation import _wib_date_bounds_utc
+    start_utc, end_utc = _wib_date_bounds_utc("2026-12-26", days=1)
+    assert start_utc.isoformat() == "2026-12-25T17:00:00+00:00"
+    assert end_utc.isoformat() == "2026-12-26T17:00:00+00:00"
+
+    admin_py = Path("xiaozhi/routers/admin.py").read_text(encoding="utf-8")
+    assert "await asyncio.to_thread(\n        store.get_daily_activity_monitor" in admin_py
+    assert "await asyncio.to_thread(store.list_access_plus_overview)" in admin_py
 
     chat_svc = Path("xiaozhi/services/community_chat_service.py").read_text(encoding="utf-8")
     assert "conn.notifies(timeout=30)" in chat_svc

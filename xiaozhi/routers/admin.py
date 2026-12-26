@@ -464,7 +464,8 @@ async def admin_activity_monitor_page(
     now_wib = datetime.now(wib)
     clean_date = date.strip() if date and re.match(r"^\d{4}-\d{2}-\d{2}$", date.strip()) else now_wib.strftime("%Y-%m-%d")
 
-    monitor_data = store.get_daily_activity_monitor(
+    monitor_data = await asyncio.to_thread(
+        store.get_daily_activity_monitor,
         target_date=clean_date,
         owner_id=clean_uid,
         activity_type=type,
@@ -521,7 +522,8 @@ async def admin_api_activity_monitor(
     now_wib = datetime.now(wib)
     clean_date = date.strip() if date and re.match(r"^\d{4}-\d{2}-\d{2}$", date.strip()) else now_wib.strftime("%Y-%m-%d")
 
-    monitor_data = store.get_daily_activity_monitor(
+    monitor_data = await asyncio.to_thread(
+        store.get_daily_activity_monitor,
         target_date=clean_date,
         owner_id=clean_uid,
         activity_type=type,
@@ -912,7 +914,7 @@ async def admin_access_plus_page(request: Request):
     """Admin dashboard page to monitor and restrict user MCP multi-slots and playlist quotas."""
     admin = require_admin(request)
     store = get_store()
-    overview = store.list_access_plus_overview() if hasattr(store, "list_access_plus_overview") else []
+    overview = await asyncio.to_thread(store.list_access_plus_overview) if hasattr(store, "list_access_plus_overview") else []
 
     total_users = len(overview)
     multislot_users_count = sum(1 for u in overview if u.get("has_multislot"))
@@ -942,7 +944,7 @@ async def admin_api_access_plus_users(request: Request):
     """API endpoint to get real-time Access Plus status of all users."""
     require_admin(request)
     store = get_store()
-    overview = store.list_access_plus_overview() if hasattr(store, "list_access_plus_overview") else []
+    overview = await asyncio.to_thread(store.list_access_plus_overview) if hasattr(store, "list_access_plus_overview") else []
     return {"success": True, "users": overview}
 
 
@@ -959,7 +961,7 @@ async def admin_api_access_plus_set_slots(
     validate_csrf(request, csrf_token, admin)
 
     is_allowed = allowed.lower() in ("true", "1", "yes", "on")
-    cfg = store.set_user_access_plus(target_user_id, mcp_multislot_allowed=is_allowed)
+    cfg = await asyncio.to_thread(store.set_user_access_plus, target_user_id, mcp_multislot_allowed=is_allowed)
 
     # When restricting to 1 slot: disconnect any running tasks for slot 2 and slot 3
     if not is_allowed:
@@ -993,7 +995,7 @@ async def admin_api_access_plus_set_playlist_quota(
     is_enabled = enabled.lower() in ("true", "1", "yes", "on")
     quota_limit = max(1, int(max_tracks or 15))
 
-    cfg = store.set_user_access_plus(target_user_id, playlist_quota_enabled=is_enabled, max_playlist_tracks=quota_limit)
+    cfg = await asyncio.to_thread(store.set_user_access_plus, target_user_id, playlist_quota_enabled=is_enabled, max_playlist_tracks=quota_limit)
 
     msg = f"Kuota playlist user {target_user_id} telah " + (
         f"dibatasi maksimal {quota_limit} lagu aktif (kelebihan lagu dinonaktifkan)."
@@ -1019,9 +1021,11 @@ async def admin_api_access_plus_toggle_slot(
     active_bool = is_active.lower() in ("true", "1", "yes", "on")
     if slot_number not in (1, 2, 3):
         raise HTTPException(status_code=400, detail="Nomor slot harus bernilai 1 sampai 3.")
-    if active_bool and slot_number > 1 and not store.get_user_access_plus(target_user_id)["mcp_multislot_allowed"]:
-        raise HTTPException(status_code=403, detail="Buka akses multi-slot sebelum mengaktifkan slot tambahan.")
-    if not store.set_user_slot_active(target_user_id, slot_number, active_bool):
+    if active_bool and slot_number > 1:
+        plus_cfg = await asyncio.to_thread(store.get_user_access_plus, target_user_id)
+        if not plus_cfg["mcp_multislot_allowed"]:
+            raise HTTPException(status_code=403, detail="Buka akses multi-slot sebelum mengaktifkan slot tambahan.")
+    if not await asyncio.to_thread(store.set_user_slot_active, target_user_id, slot_number, active_bool):
         raise HTTPException(status_code=404, detail="Slot MCP belum tersimpan.")
 
     if not active_bool:
@@ -1042,8 +1046,8 @@ async def admin_api_access_plus_user_playlist(request: Request, target_user_id: 
     """Get all playlist tracks and Access Plus quota configuration for a user."""
     require_admin(request)
     store = get_store()
-    tracks = store.get_user_playlist(target_user_id) if hasattr(store, "get_user_playlist") else []
-    plus_cfg = store.get_user_access_plus(target_user_id) if hasattr(store, "get_user_access_plus") else {}
+    tracks = await asyncio.to_thread(store.get_user_playlist, target_user_id) if hasattr(store, "get_user_playlist") else []
+    plus_cfg = await asyncio.to_thread(store.get_user_access_plus, target_user_id) if hasattr(store, "get_user_access_plus") else {}
     return {"success": True, "tracks": tracks, "config": plus_cfg}
 
 
@@ -1061,7 +1065,7 @@ async def admin_api_access_plus_toggle_track(
     validate_csrf(request, csrf_token, admin)
 
     active_bool = is_active.lower() in ("true", "1", "yes", "on")
-    updated = store.set_user_playlist_track_active(target_user_id, track_id, active_bool)
+    updated = await asyncio.to_thread(store.set_user_playlist_track_active, target_user_id, track_id, active_bool)
     return {
         "success": updated,
         "message": f"Status lagu berhasil " + ("diaktifkan." if active_bool else "dinonaktifkan (Paket Plus)."),

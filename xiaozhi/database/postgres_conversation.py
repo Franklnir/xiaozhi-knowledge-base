@@ -12,6 +12,16 @@ from xiaozhi.core.utils import (
 logger = logging.getLogger("xiaozhi.postgres")
 
 
+def _wib_date_bounds_utc(target_date: str, days: int = 1) -> Tuple[Any, Any]:
+    """Return [start_utc, end_utc) for a WIB date window so PostgreSQL can use created_at B-tree indexes."""
+    from datetime import datetime, timedelta, timezone
+
+    wib = timezone(timedelta(hours=7))
+    end_day = datetime.strptime(target_date, "%Y-%m-%d").replace(tzinfo=wib) + timedelta(days=1)
+    start_day = end_day - timedelta(days=max(1, int(days)))
+    return start_day.astimezone(timezone.utc), end_day.astimezone(timezone.utc)
+
+
 class PostgresConversationMixin:
     def add_chat_history(
         self,
@@ -395,9 +405,7 @@ class PostgresConversationMixin:
         else:
             today_date = str(today_date).strip()
 
-        start_wib = datetime.strptime(today_date, "%Y-%m-%d").replace(tzinfo=wib)
-        start_utc = start_wib.astimezone(timezone.utc)
-        end_utc = (start_wib + timedelta(days=1)).astimezone(timezone.utc)
+        start_utc, end_utc = _wib_date_bounds_utc(today_date, days=1)
 
         activity: Dict[int, Dict[str, Any]] = {}
 
@@ -626,26 +634,19 @@ class PostgresConversationMixin:
                     if mac:
                         device_map[mac] = name
 
-                # 3. Audio queue query (YouTube / Music streams)
-                if is_7d_range:
-                    audio_sql = """
-                        SELECT aq.id, aq.owner_id, aq.title, aq.video_id, aq.video_url, aq.stream_url, aq.status,
-                               TO_CHAR(aq.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
-                               EXTRACT(EPOCH FROM (aq.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
-                        FROM audio_queue aq
-                        WHERE DATE(aq.created_at AT TIME ZONE 'Asia/Jakarta') >= (%s::date - INTERVAL '6 days')
-                          AND DATE(aq.created_at AT TIME ZONE 'Asia/Jakarta') <= %s::date
-                    """
-                    audio_params: List[Any] = [target_date, target_date]
-                else:
-                    audio_sql = """
-                        SELECT aq.id, aq.owner_id, aq.title, aq.video_id, aq.video_url, aq.stream_url, aq.status,
-                               TO_CHAR(aq.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
-                               EXTRACT(EPOCH FROM (aq.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
-                        FROM audio_queue aq
-                        WHERE DATE(aq.created_at AT TIME ZONE 'Asia/Jakarta') = %s::date
-                    """
-                    audio_params = [target_date]
+                range_days = 7 if is_7d_range else 1
+                range_start_utc, range_end_utc = _wib_date_bounds_utc(target_date, days=range_days)
+                week_start_utc, week_end_utc = _wib_date_bounds_utc(target_date, days=7)
+
+                # 3. Audio queue query (YouTube / Music streams) — sargable UTC range
+                audio_sql = """
+                    SELECT aq.id, aq.owner_id, aq.title, aq.video_id, aq.video_url, aq.stream_url, aq.status,
+                           TO_CHAR(aq.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
+                           EXTRACT(EPOCH FROM (aq.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
+                    FROM audio_queue aq
+                    WHERE aq.created_at >= %s AND aq.created_at < %s
+                """
+                audio_params: List[Any] = [range_start_utc, range_end_utc]
 
                 if owner_id:
                     audio_sql += " AND aq.owner_id = %s"
@@ -659,30 +660,17 @@ class PostgresConversationMixin:
                 cur.execute(audio_sql, tuple(audio_params))
                 raw_audio_rows = [dict(r) for r in cur.fetchall()]
 
-                # 4. Chat history tool calls query for selected date / range
-                if is_7d_range:
-                    chat_sql = """
-                        SELECT ch.id, ch.owner_id, ch.device_mac, ch.tool_name, ch.source,
-                               ch.user_message, ch.xiaozhi_answer, ch.request_payload, ch.response_payload,
-                               TO_CHAR(ch.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
-                               EXTRACT(EPOCH FROM (ch.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
-                        FROM chat_history ch
-                        WHERE DATE(ch.created_at AT TIME ZONE 'Asia/Jakarta') >= (%s::date - INTERVAL '6 days')
-                          AND DATE(ch.created_at AT TIME ZONE 'Asia/Jakarta') <= %s::date
-                          AND ((ch.tool_name IS NOT NULL AND ch.tool_name != '') OR ch.source = 'mcp')
-                    """
-                    chat_params: List[Any] = [target_date, target_date]
-                else:
-                    chat_sql = """
-                        SELECT ch.id, ch.owner_id, ch.device_mac, ch.tool_name, ch.source,
-                               ch.user_message, ch.xiaozhi_answer, ch.request_payload, ch.response_payload,
-                               TO_CHAR(ch.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
-                               EXTRACT(EPOCH FROM (ch.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
-                        FROM chat_history ch
-                        WHERE DATE(ch.created_at AT TIME ZONE 'Asia/Jakarta') = %s::date
-                          AND ((ch.tool_name IS NOT NULL AND ch.tool_name != '') OR ch.source = 'mcp')
-                    """
-                    chat_params = [target_date]
+                # 4. Chat history tool calls query — sargable UTC range
+                chat_sql = """
+                    SELECT ch.id, ch.owner_id, ch.device_mac, ch.tool_name, ch.source,
+                           ch.user_message, ch.xiaozhi_answer, ch.request_payload, ch.response_payload,
+                           TO_CHAR(ch.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib,
+                           EXTRACT(EPOCH FROM (ch.created_at AT TIME ZONE 'Asia/Jakarta')) as epoch
+                    FROM chat_history ch
+                    WHERE ch.created_at >= %s AND ch.created_at < %s
+                      AND ((ch.tool_name IS NOT NULL AND ch.tool_name != '') OR ch.source = 'mcp')
+                """
+                chat_params: List[Any] = [range_start_utc, range_end_utc]
 
                 if owner_id:
                     chat_sql += " AND ch.owner_id = %s"
@@ -696,18 +684,17 @@ class PostgresConversationMixin:
                 cur.execute(chat_sql, tuple(chat_params))
                 raw_chat_rows = [dict(r) for r in cur.fetchall()]
 
-                # 5. Query urutan tools terbanyak dipanggil selama 7 hari terakhir (1 Minggu)
+                # 5. Query urutan tools terbanyak dipanggil selama 7 hari terakhir (sargable UTC range)
                 weekly_tools_sql = """
                     SELECT ch.tool_name,
                            ch.response_payload,
                            ch.xiaozhi_answer,
                            TO_CHAR(ch.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS') as time_wib
                     FROM chat_history ch
-                    WHERE DATE(ch.created_at AT TIME ZONE 'Asia/Jakarta') >= (%s::date - INTERVAL '6 days')
-                      AND DATE(ch.created_at AT TIME ZONE 'Asia/Jakarta') <= %s::date
+                    WHERE ch.created_at >= %s AND ch.created_at < %s
                       AND ((ch.tool_name IS NOT NULL AND ch.tool_name != '') OR ch.source = 'mcp')
                 """
-                weekly_params: List[Any] = [target_date, target_date]
+                weekly_params: List[Any] = [week_start_utc, week_end_utc]
                 if owner_id:
                     weekly_tools_sql += " AND ch.owner_id = %s"
                     weekly_params.append(int(owner_id))
