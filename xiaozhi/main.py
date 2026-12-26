@@ -580,13 +580,15 @@ async def health_check_storage(request: Request):
         return {"status": "healthy"}
 
     try:
-        s3 = storage_service._get_s3()
-        if not s3:
-            raise RuntimeError("Failed to initialize boto3 S3 client.")
+        def _probe_s3_buckets():
+            s3 = storage_service._get_s3()
+            if not s3:
+                raise RuntimeError("Failed to initialize boto3 S3 client.")
+            resp = s3.list_buckets()
+            return [b["Name"] for b in resp.get("Buckets", [])]
 
-        # Test listing buckets
-        resp = s3.list_buckets()
-        detected_buckets = [b["Name"] for b in resp.get("Buckets", [])]
+        # Run blocking boto3 S3 network call off the asyncio event loop
+        detected_buckets = await asyncio.to_thread(_probe_s3_buckets)
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
 
         public_exists = S3_BUCKET_PUBLIC in detected_buckets

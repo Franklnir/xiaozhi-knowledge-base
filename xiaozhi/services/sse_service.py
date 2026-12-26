@@ -89,8 +89,26 @@ import os
 import queue
 import threading
 import urllib.request
+from urllib.parse import urlparse, urlunparse
 
-_GATEWAY_EMIT_URL = os.getenv("GATEWAY_INTERNAL_URL", "http://gateway:8080/api/internal/sse/emit")
+
+def _normalize_gateway_emit_url(raw_url: str, default_path: str) -> str:
+    """Ensure base GATEWAY_INTERNAL_URL values (e.g. http://gateway:8080) receive the emit endpoint path."""
+    candidate = (raw_url or "").strip()
+    if not candidate:
+        return f"http://gateway:8080{default_path}"
+    parsed = urlparse(candidate)
+    if not parsed.scheme or not parsed.netloc:
+        return f"http://gateway:8080{default_path}"
+    if not parsed.path or parsed.path == "/":
+        return urlunparse(parsed._replace(path=default_path))
+    return candidate
+
+
+_GATEWAY_EMIT_URL = _normalize_gateway_emit_url(
+    os.getenv("GATEWAY_INTERNAL_URL", ""),
+    "/api/internal/sse/emit",
+)
 _emit_queue: queue.Queue = queue.Queue(maxsize=1000)
 
 def _gateway_dispatcher_worker():
@@ -123,7 +141,10 @@ _dispatcher_thread = threading.Thread(target=_gateway_dispatcher_worker, daemon=
 _dispatcher_thread.start()
 
 # ── User Event Dispatcher (Forward events to Go Gateway UserEventHub) ───────
-_GATEWAY_USER_EMIT_URL = os.getenv("GATEWAY_USER_EMIT_URL", "http://gateway:8080/api/internal/events/emit")
+_GATEWAY_USER_EMIT_URL = _normalize_gateway_emit_url(
+    os.getenv("GATEWAY_USER_EMIT_URL", ""),
+    "/api/internal/events/emit",
+)
 _user_emit_queue: queue.Queue = queue.Queue(maxsize=2000)
 
 def _gateway_user_dispatcher_worker():
