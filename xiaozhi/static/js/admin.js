@@ -335,13 +335,26 @@ function safeHttpUrl(raw) {
         }
     }
 
-    // ── Search, Multi-criteria Filter & Slide Pagination (15 Users / Slide) ───
+    // ── Search, Multi-criteria Filter & Server-Side Pagination ───────────────
 
-    const USERS_PER_PAGE = 15;
-    let currentUserPage = 1;
-    let currentFilter = 'all';
+    const _bs = window.ADMIN_BOOTSTRAP || {};
+    const IS_SERVER_PAGED = !!_bs.serverPaged;
+    const USERS_PER_PAGE = IS_SERVER_PAGED ? (_bs.perPage || 25) : 15;
+    let currentUserPage = _bs.page || 1;
+    let currentFilter = _bs.filterMode || 'all';
+    let _adminSearchTimer = null;
     const searchInput = document.getElementById("adminUserSearch");
     const noMatchRow = document.getElementById("adminNoMatchRow");
+
+    function navigateAdminUsers(page, filter, q) {
+        const params = new URLSearchParams();
+        if (page && page > 1) params.set("page", String(page));
+        if (filter && filter !== "all") params.set("filter", filter);
+        const cleanQ = (q || "").trim();
+        if (cleanQ) params.set("q", cleanQ);
+        const qs = params.toString();
+        window.location.href = "/admin" + (qs ? "?" + qs : "");
+    }
 
     function setQuickFilter(filter) {
         currentFilter = filter;
@@ -349,10 +362,22 @@ function safeHttpUrl(raw) {
         document.querySelectorAll('.filter-pill').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.filter === filter);
         });
+        if (IS_SERVER_PAGED) {
+            navigateAdminUsers(1, filter, searchInput ? searchInput.value : "");
+            return;
+        }
         applyFilters(true);
     }
 
     function slideUserPage(delta) {
+        if (IS_SERVER_PAGED) {
+            const totalPages = _bs.totalPages || 1;
+            const next = Math.min(Math.max(1, currentUserPage + delta), totalPages);
+            if (next !== currentUserPage) {
+                navigateAdminUsers(next, currentFilter, searchInput ? searchInput.value : "");
+            }
+            return;
+        }
         currentUserPage += delta;
         applyFilters(false);
         const wrap = document.querySelector(".app-table-wrap");
@@ -363,6 +388,10 @@ function safeHttpUrl(raw) {
     }
 
     function goToUserPage(page) {
+        if (IS_SERVER_PAGED) {
+            navigateAdminUsers(page, currentFilter, searchInput ? searchInput.value : "");
+            return;
+        }
         currentUserPage = page;
         applyFilters(false);
         const wrap = document.querySelector(".app-table-wrap");
@@ -404,7 +433,11 @@ function safeHttpUrl(raw) {
 
         if (pillsContainer) {
             let pillsHtml = "";
-            for (let p = 1; p <= totalPages; p++) {
+            const maxVisible = 7;
+            let pStart = Math.max(1, currentUserPage - 3);
+            let pEnd = Math.min(totalPages, pStart + maxVisible - 1);
+            if (pEnd - pStart + 1 < maxVisible) pStart = Math.max(1, pEnd - maxVisible + 1);
+            for (let p = pStart; p <= pEnd; p++) {
                 const isActive = p === currentUserPage;
                 pillsHtml += `
                     <button type="button" 
@@ -421,6 +454,14 @@ function safeHttpUrl(raw) {
     }
 
     function applyFilters(resetPage = false) {
+        if (IS_SERVER_PAGED) {
+            const totalMatched = _bs.totalMatched || 0;
+            const totalPages = _bs.totalPages || 1;
+            const sIdx = (_bs.startIdx || 1) - 1;
+            const eIdx = _bs.endIdx || 0;
+            renderUserPagination(totalMatched, totalPages, Math.max(0, sIdx), eIdx);
+            return;
+        }
         if (resetPage) {
             currentUserPage = 1;
         }
@@ -565,7 +606,23 @@ function safeHttpUrl(raw) {
     }
 
     if (searchInput) {
-        searchInput.addEventListener("input", () => applyFilters(true));
+        if (IS_SERVER_PAGED) {
+            searchInput.addEventListener("input", () => {
+                if (_adminSearchTimer) clearTimeout(_adminSearchTimer);
+                _adminSearchTimer = setTimeout(() => {
+                    navigateAdminUsers(1, currentFilter, searchInput.value);
+                }, 450);
+            });
+            searchInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (_adminSearchTimer) clearTimeout(_adminSearchTimer);
+                    navigateAdminUsers(1, currentFilter, searchInput.value);
+                }
+            });
+        } else {
+            searchInput.addEventListener("input", () => applyFilters(true));
+        }
     }
 
     // Touch swipe & Keyboard arrow navigation for sliding sideways

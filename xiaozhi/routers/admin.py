@@ -338,19 +338,177 @@ async def admin_api_maintenance_prune_mqtt(
     }
 
 
+def _filter_sort_slice_users(
+    users: list[dict[str, Any]],
+    *,
+    page: int = 1,
+    per_page: int = 25,
+    q: str = "",
+    filter_mode: str = "all",
+) -> Dict[str, Any]:
+    """Filter, sort, and slice full admin user dicts so /admin stays lightweight without losing totals."""
+    safe_per_page = max(10, min(int(per_page or 25), 50))
+    needle = (q or "").strip().lower()
+    mode = (filter_mode or "all").strip().lower()
+
+    matched: list[dict[str, Any]] = []
+    for u in users:
+        act = u.get("activity_today") or {}
+        mcp = u.get("mcp_status") or {}
+        is_playing = bool(u.get("is_playing") or u.get("youtube_stream"))
+        is_mcp = bool(mcp.get("connected"))
+        has_mac = bool(u.get("device_mac")) or any(bool(s.get("board_mac")) for s in (u.get("slots") or []))
+        has_act = bool(act.get("has_activity") or is_playing)
+        has_stream = bool(act.get("has_stream") or is_playing)
+        has_tools = bool(act.get("has_tools"))
+
+        if mode == "active_today" and not has_act:
+            continue
+        if mode == "stream_youtube" and not has_stream:
+            continue
+        if mode == "tools_today" and not has_tools:
+            continue
+        if mode == "mac_saved" and not has_mac:
+            continue
+        if mode == "mcp_connected" and not is_mcp:
+            continue
+        if mode == "mcp_disconnected" and is_mcp:
+            continue
+
+        if needle:
+            slot_text = " ".join(
+                f"{s.get('device_label', '')} {s.get('board_mac', '')}"
+                for s in (u.get("slots") or [])
+            )
+            hay = f"{u.get('username', '')} {u.get('email', '')} {u.get('id', '')} {u.get('device_mac', '')} {slot_text}".lower()
+            if needle not in hay:
+                continue
+        matched.append(u)
+
+    if mode == "oldest":
+        matched.sort(key=lambda u: int(u.get("id") or 0))
+    elif mode == "newest":
+        matched.sort(key=lambda u: int(u.get("id") or 0), reverse=True)
+    elif mode in ("active_today", "tools_today"):
+        matched.sort(
+            key=lambda u: (
+                0 if (u.get("is_playing") or u.get("youtube_stream")) else 1,
+                -int((u.get("activity_today") or {}).get("tools_count") or 0),
+                -int(u.get("id") or 0),
+            )
+        )
+    elif mode == "mac_saved":
+        matched.sort(
+            key=lambda u: (
+                0 if (u.get("device_mac") or any(bool(s.get("board_mac")) for s in (u.get("slots") or []))) else 1,
+                0 if (u.get("is_playing") or u.get("youtube_stream")) else 1,
+                -int(u.get("id") or 0),
+            )
+        )
+    else:
+        matched.sort(
+            key=lambda u: (
+                0 if (u.get("is_playing") or u.get("youtube_stream")) else 1,
+                0 if (u.get("activity_today") or {}).get("has_activity") else 1,
+                0 if (u.get("mcp_status") or {}).get("connected") else 1,
+                -int(u.get("id") or 0),
+            )
+        )
+
+    total = len(matched)
+    total_pages = max(1, (total + safe_per_page - 1) // safe_per_page)
+    safe_page = max(1, min(int(page or 1), total_pages))
+    start = (safe_page - 1) * safe_per_page
+    end = start + safe_per_page
+    return {
+        "items": matched[start:end],
+        "total": total,
+        "page": safe_page,
+        "per_page": safe_per_page,
+        "total_pages": total_pages,
+        "start_idx": start + 1 if total > 0 else 0,
+        "end_idx": min(end, total),
+    }
+
+
+def _compact_activity_monitor_data(
+    monitor_data: Dict[str, Any],
+    *,
+    display_limit: int = 50,
+    summary_limit: int = 20,
+) -> Dict[str, Any]:
+    """Keep all aggregate counts/rankings exact while capping rendered log rows so HTML stays fast."""
+    safe_limit = max(10, min(int(display_limit or 50), 200))
+    safe_sum_limit = max(5, min(int(summary_limit or 20), 50))
+
+    raw_timeline = list(monitor_data.get("timeline") or [])
+    raw_summaries = list(monitor_data.get("user_summaries") or [])
+    totals = dict(monitor_data.get("totals") or {})
+    totals["total_activities"] = totals.get("total_activities", len(raw_timeline))
+    totals["displayed_activities"] = min(len(raw_timeline), safe_limit)
+    totals["timeline_truncated"] = len(raw_timeline) > safe_limit
+    totals["user_summaries_total"] = len(raw_summaries)
+    totals["displayed_user_summaries"] = min(len(raw_summaries), safe_sum_limit)
+
+    trimmed_timeline = []
+    for item in raw_timeline[:safe_limit]:
+        row = dict(item)
+        if row.get("user_message") and len(str(row["user_message"])) > 280:
+            row["user_message"] = str(row["user_message"])[:280] + "…"
+        if row.get("xiaozhi_answer") and len(str(row["xiaozhi_answer"])) > 280:
+            row["xiaozhi_answer"] = str(row["xiaozhi_answer"])[:280] + "…"
+        trimmed_timeline.append(row)
+
+    return {
+        **monitor_data,
+        "totals": totals,
+        "timeline": trimmed_timeline,
+        "user_summaries": raw_summaries[:safe_sum_limit],
+        "display_limit": safe_limit,
+    }
+
+
 @router.get("/admin", response_class=HTMLResponse)
-async def admin_page(request: Request):
+async def admin_page(
+    request: Request,
+    page: int = 1,
+    per_page: int = 25,
+    q: str = "",
+    filter: str = "all",
+):
     admin = require_admin(request)
     snapshot = await asyncio.to_thread(get_admin_dashboard_snapshot)
+    all_users = snapshot["users"]
+    mac_count = sum(
+        1 for u in all_users
+        if u.get("device_mac") or any(bool(s.get("board_mac")) for s in (u.get("slots") or []))
+    )
+    paged = _filter_sort_slice_users(
+        all_users,
+        page=page,
+        per_page=per_page,
+        q=q,
+        filter_mode=filter,
+    )
 
     return render(
         request,
         "admin.html",
         {
             "user": admin,
-            "managed_users": snapshot["users"],
+            "managed_users": paged["items"],
+            "all_users_count": len(all_users),
+            "mac_count": mac_count,
+            "user_page": paged["page"],
+            "user_per_page": paged["per_page"],
+            "user_total_matched": paged["total"],
+            "user_total_pages": paged["total_pages"],
+            "user_start_idx": paged["start_idx"],
+            "user_end_idx": paged["end_idx"],
+            "selected_q": q.strip(),
+            "selected_filter": (filter or "all").strip().lower(),
             "totals": snapshot["totals"],
-            "active_streams": snapshot["active_streams"],
+            "active_streams": (snapshot["active_streams"] or [])[:20],
             "total_active_streams": snapshot["total_active_streams"],
             "csrf_token": make_csrf_token(admin),
             "message": request.query_params.get("message", ""),
@@ -588,10 +746,12 @@ async def admin_activity_monitor_page(
     status: str = "all",
     range: str = "1d",
     tool: str = "",
+    limit: int = 50,
 ):
-    """Halaman monitor harian & mingguan: panggilan tools lengkap status sukses/gagal, ranking tools 1 minggu, dan aktivitas musik YouTube per user."""
+    """Halaman monitor harian & mingguan: ringkasan angka akurat + log terbatas agar cepat & tidak freeze."""
     admin = require_admin(request)
     store = get_store()
+    safe_limit = max(10, min(int(limit or 50), 200))
 
     clean_uid: Optional[int] = None
     if user_id:
@@ -603,7 +763,7 @@ async def admin_activity_monitor_page(
     now_wib = datetime.now(wib)
     clean_date = date.strip() if date and re.match(r"^\d{4}-\d{2}-\d{2}$", date.strip()) else now_wib.strftime("%Y-%m-%d")
 
-    monitor_data = await asyncio.to_thread(
+    raw_monitor = await asyncio.to_thread(
         store.get_daily_activity_monitor,
         target_date=clean_date,
         owner_id=clean_uid,
@@ -613,6 +773,7 @@ async def admin_activity_monitor_page(
         range_filter=range,
         tool_filter=tool,
     )
+    monitor_data = _compact_activity_monitor_data(raw_monitor, display_limit=safe_limit, summary_limit=20)
 
     return render(
         request,
@@ -628,6 +789,7 @@ async def admin_activity_monitor_page(
             "selected_status": status,
             "selected_range": range,
             "selected_tool": tool,
+            "selected_limit": safe_limit,
             "monitor": monitor_data,
             "active_page": "admin_activity_monitor",
             "page": "admin_activity_monitor",
@@ -646,10 +808,12 @@ async def admin_api_activity_monitor(
     status: str = "all",
     range: str = "1d",
     tool: str = "",
+    limit: int = 50,
 ):
-    """Endpoint API JSON untuk filter interaktif & live polling monitor aktivitas."""
+    """Endpoint API JSON untuk filter interaktif & live polling monitor aktivitas (ringan)."""
     require_admin(request)
     store = get_store()
+    safe_limit = max(10, min(int(limit or 50), 200))
 
     clean_uid: Optional[int] = None
     if user_id:
@@ -661,7 +825,7 @@ async def admin_api_activity_monitor(
     now_wib = datetime.now(wib)
     clean_date = date.strip() if date and re.match(r"^\d{4}-\d{2}-\d{2}$", date.strip()) else now_wib.strftime("%Y-%m-%d")
 
-    monitor_data = await asyncio.to_thread(
+    raw_monitor = await asyncio.to_thread(
         store.get_daily_activity_monitor,
         target_date=clean_date,
         owner_id=clean_uid,
@@ -671,6 +835,7 @@ async def admin_api_activity_monitor(
         range_filter=range,
         tool_filter=tool,
     )
+    monitor_data = _compact_activity_monitor_data(raw_monitor, display_limit=safe_limit, summary_limit=20)
 
     return {
         "success": True,
@@ -683,6 +848,7 @@ async def admin_api_activity_monitor(
             "status": status,
             "range": range,
             "tool": tool,
+            "limit": safe_limit,
         }
     }
 
@@ -1049,8 +1215,14 @@ async def api_get_active_announcement():
 # ── Akses Plus Management (Multi-Slot & Playlist Quotas) ───────────────────
 
 @router.get("/admin/access-plus", response_class=HTMLResponse)
-async def admin_access_plus_page(request: Request):
-    """Admin dashboard page to monitor and restrict user MCP multi-slots and playlist quotas."""
+async def admin_access_plus_page(
+    request: Request,
+    page: int = 1,
+    per_page: int = 25,
+    q: str = "",
+    filter: str = "all",
+):
+    """Admin dashboard page to monitor and restrict user MCP multi-slots and playlist quotas (server-paged)."""
     admin = require_admin(request)
     store = get_store()
     overview = await asyncio.to_thread(store.list_access_plus_overview) if hasattr(store, "list_access_plus_overview") else []
@@ -1060,6 +1232,31 @@ async def admin_access_plus_page(request: Request):
     playlist_users_count = sum(1 for u in overview if u.get("playlist", {}).get("has_playlist"))
     restricted_users_count = sum(1 for u in overview if u.get("is_restricted"))
 
+    needle = (q or "").strip().lower()
+    mode = (filter or "all").strip().lower()
+    filtered = []
+    for u in overview:
+        if mode == "multislot" and not u.get("has_multislot"):
+            continue
+        if mode == "playlist" and not u.get("playlist", {}).get("has_playlist"):
+            continue
+        if mode == "restricted" and not u.get("is_restricted"):
+            continue
+        if mode == "free" and u.get("is_restricted"):
+            continue
+        if needle:
+            hay = f"{u.get('username', '')} {u.get('email', '')} {u.get('user_id', '')}".lower()
+            if needle not in hay:
+                continue
+        filtered.append(u)
+
+    safe_per_page = max(10, min(int(per_page or 25), 50))
+    total_matched = len(filtered)
+    total_pages = max(1, (total_matched + safe_per_page - 1) // safe_per_page)
+    safe_page = max(1, min(int(page or 1), total_pages))
+    start = (safe_page - 1) * safe_per_page
+    end = start + safe_per_page
+
     csrf_token = make_csrf_token(admin)
     return render(
         request,
@@ -1068,8 +1265,16 @@ async def admin_access_plus_page(request: Request):
             "user": admin,
             "page": "admin_access_plus",
             "active_page": "access_plus",
-            "overview": overview,
+            "overview": filtered[start:end],
             "total_users": total_users,
+            "total_matched": total_matched,
+            "current_page": safe_page,
+            "per_page": safe_per_page,
+            "total_pages": total_pages,
+            "start_idx": start + 1 if total_matched > 0 else 0,
+            "end_idx": min(end, total_matched),
+            "search_q": (q or "").strip(),
+            "filter_mode": mode,
             "multislot_users_count": multislot_users_count,
             "playlist_users_count": playlist_users_count,
             "restricted_users_count": restricted_users_count,

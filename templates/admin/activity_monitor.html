@@ -604,11 +604,11 @@
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:8px; background:var(--app-surface); padding:8px 14px; border:1.5px solid var(--app-border-strong, #334155); border-radius:10px;">
                 <label class="toggle-switch">
-                    <input type="checkbox" id="autoRefreshToggle" checked>
+                    <input type="checkbox" id="autoRefreshToggle">
                     <span class="toggle-slider"></span>
                 </label>
                 <span style="font-size:12.5px; font-weight:700; display:inline-flex; align-items:center; gap:6px;" id="liveStatusText">
-                    <span class="status-dot status-dot-live"></span> Live Sync (8s)
+                    <span class="status-dot status-dot-paused"></span> Sync Jeda
                 </span>
             </div>
 
@@ -662,6 +662,11 @@
                     <label style="font-size:11.5px; font-weight:900; text-transform:uppercase; color:var(--app-muted);">Cari Lagu / Tools / Query</label>
                     <div style="display:flex; gap:6px;">
                         <input type="text" name="q" id="searchInput" value="{{ search_query }}" placeholder="Ketik judul lagu, tool name, atau ucapan..." class="app-input" style="width:100%; font-size:13px; padding:7px 12px; box-sizing:border-box;">
+                        <select name="limit" id="limitInput" class="app-select" style="width:auto; font-size:12px; padding:6px 8px; font-weight:700;" onchange="submitFilter()" title="Jumlah rekaman log yang ditampilkan">
+                            {% for lim in (25, 50, 100, 200) %}
+                            <option value="{{ lim }}" {% if (selected_limit or 50)|int == lim %}selected{% endif %}>{{ lim }} log</option>
+                            {% endfor %}
+                        </select>
                         <button type="submit" class="app-button app-button-primary" style="font-size:12px; padding:6px 14px; font-weight:800; white-space:nowrap;">Cari</button>
                     </div>
                 </div>
@@ -870,7 +875,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
             <h2 style="font-size:18px; font-weight:900; margin:0; display:flex; align-items:center; gap:8px;">
                 <span style="display:inline-flex; align-items:center; gap:6px;"><svg class="app-icon app-icon-sm" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Rangkuman Pengguna Aktif</span>
-                <span class="stat-badge stat-badge-user">{{ monitor.user_summaries|length }} Pengguna</span>
+                <span class="stat-badge stat-badge-user">{{ monitor.user_summaries|length }} / {{ monitor.totals.user_summaries_total or monitor.totals.active_users }} Pengguna</span>
             </h2>
             <span style="font-size:12px; color:var(--app-muted);">Klik kartu untuk memfilter aktivitas user tersebut</span>
         </div>
@@ -959,7 +964,7 @@
                     Tabel Audit Log Real-Time
                 </span>
                 <span class="stat-badge" style="background:#f1f5f9; color:#1e293b; border:1px solid #cbd5e1;" id="timelineCountBadge">
-                    {{ monitor.timeline|length }} Rekaman
+                    {{ monitor.timeline|length }} / {{ monitor.totals.total_activities }} Rekaman
                 </span>
             </h2>
 
@@ -1272,9 +1277,10 @@
             const statusVal = document.getElementById('statusInput') ? document.getElementById('statusInput').value : 'all';
             const rangeVal = document.getElementById('rangeInput') ? document.getElementById('rangeInput').value : '1d';
             const toolVal = document.getElementById('toolInput') ? document.getElementById('toolInput').value : '';
+            const limitVal = document.getElementById('limitInput') ? document.getElementById('limitInput').value : '50';
 
             try {
-                const url = `/admin/api/activity-monitor?date=${encodeURIComponent(dateVal)}&user_id=${encodeURIComponent(userVal)}&type=${encodeURIComponent(typeVal)}&q=${encodeURIComponent(qVal)}&status=${encodeURIComponent(statusVal)}&range=${encodeURIComponent(rangeVal)}&tool=${encodeURIComponent(toolVal)}`;
+                const url = `/admin/api/activity-monitor?date=${encodeURIComponent(dateVal)}&user_id=${encodeURIComponent(userVal)}&type=${encodeURIComponent(typeVal)}&q=${encodeURIComponent(qVal)}&status=${encodeURIComponent(statusVal)}&range=${encodeURIComponent(rangeVal)}&tool=${encodeURIComponent(toolVal)}&limit=${encodeURIComponent(limitVal)}`;
                 const res = await fetch(url);
                 if (!res.ok) return;
                 const json = await res.json();
@@ -1303,7 +1309,7 @@
             if (elAct) elAct.textContent = data.totals.total_activities ?? 0;
             if (elSuccess) elSuccess.textContent = data.totals.total_success ?? 0;
             if (elFailed) elFailed.textContent = data.totals.total_failed ?? 0;
-            if (badge && data.timeline) badge.textContent = `${data.timeline.length} Rekaman`;
+            if (badge && data.timeline) badge.textContent = `${data.timeline.length} / ${data.totals.total_activities ?? data.timeline.length} Rekaman`;
         }
 
         if (data.timeline) {
@@ -1492,7 +1498,16 @@
         tbody.innerHTML = html;
     }
 
-    // Start polling automatically
+    function stopActivityPolling() {
+        if (pollInterval) {
+            clearInterval(pollInterval);
+            pollInterval = null;
+        }
+    }
+    window.addEventListener('pagehide', stopActivityPolling);
+    window.addEventListener('beforeunload', stopActivityPolling);
+
+    // Sync polling starts paused by default so page entry & menu switching stay instant
     toggleAutoRefresh();
 </script>
 {% endblock %}

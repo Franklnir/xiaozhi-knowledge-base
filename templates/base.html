@@ -38,15 +38,16 @@
         .admin-sidebar-group { margin: 2px 0; }
         .admin-sidebar-summary {
             list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
-            padding: 6px 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px;
-            color: var(--app-muted, #64748b); border-radius: 8px; user-select: none;
+            padding: 10px 12px; font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: 0;
+            color: var(--app-muted, #64748b); border-radius: var(--app-radius, 8px); user-select: none;
+            transition: background 0.15s ease, color 0.15s ease;
         }
         .admin-sidebar-summary::-webkit-details-marker { display: none; }
-        .admin-sidebar-summary::after { content: "▸"; font-size: 10px; opacity: 0.7; }
+        .admin-sidebar-summary::after { content: "▸"; font-size: 12px; opacity: 0.7; line-height: 1; }
         .admin-sidebar-group[open] > .admin-sidebar-summary::after { content: "▾"; }
-        .admin-sidebar-summary:hover { background: rgba(148, 163, 184, 0.12); color: var(--app-text, #0f172a); }
-        .admin-sidebar-sublist { padding-left: 8px; border-left: 2px solid var(--app-border, #e2e8f0); margin: 2px 0 4px 12px; }
-        .admin-sidebar-sublink { padding-top: 6px !important; padding-bottom: 6px !important; font-size: 13px !important; }
+        .admin-sidebar-summary:hover { background: var(--app-soft, rgba(148, 163, 184, 0.12)); color: var(--app-text, #0f172a); }
+        .admin-sidebar-sublist { padding-left: 8px; border-left: 2px solid var(--app-border, #e2e8f0); margin: 2px 0 6px 14px; display: flex; flex-direction: column; gap: 2px; }
+        .admin-sidebar-sublink { padding: 9px 12px !important; font-size: 13px !important; font-weight: 650; }
     </style>
     <meta name="google-site-verification" content="_erMCXcNmYeZR3sEVoyllB5Ud5ShMJJSB4JwbPk9L0A" />
 

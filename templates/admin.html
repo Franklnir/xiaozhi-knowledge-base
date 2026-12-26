@@ -138,35 +138,36 @@
                 </span>
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                <input type="search" id="adminUserSearch" class="app-input" style="width:280px" placeholder="Cari username, email, MAC, ID...">
+                <input type="search" id="adminUserSearch" class="app-input" style="width:280px" value="{{ selected_q or '' }}" placeholder="Cari username, email, MAC, ID...">
             </div>
         </div>
 
         <!-- Quick Filter Pills -->
         <!-- Quick Filter Pills -->
-        {% set mac_count = managed_users|selectattr('device_mac')|list|length %}
+        {% set mac_count = mac_count if mac_count is defined else (managed_users|selectattr('device_mac')|list|length) %}
         {% set active_today_count = totals.users_active_today or 0 %}
         {% set stream_today_count = totals.users_stream_today or 0 %}
         {% set tools_today_count = totals.users_tools_today or 0 %}
+        {% set _sf = selected_filter or 'all' %}
         <div class="user-filter-pills" style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center">
             <span style="font-size:12px;font-weight:600;color:#64748b;margin-right:2px">Filter:</span>
-            <button type="button" class="filter-pill active" data-filter="all" onclick="setQuickFilter('all')">Semua User</button>
-            <button type="button" class="filter-pill" data-filter="active_today" onclick="setQuickFilter('active_today')">
+            <button type="button" class="filter-pill {% if _sf == 'all' %}active{% endif %}" data-filter="all" onclick="setQuickFilter('all')">Semua User</button>
+            <button type="button" class="filter-pill {% if _sf == 'active_today' %}active{% endif %}" data-filter="active_today" onclick="setQuickFilter('active_today')">
                 <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Aktivitas Hari Ini {% if active_today_count > 0 %}<span class="app-chip app-chip-small app-chip-success" style="font-size:10px;padding:1px 5px;margin-left:4px;border-radius:999px;">{{ active_today_count }}</span>{% endif %}
             </button>
-            <button type="button" class="filter-pill" data-filter="stream_youtube" onclick="setQuickFilter('stream_youtube')">
+            <button type="button" class="filter-pill {% if _sf == 'stream_youtube' %}active{% endif %}" data-filter="stream_youtube" onclick="setQuickFilter('stream_youtube')">
                 <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg> Stream YouTube {% if stream_today_count > 0 %}<span class="app-chip app-chip-small app-chip-success" style="font-size:10px;padding:1px 5px;margin-left:4px;border-radius:999px;">{{ stream_today_count }}</span>{% endif %}
             </button>
-            <button type="button" class="filter-pill" data-filter="tools_today" onclick="setQuickFilter('tools_today')">
+            <button type="button" class="filter-pill {% if _sf == 'tools_today' %}active{% endif %}" data-filter="tools_today" onclick="setQuickFilter('tools_today')">
                 <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg> MCP Tools Hari Ini {% if tools_today_count > 0 %}<span class="app-chip app-chip-small app-chip-info" style="font-size:10px;padding:1px 5px;margin-left:4px;border-radius:999px;">{{ tools_today_count }}</span>{% endif %}
             </button>
-            <button type="button" class="filter-pill" data-filter="mac_saved" onclick="setQuickFilter('mac_saved')">
+            <button type="button" class="filter-pill {% if _sf == 'mac_saved' %}active{% endif %}" data-filter="mac_saved" onclick="setQuickFilter('mac_saved')">
                 <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></svg> MAC Tersimpan {% if mac_count > 0 %}<span class="app-chip app-chip-small app-chip-success" style="font-size:10px;padding:1px 5px;margin-left:4px;border-radius:999px;">{{ mac_count }}</span>{% endif %}
             </button>
-            <button type="button" class="filter-pill" data-filter="mcp_connected" onclick="setQuickFilter('mcp_connected')"><span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#10b981; margin-right:4px;"></span> MCP Konek</button>
-            <button type="button" class="filter-pill" data-filter="mcp_disconnected" onclick="setQuickFilter('mcp_disconnected')"><span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#94a3b8; margin-right:4px;"></span> Blom Konek MCP</button>
-            <button type="button" class="filter-pill" data-filter="newest" onclick="setQuickFilter('newest')">Baru Terdaftar</button>
-            <button type="button" class="filter-pill" data-filter="oldest" onclick="setQuickFilter('oldest')">User Lama</button>
+            <button type="button" class="filter-pill {% if _sf == 'mcp_connected' %}active{% endif %}" data-filter="mcp_connected" onclick="setQuickFilter('mcp_connected')"><span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#10b981; margin-right:4px;"></span> MCP Konek</button>
+            <button type="button" class="filter-pill {% if _sf == 'mcp_disconnected' %}active{% endif %}" data-filter="mcp_disconnected" onclick="setQuickFilter('mcp_disconnected')"><span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#94a3b8; margin-right:4px;"></span> Blom Konek MCP</button>
+            <button type="button" class="filter-pill {% if _sf == 'newest' %}active{% endif %}" data-filter="newest" onclick="setQuickFilter('newest')">Baru Terdaftar</button>
+            <button type="button" class="filter-pill {% if _sf == 'oldest' %}active{% endif %}" data-filter="oldest" onclick="setQuickFilter('oldest')">User Lama</button>
         </div>
 
         <!-- View Mode Tabs (Segmentasi Manajemen User) -->
@@ -400,24 +401,23 @@
             </table>
         </div>
 
-        <!-- Slide ke Samping / Pagination 15 User -->
-        <div id="userPaginationBar" style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--app-border);flex-wrap:wrap;gap:12px;">
+        <!-- Server-Side Pagination (Ringan: hanya render 25 user per halaman) -->
+        <div id="userPaginationBar" data-server-paged="1" style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--app-border);flex-wrap:wrap;gap:12px;">
             <div style="font-size:13px;color:var(--app-muted);font-weight:600;display:flex;align-items:center;gap:8px;">
                 <span>Menampilkan</span>
-                <span class="app-chip app-chip-small app-chip-neutral" style="font-weight:800;font-size:12px;" id="userPageRange">1 - 15</span>
-                <span>dari <strong id="userTotalCount" style="color:var(--app-text);">{{ managed_users|length }}</strong> user</span>
-                <span class="app-chip app-chip-small app-chip-info" style="font-size:11px;font-weight:700;">15 per slide</span>
+                <span class="app-chip app-chip-small app-chip-neutral" style="font-weight:800;font-size:12px;" id="userPageRange">{{ user_start_idx or 0 }} - {{ user_end_idx or 0 }}</span>
+                <span>dari <strong id="userTotalCount" style="color:var(--app-text);">{{ user_total_matched if user_total_matched is defined else (managed_users|length) }}</strong> user</span>
+                <span class="app-chip app-chip-small app-chip-info" style="font-size:11px;font-weight:700;">Hal {{ user_page or 1 }} / {{ user_total_pages or 1 }}</span>
             </div>
 
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="userPrevSlideBtn" class="app-button app-button-small" onclick="slideUserPage(-1)" style="font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:6px;">
-                    ◀ Geser Kiri (Prev)
+                <button type="button" id="userPrevSlideBtn" class="app-button app-button-small" onclick="slideUserPage(-1)" style="font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:6px;" {% if (user_page or 1) <= 1 %}disabled{% endif %}>
+                    ◀ Prev
                 </button>
                 <div id="userSlidePills" style="display:flex;align-items:center;gap:4px;overflow-x:auto;max-width:280px;padding:2px 0;">
-                    <!-- Slide numbers rendered by JS -->
                 </div>
-                <button type="button" id="userNextSlideBtn" class="app-button app-button-small" onclick="slideUserPage(1)" style="font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:6px;">
-                    Geser Kanan (Next) <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                <button type="button" id="userNextSlideBtn" class="app-button app-button-small" onclick="slideUserPage(1)" style="font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:6px;" {% if (user_page or 1) >= (user_total_pages or 1) %}disabled{% endif %}>
+                    Next <svg class="app-icon app-icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
             </div>
         </div>
@@ -526,6 +526,15 @@
 <script>
     window.ADMIN_BOOTSTRAP = {
         csrfToken: {{ csrf_token|tojson }},
+        serverPaged: true,
+        page: {{ user_page or 1 }},
+        perPage: {{ user_per_page or 25 }},
+        totalMatched: {{ user_total_matched if user_total_matched is defined else (managed_users|length) }},
+        totalPages: {{ user_total_pages or 1 }},
+        startIdx: {{ user_start_idx or 0 }},
+        endIdx: {{ user_end_idx or 0 }},
+        filterMode: {{ (selected_filter or 'all')|tojson }},
+        searchQuery: {{ (selected_q or '')|tojson }},
         userData: {
         {% for item in managed_users %}
         {{ item.id }}: {
@@ -538,7 +547,7 @@
         }
     };
 </script>
-<script src="/static/js/admin.js?v=20261226b"></script>
+<script src="/static/js/admin.js?v=20261227a"></script>
 
 <!-- Modal Riwayat Tautan Board ID (Admin) -->
 <div id="adminBoardHistoryModal" style="display: none; position: fixed; inset: 0; z-index: 99999; background: rgba(0, 0, 0, 0.75);  align-items: center; justify-content: center; padding: 16px;">
