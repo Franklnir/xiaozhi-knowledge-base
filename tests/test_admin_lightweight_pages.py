@@ -92,3 +92,42 @@ def test_admin_templates_default_lightweight():
 
     ap_html = Path("templates/admin/access_plus.html").read_text(encoding="utf-8")
     assert "applyAccessFilter" in ap_html
+
+    mcp_html = Path("templates/admin_mcp.html").read_text(encoding="utf-8")
+    assert "setTimeout(() => location.reload(), 10000)" not in mcp_html
+    assert "mcpAutoRefreshToggle" in mcp_html
+    assert "_stopMcpRefresh" in mcp_html
+
+
+def test_filter_paginate_mcp_connections_default_15():
+    from xiaozhi.routers.admin import _filter_paginate_mcp_connections
+
+    conns = [
+        {
+            "user_id": i,
+            "username": f"u{i:02d}",
+            "connected": i <= 5,
+            "bridge_running": i == 6,
+            "mcp_blocked": i % 4 == 0,
+            "message": "Error timeout" if i in (7, 8) else ("OK" if i <= 5 else "Tidak aktif"),
+            "request_id": f"req-{i}",
+        }
+        for i in range(1, 36)
+    ]
+    p1 = _filter_paginate_mcp_connections(conns, page=1, per_page=15, q="", status="all")
+    assert p1["total"] == 35
+    assert p1["total_pages"] == 3
+    assert len(p1["items"]) == 15
+    assert p1["start_idx"] == 1
+    assert p1["end_idx"] == 15
+
+    p3 = _filter_paginate_mcp_connections(conns, page=3, per_page=15, q="", status="all")
+    assert len(p3["items"]) == 5
+
+    err_only = _filter_paginate_mcp_connections(conns, page=1, per_page=15, q="", status="error")
+    assert err_only["total"] == 2
+    assert all("error" in c["message"].lower() for c in err_only["items"])
+
+    blk_only = _filter_paginate_mcp_connections(conns, page=1, per_page=15, q="", status="blocked")
+    assert blk_only["total"] == 8
+

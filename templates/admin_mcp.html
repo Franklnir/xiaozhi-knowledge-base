@@ -47,6 +47,46 @@
     .block-badge-allowed { background: #ecfdf5; color: #047857; }
     .mcp-stat-error { color: #dc2626; }
     .mcp-stat-ok { color: #047857; }
+    .mcp-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+    }
+    .mcp-filter-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+    }
+    .mcp-pill {
+        border: 1.5px solid var(--app-border, #cbd5e1);
+        background: var(--app-surface, #fff);
+        color: var(--app-text, #0f172a);
+        border-radius: 999px;
+        padding: 4px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+    }
+    .mcp-pill.is-active {
+        background: #047857;
+        border-color: #047857;
+        color: #fff;
+    }
+    .mcp-pager {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding-top: 14px;
+        margin-top: 14px;
+        border-top: 1px solid var(--app-border, #e2e8f0);
+    }
 </style>
 
 <div class="app-page">
@@ -82,9 +122,32 @@
     </section>
 
     <section class="app-card">
-        <div class="app-card-header">
-            <h2 class="app-section-title">Semua Koneksi MCP</h2>
-            <button onclick="location.reload()" class="app-button app-button-small">Refresh</button>
+        <div class="app-card-header" style="flex-wrap:wrap;gap:10px;">
+            <h2 class="app-section-title" style="margin:0;">Koneksi MCP</h2>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--app-muted);cursor:pointer;">
+                    <input type="checkbox" id="mcpAutoRefreshToggle">
+                    Auto-Refresh (15s)
+                </label>
+                <button type="button" onclick="location.reload()" class="app-button app-button-small">Refresh</button>
+            </div>
+        </div>
+
+        {% set _st = status_filter or 'all' %}
+        {% set _q = search_q or '' %}
+        <div class="mcp-filter-bar">
+            <div class="mcp-filter-pills">
+                <a class="mcp-pill {% if _st == 'all' %}is-active{% endif %}" href="/admin/mcp-monitor?status=all{% if _q %}&q={{ _q|urlencode }}{% endif %}">Semua ({{ total_all if total_all is defined else connections|length }})</a>
+                <a class="mcp-pill {% if _st == 'connected' %}is-active{% endif %}" href="/admin/mcp-monitor?status=connected{% if _q %}&q={{ _q|urlencode }}{% endif %}">Terhubung ({{ total_active }})</a>
+                <a class="mcp-pill {% if _st == 'error' %}is-active{% endif %}" href="/admin/mcp-monitor?status=error{% if _q %}&q={{ _q|urlencode }}{% endif %}">Error ({{ total_errors }})</a>
+                <a class="mcp-pill {% if _st == 'blocked' %}is-active{% endif %}" href="/admin/mcp-monitor?status=blocked{% if _q %}&q={{ _q|urlencode }}{% endif %}">Diblokir ({{ total_blocked or 0 }})</a>
+                <a class="mcp-pill {% if _st == 'offline' %}is-active{% endif %}" href="/admin/mcp-monitor?status=offline{% if _q %}&q={{ _q|urlencode }}{% endif %}">Tidak Aktif ({{ total_offline or 0 }})</a>
+            </div>
+            <form method="GET" action="/admin/mcp-monitor" style="display:flex;gap:6px;align-items:center;">
+                <input type="hidden" name="status" value="{{ _st }}">
+                <input type="search" name="q" value="{{ _q }}" class="app-input" placeholder="Cari username, ID, req ID..." style="width:220px;font-size:12.5px;padding:6px 10px;">
+                <button type="submit" class="app-button app-button-small app-button-primary">Cari</button>
+            </form>
         </div>
 
         <div class="app-table-wrap">
@@ -178,11 +241,67 @@
                 </tbody>
             </table>
         </div>
+
+        <div class="mcp-pager">
+            <div style="font-size:12.5px;color:var(--app-muted);font-weight:700;">
+                Menampilkan {{ start_idx or 0 }} - {{ end_idx or 0 }} dari {{ total_matched if total_matched is defined else (connections|length) }} koneksi ({{ per_page or 15 }} per halaman)
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                {% set _p = current_page or 1 %}
+                {% set _tp = total_pages or 1 %}
+                {% set _qparam = '&q=' ~ (_q|urlencode) if _q else '' %}
+                {% set _sparam = '&status=' ~ (_st|urlencode) if _st and _st != 'all' else '' %}
+                {% if _p > 1 %}
+                <a class="app-button app-button-small" href="/admin/mcp-monitor?page={{ _p - 1 }}{{ _sparam }}{{ _qparam }}">◀ Prev</a>
+                {% else %}
+                <button type="button" class="app-button app-button-small" disabled>◀ Prev</button>
+                {% endif %}
+                <span style="font-size:12.5px;font-weight:800;padding:0 6px;">Hal {{ _p }} / {{ _tp }}</span>
+                {% if _p < _tp %}
+                <a class="app-button app-button-small" href="/admin/mcp-monitor?page={{ _p + 1 }}{{ _sparam }}{{ _qparam }}">Next ▶</a>
+                {% else %}
+                <button type="button" class="app-button app-button-small" disabled>Next ▶</button>
+                {% endif %}
+            </div>
+        </div>
     </section>
 </div>
 
 <script>
-    // Auto-refresh every 10 seconds
-    setTimeout(() => location.reload(), 10000);
+    // Opt-in auto-refresh (OFF by default so switching admin menus stays instant)
+    let _mcpRefreshTimer = null;
+    const _mcpToggle = document.getElementById('mcpAutoRefreshToggle');
+
+    function _stopMcpRefresh() {
+        if (_mcpRefreshTimer) {
+            clearTimeout(_mcpRefreshTimer);
+            _mcpRefreshTimer = null;
+        }
+    }
+
+    function _scheduleMcpRefresh() {
+        _stopMcpRefresh();
+        if (_mcpToggle && _mcpToggle.checked) {
+            _mcpRefreshTimer = setTimeout(() => {
+                if (!document.hidden && _mcpToggle.checked) location.reload();
+                else _scheduleMcpRefresh();
+            }, 15000);
+        }
+    }
+
+    if (_mcpToggle) {
+        try {
+            if (sessionStorage.getItem('mcp_auto_refresh') === '1') {
+                _mcpToggle.checked = true;
+                _scheduleMcpRefresh();
+            }
+        } catch (e) {}
+        _mcpToggle.addEventListener('change', () => {
+            try { sessionStorage.setItem('mcp_auto_refresh', _mcpToggle.checked ? '1' : '0'); } catch (e) {}
+            _scheduleMcpRefresh();
+        });
+    }
+    window.addEventListener('pagehide', _stopMcpRefresh);
+    window.addEventListener('beforeunload', _stopMcpRefresh);
 </script>
 {% endblock %}

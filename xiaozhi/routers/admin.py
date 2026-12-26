@@ -666,8 +666,68 @@ async def admin_users_websocket(websocket: WebSocket):
         _admin_ws_clients.discard(websocket)
 
 
+def _filter_paginate_mcp_connections(
+    connections: list[dict[str, Any]],
+    *,
+    page: int = 1,
+    per_page: int = 15,
+    q: str = "",
+    status: str = "all",
+) -> Dict[str, Any]:
+    """Filter and paginate MCP monitor rows so /admin/mcp-monitor stays fast (default 15/page)."""
+    safe_per_page = max(10, min(int(per_page or 15), 50))
+    needle = (q or "").strip().lower()
+    st = (status or "all").strip().lower()
+
+    matched: list[dict[str, Any]] = []
+    for c in connections:
+        is_conn = bool(c.get("connected"))
+        is_run = bool(c.get("bridge_running"))
+        is_blk = bool(c.get("mcp_blocked"))
+        msg = str(c.get("message") or "")
+        is_err = (not is_conn) and ("error" in msg.lower())
+
+        if st == "connected" and not is_conn:
+            continue
+        if st == "connecting" and (is_conn or not is_run):
+            continue
+        if st == "offline" and (is_conn or is_run):
+            continue
+        if st == "blocked" and not is_blk:
+            continue
+        if st == "error" and not is_err:
+            continue
+
+        if needle:
+            hay = f"{c.get('username', '')} {c.get('user_id', '')} {c.get('request_id', '')} {msg}".lower()
+            if needle not in hay:
+                continue
+        matched.append(c)
+
+    total = len(matched)
+    total_pages = max(1, (total + safe_per_page - 1) // safe_per_page)
+    safe_page = max(1, min(int(page or 1), total_pages))
+    start = (safe_page - 1) * safe_per_page
+    end = start + safe_per_page
+    return {
+        "items": matched[start:end],
+        "total": total,
+        "page": safe_page,
+        "per_page": safe_per_page,
+        "total_pages": total_pages,
+        "start_idx": start + 1 if total > 0 else 0,
+        "end_idx": min(end, total),
+    }
+
+
 @router.get("/admin/mcp-monitor", response_class=HTMLResponse)
-async def admin_mcp_monitor(request: Request):
+async def admin_mcp_monitor(
+    request: Request,
+    page: int = 1,
+    per_page: int = 15,
+    q: str = "",
+    status: str = "all",
+):
     admin = require_admin(request)
     store = get_store()
     csrf_token = make_csrf_token(admin)
@@ -713,10 +773,21 @@ async def admin_mcp_monitor(request: Request):
             "mcp_blocked": blocked_lookup.get(uid, False),
         })
 
-    connections.sort(key=lambda c: (not c["connected"], c["username"]))
+    connections.sort(key=lambda c: (not c["connected"], str(c["username"] or "").lower()))
+    total_all = len(connections)
     total_active = sum(1 for c in connections if c["connected"])
     total_stored = len(stored_tokens)
-    total_errors = sum(1 for c in connections if not c["connected"] and "Error" in c.get("message", ""))
+    total_errors = sum(1 for c in connections if not c["connected"] and "error" in str(c.get("message", "")).lower())
+    total_blocked = sum(1 for c in connections if c["mcp_blocked"])
+    total_offline = sum(1 for c in connections if not c["connected"] and not c["bridge_running"])
+
+    paged = _filter_paginate_mcp_connections(
+        connections,
+        page=page,
+        per_page=per_page,
+        q=q,
+        status=status,
+    )
 
     return render(
         request,
@@ -724,10 +795,21 @@ async def admin_mcp_monitor(request: Request):
         {
             "user": admin,
             "csrf_token": csrf_token,
-            "connections": connections,
+            "connections": paged["items"],
+            "total_all": total_all,
             "total_active": total_active,
             "total_stored": total_stored,
             "total_errors": total_errors,
+            "total_blocked": total_blocked,
+            "total_offline": total_offline,
+            "total_matched": paged["total"],
+            "current_page": paged["page"],
+            "per_page": paged["per_page"],
+            "total_pages": paged["total_pages"],
+            "start_idx": paged["start_idx"],
+            "end_idx": paged["end_idx"],
+            "search_q": (q or "").strip(),
+            "status_filter": (status or "all").strip().lower(),
             "message": request.query_params.get("message", ""),
             "active_page": "admin_mcp",
         },
