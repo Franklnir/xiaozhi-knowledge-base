@@ -179,7 +179,7 @@ func (h *ClovaHandler) broadcastPlaylistState(ownerID int64, snap ClovaPlaylistS
 
 // dispatchClovaDirectTrack sends a Direct YouTube play command ONLY to the owned Clova device.
 // It NEVER touches ESP32 audio_queue or server audio proxy.
-func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track ClovaPlaylistTrack, repeatCur int, repeatMax int, shuffle bool, reqID string) (string, bool) {
+func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track ClovaPlaylistTrack, repeatCur int, repeatMax int, shuffle bool, hasNext bool, reqID string) (string, bool) {
 	audioPayload, _ := json.Marshal(map[string]any{
 		"type":           "audio_command",
 		"action":         "play",
@@ -191,6 +191,7 @@ func (h *ClovaHandler) dispatchClovaDirectTrack(ownerID int64, mac string, track
 		"repeat_current": repeatCur,
 		"repeat_count":   repeatMax,
 		"shuffle":        shuffle,
+		"has_next":       hasNext,
 	})
 	transport := ""
 	sent := false
@@ -285,7 +286,8 @@ func (h *ClovaHandler) StartClovaDirectPlaylist(
 	snap := sess.snapshot()
 	mgr.mu.Unlock()
 
-	transport, sent := h.dispatchClovaDirectTrack(ownerID, mac, curTrack, 1, rep, shuffle, reqID)
+	hasNext := (1 < rep) || (cursor+1 < len(order))
+	transport, sent := h.dispatchClovaDirectTrack(ownerID, mac, curTrack, 1, rep, shuffle, hasNext, reqID)
 	if !sent {
 		mgr.mu.Lock()
 		if cur := mgr.sessions[playlistKey(ownerID, mac)]; cur == sess {
@@ -323,10 +325,11 @@ func (h *ClovaHandler) StepClovaDirectPlaylist(ownerID int64, mac string, delta 
 	sess.UpdatedAt = time.Now()
 	rep := sess.RepeatCount
 	shuf := sess.Shuffle
+	hasNext := (1 < rep) || (sess.Cursor+1 < len(sess.Order))
 	snap := sess.snapshot()
 	mgr.mu.Unlock()
 
-	transport, sent := h.dispatchClovaDirectTrack(ownerID, mac, curTrack, 1, rep, shuf, reqID)
+	transport, sent := h.dispatchClovaDirectTrack(ownerID, mac, curTrack, 1, rep, shuf, hasNext, reqID)
 	h.broadcastPlaylistState(ownerID, snap)
 	if !sent {
 		return snap, "", false, "Gagal mengirim perintah lagu ke Clova ON+."
@@ -414,13 +417,14 @@ func (h *ClovaHandler) OnClovaTrackFinished(ownerID int64, mac string, finishedV
 	sess.UpdatedAt = time.Now()
 	repMax := clampClovaRepeat(sess.RepeatCount)
 	shuf := sess.Shuffle
+	hasNext := shouldDispatch && ((nextRepeat < repMax) || (sess.Cursor+1 < len(sess.Order)))
 	snap := sess.snapshot()
 	mgr.mu.Unlock()
 
 	h.broadcastPlaylistState(ownerID, snap)
 	if shouldDispatch {
-		log.Printf("[%s] [CLOVA-PLAYLIST] Auto-advance owner=%d mac=%s track=%s (%s) repeat=%d/%d shuffle=%v",
-			reqID, ownerID, mac, nextTrack.Title, nextTrack.VideoID, nextRepeat, repMax, shuf)
-		h.dispatchClovaDirectTrack(ownerID, mac, nextTrack, nextRepeat, repMax, shuf, reqID)
+		log.Printf("[%s] [CLOVA-PLAYLIST] Auto-advance owner=%d mac=%s track=%s (%s) repeat=%d/%d shuffle=%v has_next=%v",
+			reqID, ownerID, mac, nextTrack.Title, nextTrack.VideoID, nextRepeat, repMax, shuf, hasNext)
+		h.dispatchClovaDirectTrack(ownerID, mac, nextTrack, nextRepeat, repMax, shuf, hasNext, reqID)
 	}
 }

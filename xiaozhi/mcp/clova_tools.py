@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -67,17 +68,83 @@ def is_clova_playback_target(owner_id: int | None, active_mac: str | None = None
         return False
 
 
+_REPEAT_COUNT_RE = re.compile(
+    r"(?:\b(?:ulang(?:i|in)?|repeat|loop|puter\s+ulang|putar\s+ulang)\s*(?:sebanyak\s*)?(\d{1,2})\s*(?:kali|x)?\b|\b(\d{1,2})\s*(?:x|kali)\b)",
+    re.IGNORECASE,
+)
+
+
+def extract_repeat_count(query: str) -> int:
+    """Extract requested repeat count (clamped 1..10) from natural Indonesian/English voice queries."""
+    text = (query or "").strip()
+    if not text:
+        return 1
+    m = _REPEAT_COUNT_RE.search(text)
+    if not m:
+        return 1
+    raw = m.group(1) or m.group(2)
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    if val < 1:
+        return 1
+    return min(val, 10)
+
+
 def apply_clova_playback_instructions(
     response: dict,
     owner_id: int | None,
     title: str,
     active_mac: str | None = None,
+    *,
+    video_id: str = "",
+    duration: str = "",
+    repeat_query: str = "",
 ) -> dict:
     """Replace ESP32 self.audio.play_youtube instructions when target is an online Clova ON+ speaker
-    so Xiaozhi.me LLM does not fall back to built-in server play_music."""
+    so Xiaozhi.me LLM does not fall back to built-in server play_music.
+    Also registers a 1-track repeat session (1..10x) on Gateway when requested in Direct mode."""
     if not is_clova_playback_target(owner_id, active_mac=active_mac):
         return response
     clean_title = (title or "lagu").strip()
+    repeat_count = extract_repeat_count(repeat_query)
+    if repeat_count > 1 and video_id:
+        try:
+            _gateway_send_clova_payload(
+                int(owner_id),
+                {
+                    "action": "playlist_play",
+                    "tracks": [
+                        {
+                            "track_id": 0,
+                            "video_id": str(video_id).strip(),
+                            "title": clean_title[:160],
+                            "duration": str(duration or "").strip()[:32],
+                        }
+                    ],
+                    "start_track_id": 0,
+                    "shuffle": False,
+                    "repeat_count": repeat_count,
+                    "wait_ack": False,
+                },
+            )
+            response["repeat_count"] = repeat_count
+            response["audio_mode"] = "clova"
+            response["playback_source"] = "clova_direct"
+            response["playback_target"] = "clova"
+            response["message"] = (
+                f"Lagu '{clean_title}' sudah dikirim dan akan diputar {repeat_count}x "
+                "berturut-turut langsung di speaker Clova ON+ (Direct)."
+            )
+            response["instructions"] = (
+                f"Lagu '{clean_title}' akan diputar {repeat_count} kali berturut-turut langsung di speaker Clova ON+. "
+                "JANGAN panggil `self.audio.play_youtube`, JANGAN panggil `play_music`, dan JANGAN panggil tool musik lainnya. "
+                f"Cukup konfirmasi singkat ke pengguna bahwa '{clean_title}' diputar {repeat_count} kali."
+            )
+            return response
+        except Exception as exc:
+            logger.warning("Failed to start Clova direct repeat session owner=%s vid=%s: %s", owner_id, video_id, exc)
     response["playback_target"] = "clova"
     response["message"] = (
         f"Lagu '{clean_title}' sudah otomatis dikirim dan sedang diputar langsung di speaker Clova ON+."
@@ -478,7 +545,11 @@ def _parse_clova_playlist_opts(opts: str) -> tuple[int, str, bool, int]:
 def register_clova_tools(mcp_server, store, record_mcp_tool_history):
     @mcp_server.tool()
     def clova_device(action: str = "info", confirmed: bool = False, opts: str = "") -> dict:
-        """Clova: info, claim, reset_wifi, stop, pause, resume, bluetooth_on/off, playlist_*, alarm_*."""
+        """Kontrol Clova ON+ (suara/web): info, claim, reset_wifi, stop, pause, resume, bluetooth_on/off,
+        playlist_list, playlist_play (opts: judul/nomor atau 'query=...,repeat=1..10,shuffle=true'),
+        playlist_shuffle (acak semua lagu playlist, opts: 'repeat=1..10'),
+        playlist_next, playlist_prev, playlist_mode (opts: 'shuffle=true,repeat=1..10'), playlist_stop,
+        alarm_list/alarm_set/alarm_toggle/alarm_delete."""
         owner_id = mcp_active_owner_ctx.get()
         if owner_id is None:
             return {"success": False, "message": "Belum ada akun XiaoZhi aktif."}

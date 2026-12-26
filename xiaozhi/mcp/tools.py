@@ -204,7 +204,15 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                         "instructions": instructions,
                     }
                     from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
-                    apply_clova_playback_instructions(response, owner_id, title, active_mac=mcp_active_mac_ctx.get())
+                    apply_clova_playback_instructions(
+                        response,
+                        owner_id,
+                        title,
+                        active_mac=mcp_active_mac_ctx.get(),
+                        video_id=vid,
+                        duration=matched_track.get("duration", ""),
+                        repeat_query=query,
+                    )
                     record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query, "source": "playlist"}, response)
                     return response
 
@@ -271,6 +279,9 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 owner_id,
                 results[0].get("title", ""),
                 active_mac=mcp_active_mac_ctx.get(),
+                video_id=results[0].get("video_id", ""),
+                duration=results[0].get("duration", ""),
+                repeat_query=query,
             )
             record_mcp_tool_history(owner_id, "play_youtube_song", query, {"query": query}, response)
             return response
@@ -1064,7 +1075,15 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                 "instructions": instructions,
             }
             from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
-            apply_clova_playback_instructions(response, owner_id, title, active_mac=mcp_active_mac_ctx.get())
+            apply_clova_playback_instructions(
+                response,
+                owner_id,
+                title,
+                active_mac=mcp_active_mac_ctx.get(),
+                video_id=vid,
+                duration=matched.get("duration", ""),
+                repeat_query=query,
+            )
             record_mcp_tool_history(owner_id, "play_playlist_song", query, {"query": query}, response)
             return response
         except Exception as exc:
