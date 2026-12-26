@@ -162,6 +162,11 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                         else:
                             cache_note = "Perhatian: Lagu ini belum tersimpan di cache server. Pemutaran via live streaming berisiko mengalami jeda atau putus-putus jika jaringan lambat."
                             try:
+                                from xiaozhi.services.youtube_streamer import schedule_pre_resolve
+                                schedule_pre_resolve(vid, target_url=matched_track.get("youtube_url") or None)
+                            except Exception:
+                                pass
+                            try:
                                 import asyncio
                                 loop = asyncio.get_running_loop()
                                 loop.create_task(
@@ -251,6 +256,15 @@ def register_tools(mcp_server, store, record_mcp_tool_history, youtube_search_fn
                     store.queue_audio_command(owner_id, title=np.get("title", ""), stream_url=full_stream, video_url=np.get("video_url", ""), duration=np.get("duration", ""), video_id=np.get("video_id", ""))
                 except Exception:
                     logger.warning("Failed to queue audio for ESP32")
+            try:
+                top_vid = results[0].get("video_id", "")
+                if top_vid and not is_radio_id(top_vid):
+                    from xiaozhi.services.audio_cache_worker import get_track_cache_status
+                    from xiaozhi.services.youtube_streamer import schedule_pre_resolve
+                    if get_track_cache_status(top_vid).get("status") != "ready":
+                        schedule_pre_resolve(top_vid, target_url=results[0].get("video_url") or None)
+            except Exception:
+                pass
             from xiaozhi.mcp.clova_tools import apply_clova_playback_instructions
             apply_clova_playback_instructions(
                 response,

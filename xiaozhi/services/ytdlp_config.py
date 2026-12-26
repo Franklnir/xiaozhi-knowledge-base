@@ -37,13 +37,30 @@ def get_ytdlp_player_clients() -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def get_ytdlp_cache_dir() -> Optional[str]:
+    """Return persistent yt-dlp cache dir when YTDLP_CACHE_DIR or XDG_CACHE_HOME is set."""
+    explicit = os.environ.get("YTDLP_CACHE_DIR", "").strip()
+    if explicit:
+        cache_path = Path(explicit)
+    else:
+        xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+        if not xdg:
+            return None
+        cache_path = Path(xdg) / "yt-dlp"
+    try:
+        cache_path.mkdir(parents=True, exist_ok=True)
+        return str(cache_path)
+    except OSError:
+        return None
+
+
 def apply_ytdlp_options(
     opts: dict[str, Any],
     *,
     include_cookies: bool = True,
     include_proxy: bool = True,
 ) -> dict[str, Any]:
-    """Return a shallow copy of yt-dlp options enriched with cookies, proxy, and client args."""
+    """Return a shallow copy of yt-dlp options enriched with cookies, proxy, cache, and client args."""
     merged = dict(opts)
 
     if include_cookies and "cookiefile" not in merged:
@@ -55,6 +72,11 @@ def apply_ytdlp_options(
         proxy_url = get_ytdlp_proxy()
         if proxy_url:
             merged["proxy"] = proxy_url
+
+    if "cachedir" not in merged:
+        cache_dir = get_ytdlp_cache_dir()
+        if cache_dir:
+            merged["cachedir"] = cache_dir
 
     clients = get_ytdlp_player_clients()
     if clients:

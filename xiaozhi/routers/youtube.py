@@ -1,5 +1,9 @@
 from xiaozhi.services.playback_tracker import playback_tracker
-from xiaozhi.services.youtube_streamer import stream_video_to_websocket, extract_audio_url
+from xiaozhi.services.youtube_streamer import (
+    extract_audio_url,
+    schedule_pre_resolve,
+    stream_video_to_websocket,
+)
 from xiaozhi.services.ytdlp_config import apply_ytdlp_options
 import asyncio
 import base64
@@ -1794,6 +1798,9 @@ async def audio_play_direct(
         )
         if clean_mac and final_stream_url.startswith("https://"):
             final_stream_url = final_stream_url.replace("https://", "http://", 1)
+
+        if vid and not is_radio_id(vid) and _select_playlist_cache_file(vid, 24000, "40k")[0] is None:
+            schedule_pre_resolve(vid, target_url=target_video_url or None)
 
         return {
             "success": True,

@@ -5,6 +5,7 @@ demuxes Ogg container on the server, and streams raw Opus frames via WebSocket.
 """
 
 import asyncio
+from concurrent.futures import Future, ThreadPoolExecutor
 import logging
 import shutil
 import threading
@@ -20,6 +21,10 @@ _EXTRACT_CACHE_TTL_SEC = 7200  # 2 hours (YouTube googlevideo URLs remain valid 
 _EXTRACT_CACHE_MAX_ITEMS = 256
 _EXTRACT_CACHE: OrderedDict[tuple[str, str], tuple[float, str, str]] = OrderedDict()
 _EXTRACT_CACHE_LOCK = threading.Lock()
+_INFLIGHT_RESOLVES: dict[tuple[str, str], Future] = {}
+_ACTIVE_PRERESOLVES = 0
+_MAX_CONCURRENT_PRERESOLVE = 1
+_RESOLVE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ytdlp-resolve")
 
 try:
     import yt_dlp
@@ -60,6 +65,103 @@ def pick_audio_stream_url_from_info(info: dict) -> Optional[str]:
     return None
 
 
+def _normalize_extract_cache_key(video_id: str, target_url: Optional[str] = None) -> tuple[str, str]:
+    vid = str(video_id or "").strip()
+    url = str(target_url or "").strip()
+    if vid and url in (
+        f"https://www.youtube.com/watch?v={vid}",
+        f"http://www.youtube.com/watch?v={vid}",
+        f"https://youtube.com/watch?v={vid}",
+        f"https://youtu.be/{vid}",
+    ):
+        url = ""
+    return (vid, url)
+
+
+def _extract_audio_url_sync(
+    video_id: str,
+    target_url: Optional[str],
+    cache_key: tuple[str, str],
+) -> tuple[Optional[str], str]:
+    from xiaozhi.core.utils import normalize_tiktok_url_for_ytdlp
+
+    ydl_opts = apply_ytdlp_options({
+        "quiet": True,
+        "no_warnings": True,
+        "format": PRECACHE_YTDLP_FORMAT,
+        "extractaudio": True,
+        "socket_timeout": 15,
+    })
+    if target_url:
+        if "tiktok.com" in target_url or "douyin.com" in target_url or video_id.startswith("tt_"):
+            query = normalize_tiktok_url_for_ytdlp(target_url)
+        else:
+            query = target_url
+    elif video_id.startswith("tt_"):
+        query = normalize_tiktok_url_for_ytdlp(video_id)
+    else:
+        query = f"https://www.youtube.com/watch?v={video_id}"
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(query, download=False)
+        stream_url = pick_audio_stream_url_from_info(info)
+        title = info.get("title", "") if isinstance(info, dict) else ""
+
+    if stream_url and cache_key[0]:
+        with _EXTRACT_CACHE_LOCK:
+            _EXTRACT_CACHE[cache_key] = (time.monotonic() + _EXTRACT_CACHE_TTL_SEC, stream_url, title)
+            _EXTRACT_CACHE.move_to_end(cache_key)
+            while len(_EXTRACT_CACHE) > _EXTRACT_CACHE_MAX_ITEMS:
+                _EXTRACT_CACHE.popitem(last=False)
+
+    return stream_url, title
+
+
+def schedule_pre_resolve(video_id: str, target_url: Optional[str] = None) -> bool:
+    """Warm up yt-dlp audio URL extraction in the background (single-flight, capped to 1 concurrent)."""
+    global _ACTIVE_PRERESOLVES
+    if not yt_dlp:
+        return False
+
+    cache_key = _normalize_extract_cache_key(video_id, target_url)
+    vid = cache_key[0]
+    if not vid or vid.startswith("radio_"):
+        return False
+
+    now = time.monotonic()
+    with _EXTRACT_CACHE_LOCK:
+        cached = _EXTRACT_CACHE.get(cache_key)
+        if cached is not None:
+            if cached[0] > now:
+                _EXTRACT_CACHE.move_to_end(cache_key)
+                return False
+            _EXTRACT_CACHE.pop(cache_key, None)
+
+        if cache_key in _INFLIGHT_RESOLVES:
+            return False
+
+        if _ACTIVE_PRERESOLVES >= _MAX_CONCURRENT_PRERESOLVE:
+            return False
+
+        _ACTIVE_PRERESOLVES += 1
+        fut = _RESOLVE_EXECUTOR.submit(_extract_audio_url_sync, vid, target_url, cache_key)
+        _INFLIGHT_RESOLVES[cache_key] = fut
+
+    def _on_done(done_fut: Future) -> None:
+        global _ACTIVE_PRERESOLVES
+        with _EXTRACT_CACHE_LOCK:
+            if _INFLIGHT_RESOLVES.get(cache_key) is done_fut:
+                _INFLIGHT_RESOLVES.pop(cache_key, None)
+            _ACTIVE_PRERESOLVES = max(0, _ACTIVE_PRERESOLVES - 1)
+        try:
+            done_fut.result()
+        except Exception as exc:
+            logger.debug("[PRE-RESOLVE] Background extract failed for %s: %s", vid, exc)
+
+    fut.add_done_callback(_on_done)
+    return True
+
+
 async def extract_audio_url(
     video_id: str,
     target_url: Optional[str] = None,
@@ -69,12 +171,12 @@ async def extract_audio_url(
     if not yt_dlp:
         raise RuntimeError("yt_dlp tidak tersedia di server.")
 
-    from xiaozhi.core.utils import normalize_tiktok_url_for_ytdlp
+    cache_key = _normalize_extract_cache_key(video_id, target_url)
+    vid = cache_key[0]
 
-    cache_key = (str(video_id or "").strip(), str(target_url or "").strip())
-    if not force_refresh and cache_key[0]:
-        now = time.monotonic()
-        with _EXTRACT_CACHE_LOCK:
+    with _EXTRACT_CACHE_LOCK:
+        if not force_refresh and vid:
+            now = time.monotonic()
             cached = _EXTRACT_CACHE.get(cache_key)
             if cached is not None:
                 expires_at, cached_url, cached_title = cached
@@ -83,38 +185,29 @@ async def extract_audio_url(
                     return cached_url, cached_title
                 _EXTRACT_CACHE.pop(cache_key, None)
 
-    loop = asyncio.get_running_loop()
-
-    def _extract():
-        ydl_opts = apply_ytdlp_options({
-            "quiet": True,
-            "no_warnings": True,
-            "format": PRECACHE_YTDLP_FORMAT,
-            "extractaudio": True,
-            "socket_timeout": 15,
-        })
-        if target_url:
-            if "tiktok.com" in target_url or "douyin.com" in target_url or video_id.startswith("tt_"):
-                query = normalize_tiktok_url_for_ytdlp(target_url)
+            existing = _INFLIGHT_RESOLVES.get(cache_key)
+            if existing is not None:
+                fut = existing
+                created_new = False
             else:
-                query = target_url
-        elif video_id.startswith("tt_"):
-            query = normalize_tiktok_url_for_ytdlp(video_id)
+                fut = _RESOLVE_EXECUTOR.submit(_extract_audio_url_sync, vid, target_url, cache_key)
+                _INFLIGHT_RESOLVES[cache_key] = fut
+                created_new = True
         else:
-            query = f"https://www.youtube.com/watch?v={video_id}"
+            fut = _RESOLVE_EXECUTOR.submit(_extract_audio_url_sync, vid, target_url, cache_key)
+            if vid:
+                _INFLIGHT_RESOLVES[cache_key] = fut
+            created_new = True
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(query, download=False)
-            return pick_audio_stream_url_from_info(info), (info.get("title", "") if isinstance(info, dict) else "")
+    if created_new and vid:
+        def _cleanup(done_fut: Future) -> None:
+            with _EXTRACT_CACHE_LOCK:
+                if _INFLIGHT_RESOLVES.get(cache_key) is done_fut:
+                    _INFLIGHT_RESOLVES.pop(cache_key, None)
 
-    stream_url, title = await loop.run_in_executor(None, _extract)
-    if stream_url and cache_key[0]:
-        with _EXTRACT_CACHE_LOCK:
-            _EXTRACT_CACHE[cache_key] = (time.monotonic() + _EXTRACT_CACHE_TTL_SEC, stream_url, title)
-            _EXTRACT_CACHE.move_to_end(cache_key)
-            while len(_EXTRACT_CACHE) > _EXTRACT_CACHE_MAX_ITEMS:
-                _EXTRACT_CACHE.popitem(last=False)
-    return stream_url, title
+        fut.add_done_callback(_cleanup)
+
+    return await asyncio.wrap_future(fut)
 
 
 async def demux_ogg_opus(proc_stdout) -> AsyncGenerator[bytes, None]:
