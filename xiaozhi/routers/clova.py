@@ -7,7 +7,9 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 import urllib.error
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -937,6 +939,123 @@ async def api_clova_playlist_control(request: Request):
     except Exception as exc:
         logger.warning("[%s] clova playlist control error: %s", req_id, exc)
         return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
+
+
+_CLOVA_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+_DIRECT_URL_REFRESH_COOLDOWN: dict[str, float] = {}
+_DIRECT_URL_REFRESH_COOLDOWN_SEC = 15.0
+
+
+def _is_googlevideo_https_url(raw_url: str) -> bool:
+    try:
+        parsed = urlparse(raw_url or "")
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme == "https" and (host == "googlevideo.com" or host.endswith(".googlevideo.com"))
+    except Exception:
+        return False
+
+
+def _authenticate_clova_direct_caller(request: Request) -> int | None:
+    """Return owner_id if caller has a valid Clova MQTT token or logged-in session."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    if not token:
+        token = (request.headers.get("x-clova-token") or "").strip()
+    if token:
+        rec = get_store().verify_clova_mqtt_token(token)
+        if rec and rec.get("owner_id"):
+            return int(rec["owner_id"])
+        return None
+    from xiaozhi.dependencies import get_current_user
+    user = get_current_user(request)
+    if user and user.get("id"):
+        return int(user["id"])
+    return None
+
+
+@router.get("/api/clova/direct-url/{video_id}")
+async def api_clova_direct_url(video_id: str, request: Request, force_refresh: bool = False):
+    """Resolve a signed YouTube googlevideo audio/webm Opus URL for Clova Direct playback.
+
+    Zero audio bytes pass through the VPS: only the short-lived CDN URL is returned
+    so Clova ON+ streams directly from YouTube CDN over its own Wi-Fi.
+    No cookies or server secrets are ever returned.
+    """
+    req_id = _req_id(request)
+    owner_id = _authenticate_clova_direct_caller(request)
+    if not owner_id:
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Token perangkat atau sesi login diperlukan."},
+            status_code=401,
+        )
+
+    vid = (video_id or "").strip()
+    if not _CLOVA_VIDEO_ID_RE.match(vid):
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "video_id tidak valid."},
+            status_code=400,
+        )
+
+    allow_force = False
+    if force_refresh:
+        now = time.monotonic()
+        last = _DIRECT_URL_REFRESH_COOLDOWN.get(vid, 0.0)
+        if (now - last) >= _DIRECT_URL_REFRESH_COOLDOWN_SEC:
+            _DIRECT_URL_REFRESH_COOLDOWN[vid] = now
+            allow_force = True
+
+    try:
+        from xiaozhi.services.youtube_streamer import extract_audio_url
+
+        stream_url, title = await extract_audio_url(vid, force_refresh=allow_force)
+    except Exception as exc:
+        logger.warning("[%s] clova direct-url resolve failed owner=%s vid=%s: %s", req_id, owner_id, vid, exc)
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "Gagal resolve URL audio YouTube."},
+            status_code=502,
+        )
+
+    if not stream_url or not _is_googlevideo_https_url(stream_url):
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": "URL CDN YouTube langsung tidak tersedia."},
+            status_code=502,
+        )
+
+    qs = parse_qs(urlparse(stream_url).query)
+    mime = str((qs.get("mime") or [""])[0]).split(";")[0].strip().lower()
+    if mime and mime != "audio/webm":
+        return JSONResponse(
+            {"success": False, "request_id": req_id, "message": f"Format {mime} belum didukung decoder Direct WebM/Opus."},
+            status_code=422,
+        )
+
+    try:
+        itag = int((qs.get("itag") or ["0"])[0] or 0)
+    except ValueError:
+        itag = 0
+    try:
+        content_length = int((qs.get("clen") or ["0"])[0] or 0)
+    except ValueError:
+        content_length = 0
+
+    return JSONResponse(
+        {
+            "success": True,
+            "request_id": req_id,
+            "video_id": vid,
+            "title": str(title or ""),
+            "url": stream_url,
+            "mime": mime or "audio/webm",
+            "itag": itag,
+            "sample_rate": 48000,
+            "channels": 2,
+            "content_length": content_length,
+            "user_agent": "Mozilla/5.0",
+        },
+        headers={"Cache-Control": "private, no-store", "X-Request-ID": req_id},
+    )
 
 
 @router.get("/api/clova/yt-profiles")
