@@ -101,13 +101,15 @@ def check_media_duration_limit(
     if platform == "tiktok" or "tiktok.com" in target_url:
         target_url = normalize_tiktok_url_for_ytdlp(target_url)
 
-    ydl_opts = {
+    from xiaozhi.services.ytdlp_config import apply_ytdlp_options
+
+    ydl_opts = apply_ytdlp_options({
         "quiet": True,
         "no_warnings": True,
         "extract_flat": "in_playlist",
         "format": PRECACHE_YTDLP_FORMAT,
         "socket_timeout": 8,
-    }
+    })
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

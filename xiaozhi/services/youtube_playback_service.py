@@ -14,6 +14,7 @@ from uuid import uuid4
 import yt_dlp
 
 from xiaozhi.services.youtube_research_service import search_youtube_candidates
+from xiaozhi.services.ytdlp_config import apply_ytdlp_options
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _PENDING = OrderedDict()
@@ -103,7 +104,7 @@ def _publication_time(entry):
 
 
 def _video_metadata(video_id):
-    with yt_dlp.YoutubeDL(_METADATA_OPTIONS.copy()) as ydl:
+    with yt_dlp.YoutubeDL(apply_ytdlp_options(_METADATA_OPTIONS)) as ydl:
         entry = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
     return entry if entry and entry.get("id") == video_id else None
 
@@ -119,7 +120,7 @@ def _enrich(entry):
 def _channel_uploads(identity):
     path = identity if _CHANNEL_HANDLE.fullmatch(identity) else f"channel/{identity}"
     options = {**_METADATA_OPTIONS, "noplaylist": False, "extract_flat": True, "playlistend": 12}
-    with yt_dlp.YoutubeDL(options) as downloader:
+    with yt_dlp.YoutubeDL(apply_ytdlp_options(options)) as downloader:
         result = downloader.extract_info(f"https://www.youtube.com/{path}/videos", download=False) or {}
         return [
             {**entry, "channel": entry.get("channel") or result.get("channel") or result.get("uploader"),

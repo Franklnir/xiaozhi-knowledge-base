@@ -1,5 +1,6 @@
 from xiaozhi.services.playback_tracker import playback_tracker
 from xiaozhi.services.youtube_streamer import stream_video_to_websocket, extract_audio_url
+from xiaozhi.services.ytdlp_config import apply_ytdlp_options
 import asyncio
 import base64
 import io
@@ -267,7 +268,7 @@ def youtube_search(query: str, max_results: int = 5) -> list:
                 "no_warnings": True,
                 "extract_flat": True,
             }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={direct_vid}", download=False)
                 if info:
                     v_title = info.get("title", "") or f"YouTube Video ({direct_vid})"
@@ -302,7 +303,7 @@ def youtube_search(query: str, max_results: int = 5) -> list:
                 "extract_flat": True,
                 "socket_timeout": 15,
             }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
                 info = ydl.extract_info(norm_url, download=False)
                 if info:
                     v_title = info.get("title", "") or f"TikTok Video ({tt_vid})"
@@ -339,7 +340,7 @@ def youtube_search(query: str, max_results: int = 5) -> list:
                 "extract_flat": True,
                 "max_downloads": max_results,
             }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
                 res = ydl.extract_info(f"https://www.youtube.com/playlist?list={playlist_id}", download=False)
                 entries = res.get("entries", [])
                 items = []
@@ -376,7 +377,7 @@ def youtube_search(query: str, max_results: int = 5) -> list:
         "default_search": "ytsearch",
         "max_downloads": max_results,
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
         result = ydl.extract_info(f"ytsearch{max_results}:{target_q}", download=False)
         entries = result.get("entries", [])
         items = []
@@ -1478,7 +1479,7 @@ async def youtube_audio_stream(video_id: str, request: Request):
         if _FFMPEG_PATH:
             ydl_opts["ffmpeg_location"] = _FFMPEG_PATH
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
             stream_url = info.get("url")
             if not stream_url:
@@ -1775,7 +1776,7 @@ async def audio_play_direct(
         if not dur and vid:
             try:
                 ydl_opts = {"quiet": True, "no_warnings": True, "extract_flat": True}
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                with yt_dlp.YoutubeDL(apply_ytdlp_options(ydl_opts)) as ydl:
                     v_info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
                     if v_info:
                         dur = format_duration(v_info.get("duration") or v_info.get("duration_string"))

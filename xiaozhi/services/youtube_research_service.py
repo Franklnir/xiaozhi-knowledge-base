@@ -76,7 +76,8 @@ def search_youtube_candidates(query, newest, start, end, count, *, provider="", 
         "extractor_retries": 0,
         "playlistend": count,
     }
-    with yt_dlp.YoutubeDL(options) as downloader:
+    from xiaozhi.services.ytdlp_config import apply_ytdlp_options
+    with yt_dlp.YoutubeDL(apply_ytdlp_options(options)) as downloader:
         result = audited_call("cari_youtube_ytdlp", "https://www.youtube.com/results", downloader.extract_info,
                               f"ytsearch{count}:{' '.join(terms)}", download=False)
         return list(islice((result or {}).get("entries") or (), count)), "youtube_search_sample"

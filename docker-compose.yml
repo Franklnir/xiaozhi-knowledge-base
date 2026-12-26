@@ -30,6 +30,9 @@ services:
       - SERVER_BASE_URL=${SERVER_BASE_URL:-https://xiaozhiscig.biz.id}
       - GITHUB_SEARCH_TOKEN=${GITHUB_SEARCH_TOKEN:-}
       - YOUTUBE_NEWS_DATA_API_KEY=${YOUTUBE_NEWS_DATA_API_KEY:-}
+      - YTDLP_COOKIES_FILE=${YTDLP_COOKIES_FILE:-/app/data/youtube_cookies.txt}
+      - YTDLP_PROXY=${YTDLP_PROXY:-}
+      - YTDLP_PLAYER_CLIENT=${YTDLP_PLAYER_CLIENT:-}
       # S3 / Object Storage (NevaObjects / AWS / MinIO)
       - S3_ENDPOINT=${S3_ENDPOINT:-https://s3.nevaobjects.id}
       - S3_REGION=${S3_REGION:-us-east-1}

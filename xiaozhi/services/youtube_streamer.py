@@ -7,10 +7,19 @@ demuxes Ogg container on the server, and streams raw Opus frames via WebSocket.
 import asyncio
 import logging
 import shutil
+import threading
 import time
+from collections import OrderedDict
 from typing import AsyncGenerator, Optional
 
+from xiaozhi.services.ytdlp_config import apply_ytdlp_options
+
 logger = logging.getLogger("xiaozhi.youtube_streamer")
+
+_EXTRACT_CACHE_TTL_SEC = 7200  # 2 hours (YouTube googlevideo URLs remain valid ~5-6h)
+_EXTRACT_CACHE_MAX_ITEMS = 256
+_EXTRACT_CACHE: OrderedDict[tuple[str, str], tuple[float, str, str]] = OrderedDict()
+_EXTRACT_CACHE_LOCK = threading.Lock()
 
 try:
     import yt_dlp
@@ -51,22 +60,39 @@ def pick_audio_stream_url_from_info(info: dict) -> Optional[str]:
     return None
 
 
-async def extract_audio_url(video_id: str, target_url: Optional[str] = None) -> tuple[Optional[str], str]:
+async def extract_audio_url(
+    video_id: str,
+    target_url: Optional[str] = None,
+    *,
+    force_refresh: bool = False,
+) -> tuple[Optional[str], str]:
     if not yt_dlp:
         raise RuntimeError("yt_dlp tidak tersedia di server.")
 
     from xiaozhi.core.utils import normalize_tiktok_url_for_ytdlp
 
+    cache_key = (str(video_id or "").strip(), str(target_url or "").strip())
+    if not force_refresh and cache_key[0]:
+        now = time.monotonic()
+        with _EXTRACT_CACHE_LOCK:
+            cached = _EXTRACT_CACHE.get(cache_key)
+            if cached is not None:
+                expires_at, cached_url, cached_title = cached
+                if expires_at > now:
+                    _EXTRACT_CACHE.move_to_end(cache_key)
+                    return cached_url, cached_title
+                _EXTRACT_CACHE.pop(cache_key, None)
+
     loop = asyncio.get_running_loop()
 
     def _extract():
-        ydl_opts = {
+        ydl_opts = apply_ytdlp_options({
             "quiet": True,
             "no_warnings": True,
             "format": PRECACHE_YTDLP_FORMAT,
             "extractaudio": True,
             "socket_timeout": 15,
-        }
+        })
         if target_url:
             if "tiktok.com" in target_url or "douyin.com" in target_url or video_id.startswith("tt_"):
                 query = normalize_tiktok_url_for_ytdlp(target_url)
@@ -81,7 +107,14 @@ async def extract_audio_url(video_id: str, target_url: Optional[str] = None) -> 
             info = ydl.extract_info(query, download=False)
             return pick_audio_stream_url_from_info(info), (info.get("title", "") if isinstance(info, dict) else "")
 
-    return await loop.run_in_executor(None, _extract)
+    stream_url, title = await loop.run_in_executor(None, _extract)
+    if stream_url and cache_key[0]:
+        with _EXTRACT_CACHE_LOCK:
+            _EXTRACT_CACHE[cache_key] = (time.monotonic() + _EXTRACT_CACHE_TTL_SEC, stream_url, title)
+            _EXTRACT_CACHE.move_to_end(cache_key)
+            while len(_EXTRACT_CACHE) > _EXTRACT_CACHE_MAX_ITEMS:
+                _EXTRACT_CACHE.popitem(last=False)
+    return stream_url, title
 
 
 async def demux_ogg_opus(proc_stdout) -> AsyncGenerator[bytes, None]:
