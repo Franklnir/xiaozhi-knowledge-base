@@ -5,7 +5,7 @@ COPY requirements-prod.txt requirements.txt
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 ARG YT_DEPS_REFRESH=0
 RUN if [ "$YT_DEPS_REFRESH" != "0" ]; then \
-        pip install --no-cache-dir --upgrade --prefix=/install yt-dlp youtube-transcript-api; \
+        pip install --no-cache-dir --upgrade --prefix=/install "yt-dlp[default]" youtube-transcript-api; \
     fi
 
 FROM python:3.11-slim
@@ -15,6 +15,7 @@ RUN useradd -m -u 1000 user && \
     ffmpeg curl && \
     rm -rf /var/lib/apt/lists/*
 
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 COPY --from=builder /install /usr/local
 WORKDIR /app
 COPY --chown=user . /app

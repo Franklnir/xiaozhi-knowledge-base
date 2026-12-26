@@ -7,7 +7,7 @@ mcp<2
 python-multipart
 jinja2
 itsdangerous
-yt-dlp
+yt-dlp[default]
 anyio
 websockets
 requests
