@@ -83,4 +83,44 @@ if [ "$healthy" -ne 1 ]; then
   exit 1
 fi
 
+# Application is healthy; disable rollback before non-fatal post-deploy cleanup.
+rollback_ready=0
+
+cleanup_post_deploy() {
+  local keep_backups="${DEPLOY_BACKUP_KEEP:-7}"
+  local active_images
+  active_images="$(docker ps -a --format '{{.Image}}' 2>/dev/null | sort -u || true)"
+
+  for repo in ghcr.io/franklnir/xiaozhi ghcr.io/franklnir/xiaozhi-gateway; do
+    while IFS= read -r tag; do
+      [ -z "$tag" ] && continue
+      if [ "$tag" = "rollback-previous" ] || [ "$tag" = "<none>" ] || [ "$tag" = "$new_commit" ]; then
+        continue
+      fi
+      local full="${repo}:${tag}"
+      if printf '%s\n' "$active_images" | grep -Fqx "$full"; then
+        continue
+      fi
+      docker rmi "$full" >/dev/null 2>&1 || true
+    done < <(docker images "$repo" --format '{{.Tag}}' 2>/dev/null | sort -u || true)
+  done
+
+  docker image prune -f >/dev/null 2>&1 || true
+  docker builder prune -f >/dev/null 2>&1 || true
+
+  if [ -d "$backup_dir" ] && [[ "$keep_backups" =~ ^[0-9]+$ ]] && [ "$keep_backups" -ge 1 ]; then
+    find "$backup_dir" -maxdepth 1 -type f -name '*.dump.partial' -mmin +60 -delete 2>/dev/null || true
+    local idx=0
+    while IFS= read -r dump_file; do
+      [ -z "$dump_file" ] && continue
+      idx=$((idx + 1))
+      if [ "$idx" -gt "$keep_backups" ]; then
+        rm -f "$dump_file" "$dump_file.sha256" "$dump_file.meta" 2>/dev/null || true
+      fi
+    done < <(ls -1t "$backup_dir"/*.dump 2>/dev/null || true)
+  fi
+}
+
+cleanup_post_deploy || true
+
 echo "Deployed $new_commit with validated PostgreSQL backup $backup_file"
