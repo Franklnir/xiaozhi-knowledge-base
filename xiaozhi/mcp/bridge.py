@@ -20,7 +20,6 @@ from xiaozhi.services import mcp_service
 from xiaozhi.services.mcp_service import (
     mcp_bridge_tasks,
     set_mcp_connection_state,
-    signal_mcp_reload,
 )
 
 logger = logging.getLogger("xiaozhi.mcp.bridge")
@@ -31,10 +30,14 @@ mcp_bridge_failure_cooldowns: Dict[str, float] = {}
 _RECONCILE_INTERVAL = 30
 _RELOAD_COALESCE_SECONDS = 1
 _STABLE_CONNECTION_SECONDS = 60
-_MAX_CONCURRENT_HANDSHAKES = 8
-_HANDSHAKE_START_INTERVAL = 0.15
+_MAX_CONCURRENT_HANDSHAKES = 4
+_HANDSHAKE_START_INTERVAL = 0.35
+_INVALID_ENDPOINT_MAX_COOLDOWN = 1800  # 30 min backoff for invalid/private endpoints
+_MAX_CONCURRENT_CAPTURE_WRITES = 4
 _handshake_limit: Optional[asyncio.Semaphore] = None
 _handshake_start_lock: Optional[asyncio.Lock] = None
+_capture_bg_tasks: set[asyncio.Task] = set()
+_capture_write_sem: Optional[asyncio.Semaphore] = None
 _MCP_PROTOCOL_METHODS = {"initialize", "notifications/initialized", "ping", "tools/list"}
 
 
@@ -119,6 +122,31 @@ def validate_mcp_ws_url(url: str) -> Tuple[bool, str]:
 def capture_xiaozhi_ws_chat(owner_id: int, direction: str, raw_message: str, token_hash: str = "", slot: int = 1, device_mac: str = "", request_id: str = ""):
     """Capture WebSocket chat messages for history. Will be injected with store."""
     pass
+
+
+def _schedule_capture_db_write(store: Any, kwargs: Dict[str, Any]) -> None:
+    """Persist MCP chat transcript off the asyncio event loop so HTTP never stalls."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        store.upsert_chat_transcript(**kwargs)
+        return
+
+    global _capture_write_sem
+    if _capture_write_sem is None:
+        _capture_write_sem = asyncio.Semaphore(_MAX_CONCURRENT_CAPTURE_WRITES)
+    sem = _capture_write_sem
+
+    async def _run_write() -> None:
+        async with sem:
+            try:
+                await asyncio.to_thread(store.upsert_chat_transcript, **kwargs)
+            except Exception as exc:
+                logger.debug("MCP transcript async write failed: %s", type(exc).__name__)
+
+    task = loop.create_task(_run_write())
+    _capture_bg_tasks.add(task)
+    task.add_done_callback(_capture_bg_tasks.discard)
 
 
 def set_capture_function(fn):
@@ -230,17 +258,20 @@ async def start_mcp_background(store):
         if not user_message and not xiaozhi_answer and not resp_payload:
             return
 
-        store.upsert_chat_transcript(
-            owner_id,
-            tool_name=tool_name,
-            user_message=user_message,
-            xiaozhi_answer=xiaozhi_answer,
-            payload=req_payload or (payload if direction == "inbound" else None),
-            response_payload=resp_payload or (payload if direction == "outbound" else None),
-            token_hash=token_hash,
-            slot_number=slot,
-            device_mac=device_mac,
-            request_id=request_id,
+        _schedule_capture_db_write(
+            store,
+            {
+                "owner_id": owner_id,
+                "tool_name": tool_name,
+                "user_message": user_message,
+                "xiaozhi_answer": xiaozhi_answer,
+                "payload": req_payload or (payload if direction == "inbound" else None),
+                "response_payload": resp_payload or (payload if direction == "outbound" else None),
+                "token_hash": token_hash,
+                "slot_number": slot,
+                "device_mac": device_mac,
+                "request_id": request_id,
+            },
         )
 
     set_capture_function(_capture)
@@ -295,7 +326,7 @@ async def mcp_background_task(store, mcp_server):
                     is_valid, err_msg = validate_mcp_ws_url(url)
                     if not is_valid:
                         set_mcp_connection_state(user_id, token_hash, connected=False, failure_code="invalid_endpoint", message=err_msg, slot=slot, device_label=label, board_mac=board_mac)
-                        record_bridge_failure(task_key, max_cooldown=300)
+                        record_bridge_failure(task_key, max_cooldown=_INVALID_ENDPOINT_MAX_COOLDOWN, stagger=True)
                         logger.warning("Token tidak valid user_id=%s slot=%s (%s): %s", user_id, slot, label, err_msg)
                         continue
 
@@ -348,7 +379,7 @@ async def run_mcp_bridge(store, mcp_server, user_id: int, url: str, token_hash: 
     request_id = f"mcp-{user_id}-s{slot}-{uuid.uuid4().hex[:6]}"
     valid, message = validate_mcp_ws_url(url)
     if not valid:
-        record_bridge_failure(task_key)
+        record_bridge_failure(task_key, max_cooldown=_INVALID_ENDPOINT_MAX_COOLDOWN, stagger=True)
         set_mcp_connection_state(user_id, token_hash, connected=False, failure_code="invalid_endpoint", message=message, request_id=request_id, slot=slot, device_label=device_label, board_mac=board_mac)
         if mcp_bridge_tasks.get(task_key) is asyncio.current_task():
             mcp_bridge_tasks.pop(task_key, None)

@@ -408,6 +408,83 @@ async def _worker_loop():
             _queue.task_done()
 
 
+_FFMPEG_STALL_TIMEOUT_SEC = 45.0
+_FFMPEG_MAX_RUNTIME_DEFAULT_SEC = 480.0
+_FFMPEG_MAX_RUNTIME_MIN_SEC = 300.0
+_FFMPEG_MAX_RUNTIME_MAX_SEC = 900.0
+_FFMPEG_RW_TIMEOUT_US = "15000000"  # 15s network read/write timeout
+
+
+def _compute_precache_max_runtime(duration_sec: Optional[int]) -> float:
+    if duration_sec and duration_sec > 0:
+        return min(
+            _FFMPEG_MAX_RUNTIME_MAX_SEC,
+            max(_FFMPEG_MAX_RUNTIME_MIN_SEC, float(duration_sec) * 1.5),
+        )
+    return _FFMPEG_MAX_RUNTIME_DEFAULT_SEC
+
+
+async def _terminate_ffmpeg_process(proc: Any) -> None:
+    """Safely stop an ffmpeg subprocess without leaving zombies."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        proc.terminate()
+    except ProcessLookupError:
+        return
+    except Exception:
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=3.0)
+        return
+    except Exception:
+        pass
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        return
+    except Exception:
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=3.0)
+    except Exception:
+        pass
+
+
+async def _read_ffmpeg_progress_with_watchdog(
+    proc: Any,
+    *,
+    stall_timeout_sec: float,
+    max_runtime_sec: float,
+    on_kv,
+) -> Optional[str]:
+    """Read ffmpeg -progress output with stall and wall-clock timeouts. Returns error string on timeout."""
+    started_at = time.monotonic()
+    while True:
+        elapsed = time.monotonic() - started_at
+        remaining = max_runtime_sec - elapsed
+        if remaining <= 0:
+            await _terminate_ffmpeg_process(proc)
+            return f"Transcode timeout (melebihi batas {int(max_runtime_sec)} detik)"
+        try:
+            line_bytes = await asyncio.wait_for(
+                proc.stdout.readline(),
+                timeout=min(stall_timeout_sec, remaining),
+            )
+        except asyncio.TimeoutError:
+            await _terminate_ffmpeg_process(proc)
+            if (time.monotonic() - started_at) >= max_runtime_sec:
+                return f"Transcode timeout (melebihi batas {int(max_runtime_sec)} detik)"
+            return f"Transcode stall (tidak ada progres selama {int(stall_timeout_sec)} detik)"
+        if not line_bytes:
+            return None
+        line = line_bytes.decode("utf-8", errors="replace").strip()
+        if not line or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        on_kv(k.strip(), v.strip())
+
+
 async def _execute_download_and_cache(
     video_id: str,
     youtube_url: str,
@@ -495,8 +572,8 @@ async def _execute_download_and_cache(
         "-y",
         "-nostats",
         "-progress", "pipe:1",
+        "-rw_timeout", _FFMPEG_RW_TIMEOUT_US,
         "-reconnect", "1",
-        "-reconnect_at_eof", "1",
         "-reconnect_streamed", "1",
         "-reconnect_delay_max", "5",
         "-headers", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\n",
@@ -534,22 +611,9 @@ async def _execute_download_and_cache(
         )
         _active_processes[safe_vid] = proc
 
-        # Read ffmpeg progress lines from stdout
-        while True:
-            line_bytes = await proc.stdout.readline()
-            if not line_bytes:
-                break
-            line = line_bytes.decode("utf-8", errors="replace").strip()
-            if not line or "=" not in line:
-                continue
-
-            k, v = line.split("=", 1)
-            k = k.strip()
-            v = v.strip()
-
+        def _handle_progress_kv(k: str, v: str) -> None:
             if safe_vid in _cancelled_downloads:
-                continue
-
+                return
             if k == "out_time_us":
                 try:
                     cur_us = int(v)
@@ -578,6 +642,26 @@ async def _execute_download_and_cache(
                     "total_sec": duration_sec,
                     "updated_at": time.time(),
                 }
+
+        max_runtime = _compute_precache_max_runtime(duration_sec)
+        watchdog_err = await _read_ffmpeg_progress_with_watchdog(
+            proc,
+            stall_timeout_sec=_FFMPEG_STALL_TIMEOUT_SEC,
+            max_runtime_sec=max_runtime,
+            on_kv=_handle_progress_kv,
+        )
+        if watchdog_err:
+            for _, _, tmp_out, _ in profiles_to_build:
+                if tmp_out.exists():
+                    tmp_out.unlink(missing_ok=True)
+            _progress_state[safe_vid] = {
+                "status": "error",
+                "percent": 0,
+                "is_cached": False,
+                "error": watchdog_err,
+            }
+            logger.warning("Precache ABORTED for %s: %s", video_id, watchdog_err)
+            return
 
         await proc.wait()
 
