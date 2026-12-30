@@ -20,6 +20,7 @@ from xiaozhi.services import mcp_service
 from xiaozhi.services.mcp_service import (
     mcp_bridge_tasks,
     set_mcp_connection_state,
+    signal_mcp_reload,  # noqa: F401  (re-exported for backwards compatibility & tests)
 )
 
 logger = logging.getLogger("xiaozhi.mcp.bridge")
