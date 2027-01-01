@@ -170,6 +170,11 @@ def test_clova_templates_have_step3_download_ota_online_and_mode_lock():
     assert "5 menit" in clova_tpl
     assert "Tutup Sementara" in clova_tpl
     assert "if (!hasTok || !everConn || shell.classList.contains('is-locked'))" in clova_tpl
+    # Active 4s OTA status polling fallback prevents false OTA timeouts when SSE drops
+    assert "async function pollClovaOtaStatusNow()" in clova_tpl
+    assert "stopOtaFlowTimers()" in clova_tpl
+    assert "}, 4000);" in clova_tpl
+    assert "prevConnectedAt" in clova_tpl
 
     from xiaozhi.mcp.clova_tools import _gateway_command_timeout
     assert _gateway_command_timeout({"action": "set_bluetooth", "enabled": True}) == 25

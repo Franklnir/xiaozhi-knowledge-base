@@ -2731,7 +2731,7 @@ function renderAlarmSyncBadge() {
         badge.style.color = '';
         return;
     }
-    const ver = normalizeVer(d.firmware_version || '');
+    const ver = normalizeVer(d.fw_version || d.firmware_version || '');
     const supportsPlaylistAlarm = ver && compareSemver(ver, '1.7.14') >= 0;
     const supportsLocal = ver && compareSemver(ver, '1.6.5') >= 0;
     if (supportsPlaylistAlarm) {
@@ -3275,9 +3275,17 @@ const clovaOtaFlow = {
     active: false,
     stage: 0, // 0=idle, 1=downloading, 2=verifying, 3=restarting, 4=done, -1=error
     targetVer: '',
+    prevConnectedAt: '',
     startedAt: 0,
     timeoutTimer: null,
+    pollTimer: null,
+    pollInFlight: false,
 };
+function stopOtaFlowTimers() {
+    if (clovaOtaFlow.timeoutTimer) { clearTimeout(clovaOtaFlow.timeoutTimer); clovaOtaFlow.timeoutTimer = null; }
+    if (clovaOtaFlow.pollTimer) { clearInterval(clovaOtaFlow.pollTimer); clovaOtaFlow.pollTimer = null; }
+    clovaOtaFlow.pollInFlight = false;
+}
 function setOtaProgressUI({visible = true, mode = 'running', stage = 1, pct = 15, text = ''}) {
     const box = document.getElementById('otaProgressBox');
     const txt = document.getElementById('otaProgressText');
@@ -3308,11 +3316,38 @@ function setOtaProgressUI({visible = true, mode = 'running', stage = 1, pct = 15
         }
     }
 }
+async function pollClovaOtaStatusNow() {
+    if (!clovaOtaFlow.active || clovaOtaFlow.pollInFlight) return;
+    clovaOtaFlow.pollInFlight = true;
+    try {
+        await refreshClovaStatus();
+        if (!clovaOtaFlow.active) return;
+        const d = activeDevice();
+        if (!d) {
+            if (clovaOtaFlow.stage < 3 && (Date.now() - clovaOtaFlow.startedAt) > 4000) {
+                clovaOtaFlow.stage = 3;
+                setOtaProgressUI({
+                    visible: true,
+                    mode: 'running',
+                    stage: 3,
+                    pct: 82,
+                    text: 'Clova sedang restart & menyambung kembali (~7 detik)...',
+                });
+            }
+            return;
+        }
+        handleClovaOtaProgressEvent('sync', {device: d, fromPoll: true});
+    } finally {
+        clovaOtaFlow.pollInFlight = false;
+    }
+}
 function startOtaProgressFlow(targetVer) {
-    if (clovaOtaFlow.timeoutTimer) { clearTimeout(clovaOtaFlow.timeoutTimer); clovaOtaFlow.timeoutTimer = null; }
+    stopOtaFlowTimers();
+    const curDev = activeDevice();
     clovaOtaFlow.active = true;
     clovaOtaFlow.stage = 1;
     clovaOtaFlow.targetVer = normalizeVer(targetVer || '');
+    clovaOtaFlow.prevConnectedAt = String((curDev && curDev.connected_at) || '');
     clovaOtaFlow.startedAt = Date.now();
     setOtaProgressUI({
         visible: true,
@@ -3321,8 +3356,19 @@ function startOtaProgressFlow(targetVer) {
         pct: 15,
         text: `Mengirim perintah OTA${clovaOtaFlow.targetVer ? ' v' + clovaOtaFlow.targetVer : ''} ke Clova...`,
     });
-    clovaOtaFlow.timeoutTimer = setTimeout(() => {
+    // Active 4s polling fallback during OTA so progress completes even if SSE reconnects/drops
+    clovaOtaFlow.pollTimer = setInterval(() => {
+        if (!clovaOtaFlow.active) {
+            stopOtaFlowTimers();
+            return;
+        }
+        pollClovaOtaStatusNow();
+    }, 4000);
+    clovaOtaFlow.timeoutTimer = setTimeout(async () => {
         if (!clovaOtaFlow.active) return;
+        await pollClovaOtaStatusNow();
+        if (!clovaOtaFlow.active) return;
+        stopOtaFlowTimers();
         clovaOtaFlow.active = false;
         clovaOtaFlow.stage = -1;
         setOtaProgressUI({
@@ -3336,7 +3382,7 @@ function startOtaProgressFlow(targetVer) {
     }, 90000);
 }
 function finishOtaProgressFlow(ok, message) {
-    if (clovaOtaFlow.timeoutTimer) { clearTimeout(clovaOtaFlow.timeoutTimer); clovaOtaFlow.timeoutTimer = null; }
+    stopOtaFlowTimers();
     clovaOtaFlow.active = false;
     clovaOtaFlow.stage = ok ? 4 : -1;
     setOtaProgressUI({
@@ -3388,9 +3434,12 @@ function handleClovaOtaProgressEvent(kind, payload) {
     if (kind === 'sync') {
         const dev = payload && payload.device ? payload.device : null;
         if (!dev) return;
-        const verNow = normalizeVer(dev.fw_version || '');
+        const verNow = normalizeVer(dev.fw_version || dev.firmware_version || '');
         const elapsed = Date.now() - clovaOtaFlow.startedAt;
-        if (clovaOtaFlow.stage >= 3 || (clovaOtaFlow.targetVer && verNow === clovaOtaFlow.targetVer && elapsed > 3000)) {
+        const connNow = String(dev.connected_at || '');
+        const reconnected = !!(clovaOtaFlow.prevConnectedAt && connNow && connNow !== clovaOtaFlow.prevConnectedAt);
+        const versionMatched = !!(clovaOtaFlow.targetVer && verNow === clovaOtaFlow.targetVer && (reconnected || elapsed > 3000));
+        if (clovaOtaFlow.stage >= 3 || versionMatched || (reconnected && elapsed > 3000)) {
             const verLabel = verNow ? `v${verNow}` : (clovaOtaFlow.targetVer ? `v${clovaOtaFlow.targetVer}` : 'terbaru');
             finishOtaProgressFlow(true, `Update OTA berhasil! Clova online dengan ${verLabel}.`);
         }
@@ -4006,6 +4055,7 @@ function closeClovaLiveConnections() {
         clovaGatePollTimer = null;
     }
     if (typeof stopOfflineOverlayPolling === 'function') stopOfflineOverlayPolling();
+    if (typeof stopOtaFlowTimers === 'function') stopOtaFlowTimers();
 }
 window.addEventListener('pagehide', closeClovaLiveConnections);
 window.addEventListener('beforeunload', closeClovaLiveConnections);
