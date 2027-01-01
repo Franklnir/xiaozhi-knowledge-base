@@ -658,6 +658,86 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     color: #b45309;
     font-weight: 800;
 }
+.clova-alarm-source-tabs {
+    display: inline-flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.clova-alarm-source-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-text);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.clova-alarm-source-tab.is-active {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
+    font-weight: 800;
+}
+.clova-alarm-pl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 210px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+}
+.clova-alarm-pl-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--app-surface-muted);
+    cursor: pointer;
+    text-align: left;
+    color: var(--app-text);
+    font-size: 12px;
+}
+.clova-alarm-pl-item:hover {
+    border-color: rgba(245, 158, 11, 0.45);
+}
+.clova-alarm-pl-item.is-active {
+    border-color: #059669;
+    background: rgba(16, 185, 129, 0.14);
+    color: var(--app-text);
+    font-weight: 800;
+}
+.clova-alarm-direct-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1250;
+    background: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(4px);
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.clova-alarm-direct-overlay.is-open {
+    display: flex;
+}
+.clova-alarm-direct-modal {
+    width: 100%;
+    max-width: 460px;
+    border-radius: 16px;
+    padding: 20px 22px;
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    box-shadow: 0 24px 55px rgba(15, 23, 42, 0.35);
+}
 
 /* ===== Card 4: Hardware Telemetry ===== */
 .clova-stat-grid {
@@ -1513,17 +1593,54 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
             </div>
 
             <div style="margin-top:12px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Pilih Suara Alarm (6 Preset)</label>
-                    <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="triggerClovaAlarm(alarmEditorPreset)">🔔 Tes Suara Terpilih</button>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                    <label style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Sumber Suara Alarm</label>
+                    <div class="clova-alarm-source-tabs">
+                        <button type="button" id="btnAlarmSrcPreset" class="clova-alarm-source-tab is-active" onclick="selectAlarmSoundSource('preset')">
+                            🔔 Preset Bawaan (6 Suara)
+                        </button>
+                        <button type="button" id="btnAlarmSrcPlaylist" class="clova-alarm-source-tab" onclick="selectAlarmSoundSource('playlist')">
+                            🎵 Dari Playlist Musik (Direct)
+                            <span id="alarmSrcDirectTag" class="clova-pill" style="font-size:10px;padding:1px 6px;">Direct Only</span>
+                        </button>
+                    </div>
                 </div>
-                <div id="alarmEditPresetsRow" style="display:flex;gap:6px;flex-wrap:wrap;">
-                    {% for ap in clova_alarm_presets|default([]) %}
-                    <button type="button" class="clova-alarm-preset-chip" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="selectAlarmEditorPreset('{{ ap.id }}')">
-                        <span>{{ ap.icon }}</span>
-                        <span>{{ ap.label }}</span>
-                    </button>
-                    {% endfor %}
+
+                <!-- Preset Bawaan Section -->
+                <div id="alarmPresetSection">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                        <span id="alarmPresetSubLabel" style="font-size:11.5px;color:var(--app-text-muted);font-weight:600;">Pilih salah satu dari 6 preset suara bawaan Clova (masing-masing berkarakter berbeda):</span>
+                        <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;" onclick="triggerClovaAlarm(alarmEditorPreset)">🔔 Tes Suara Terpilih</button>
+                    </div>
+                    <div id="alarmEditPresetsRow" style="display:flex;gap:6px;flex-wrap:wrap;">
+                        {% for ap in clova_alarm_presets|default([]) %}
+                        <button type="button" class="clova-alarm-preset-chip" data-alarm-preset="{{ ap.id }}" title="{{ ap.description }}" onclick="selectAlarmEditorPreset('{{ ap.id }}')">
+                            <span>{{ ap.icon }}</span>
+                            <span>{{ ap.label }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <div id="alarmPresetDescHint" style="font-size:11px;color:var(--app-text-muted);margin-top:6px;"></div>
+                </div>
+
+                <!-- Playlist Musik Direct Section -->
+                <div id="alarmPlaylistSection" style="display:none;margin-top:8px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                        <span style="font-size:11.5px;color:var(--app-text-muted);font-weight:600;">Pilih lagu YouTube dari Playlist Anda (diputar langsung oleh Clova, bukan lewat server):</span>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="app-button" style="font-size:11px;padding:4px 9px;" onclick="fetchClovaDirectPlaylist(true)">Muat Ulang Playlist</button>
+                            <button type="button" class="app-button" style="font-size:11px;padding:4px 10px;border-color:#059669;color:#059669;font-weight:700;" onclick="triggerClovaAlarmPlaylistTest()">🎵 Tes Lagu Terpilih</button>
+                        </div>
+                    </div>
+                    <div id="alarmEditPlaylistList" class="clova-alarm-pl-list">
+                        <div style="font-size:12px;color:var(--app-text-muted);padding:8px;">Memuat daftar playlist YouTube...</div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                        <div id="alarmSelectedPlaylistHint" style="font-size:11px;color:#059669;font-weight:700;"></div>
+                        <div style="font-size:10.5px;color:var(--app-text-muted);">
+                            Pengaman otomatis: jika Wi-Fi / YouTube Direct gagal, preset cadangan (<strong id="alarmFallbackPresetName">Bel Klasik</strong>) tetap berbunyi.
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1534,6 +1651,31 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
         </div>
 
         <div id="clovaAlarmStatus" style="font-size:11.5px;color:var(--app-text-muted);margin-top:10px;min-height:16px;font-weight:600;"></div>
+    </div>
+</div>
+
+<!-- Overlay Peringatan: Alarm dari Playlist Musik hanya mendukung Via Clova (Direct) -->
+<div id="clovaAlarmDirectOverlay" class="clova-alarm-direct-overlay" role="alertdialog" aria-modal="true" aria-labelledby="clovaAlarmDirectTitle" onclick="if(event.target===this) closeClovaAlarmDirectOverlay()">
+    <div class="app-card clova-alarm-direct-modal">
+        <div style="display:flex;align-items:flex-start;gap:12px;">
+            <div style="width:40px;height:40px;border-radius:11px;background:rgba(245,158,11,0.16);color:#d97706;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">
+                ⚠️
+            </div>
+            <div style="min-width:0;flex:1;">
+                <h3 id="clovaAlarmDirectTitle" style="margin:0 0 6px 0;font-size:15.5px;font-weight:800;">Hanya Mendukung Via Clova (Direct)</h3>
+                <p id="clovaAlarmDirectBody" style="margin:0;font-size:12.5px;line-height:1.55;color:var(--app-text-muted);">
+                    Mode pemutaran speaker saat ini masih <strong>Via Server</strong>. Fitur alarm dari <strong>Playlist Musik</strong> hanya mendukung pemutaran <strong>Via Clova (Direct)</strong> agar lagu YouTube langsung diputar oleh speaker Clova tanpa membebani server.
+                </p>
+                <p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:var(--app-text-muted);">
+                    Silakan aktifkan mode pemutaran <strong>Via Clova (Direct)</strong> terlebih dahulu untuk memilih lagu playlist sebagai suara alarm.
+                </p>
+            </div>
+        </div>
+        <div id="clovaAlarmDirectErr" style="font-size:11.5px;color:#ef4444;margin-top:10px;min-height:14px;font-weight:600;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--app-border);">
+            <button type="button" class="app-button" style="font-size:12px;padding:7px 13px;" onclick="closeClovaAlarmDirectOverlay()">Tetap Pakai Preset</button>
+            <button type="button" id="btnSwitchDirectForAlarm" class="app-button app-button-primary" style="font-size:12px;padding:7px 15px;font-weight:800;background:#059669;border-color:#047857;" onclick="switchToClovaDirectFromAlarmOverlay()">Aktifkan Via Clova (Direct)</button>
+        </div>
     </div>
 </div>
 </div><!-- /.clova-page-shell -->
@@ -2269,7 +2411,67 @@ const ALARM_DAY_META = [
 let alarmEditingSlot = 0;
 let alarmEditorDays = new Set();
 let alarmEditorPreset = 'classic_bell';
+let alarmEditorSource = 'preset';
+let alarmEditorPlaylistVideoId = '';
+let alarmEditorPlaylistTitle = '';
 let selectedAlarmPreset = 'classic_bell';
+
+function getActiveClovaAudioMode() {
+    const d = activeDevice();
+    if (!d) return 'clova';
+    return (d.audio_mode === 'server') ? 'server' : 'clova';
+}
+function isClovaDirectModeActive() {
+    return getActiveClovaAudioMode() === 'clova';
+}
+function openClovaAlarmDirectOverlay(customMessage) {
+    const ov = document.getElementById('clovaAlarmDirectOverlay');
+    const errEl = document.getElementById('clovaAlarmDirectErr');
+    const bodyEl = document.getElementById('clovaAlarmDirectBody');
+    if (errEl) errEl.textContent = '';
+    if (bodyEl && customMessage) {
+        bodyEl.textContent = customMessage;
+    } else if (bodyEl) {
+        bodyEl.innerHTML = 'Mode pemutaran speaker saat ini masih <strong>Via Server</strong>. Fitur alarm dari <strong>Playlist Musik</strong> hanya mendukung pemutaran <strong>Via Clova (Direct)</strong> agar lagu YouTube langsung diputar oleh speaker Clova tanpa membebani server.';
+    }
+    if (ov) ov.classList.add('is-open');
+}
+function closeClovaAlarmDirectOverlay() {
+    const ov = document.getElementById('clovaAlarmDirectOverlay');
+    if (ov) ov.classList.remove('is-open');
+}
+async function switchToClovaDirectFromAlarmOverlay() {
+    const d = activeDevice();
+    const btn = document.getElementById('btnSwitchDirectForAlarm');
+    const errEl = document.getElementById('clovaAlarmDirectErr');
+    if (!d) {
+        if (errEl) errEl.textContent = 'Speaker Clova ON+ sedang offline. Sambungkan speaker terlebih dahulu.';
+        return;
+    }
+    const isPlaying = (d.music_state === 'playing' || d.music_state === 'paused' || (typeof clovaPlaylistState !== 'undefined' && clovaPlaylistState && clovaPlaylistState.active));
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengaktifkan Via Clova (Direct)...'; }
+    if (errEl) errEl.textContent = '';
+    try {
+        if (isPlaying) {
+            await sendCommand({action: 'audio_stop'});
+            await new Promise(r => setTimeout(r, 300));
+        }
+        const res = await sendCommand({action: 'set_audio_mode', mode: 'clova'});
+        if (!res || !res.success) {
+            if (errEl) errEl.textContent = (res && res.message) ? res.message : 'Gagal beralih ke mode Via Clova (Direct).';
+            return;
+        }
+        d.audio_mode = 'clova';
+        renderSelectedDevice();
+        closeClovaAlarmDirectOverlay();
+        selectAlarmSoundSource('playlist');
+        setMsg('Mode pemutaran dialihkan ke Via Clova (Direct). Silakan pilih lagu playlist untuk alarm.', true);
+    } catch (e) {
+        if (errEl) errEl.textContent = 'Gagal menghubungi server saat mengubah mode.';
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Aktifkan Via Clova (Direct)'; }
+    }
+}
 
 async function fetchClovaAlarmsForSelectedDevice() {
     try {
@@ -2289,13 +2491,20 @@ function openClovaAlarmOverlay() {
     if (ov) ov.classList.add('is-open');
     renderAlarmSlots();
     fetchClovaAlarmsForSelectedDevice();
+    if (!clovaState.playlistLoaded) fetchClovaDirectPlaylist();
 }
 function closeClovaAlarmOverlay() {
     const ov = document.getElementById('clovaAlarmOverlay');
     if (ov) ov.classList.remove('is-open');
+    closeClovaAlarmDirectOverlay();
 }
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        const directOv = document.getElementById('clovaAlarmDirectOverlay');
+        if (directOv && directOv.classList.contains('is-open')) {
+            closeClovaAlarmDirectOverlay();
+            return;
+        }
         const ov = document.getElementById('clovaAlarmOverlay');
         if (ov && ov.classList.contains('is-open')) closeClovaAlarmOverlay();
     }
@@ -2310,8 +2519,20 @@ function formatAlarmDurText(sec) {
 
 function renderAlarmSyncBadge() {
     const badge = document.getElementById('clovaAlarmSyncBadge');
-    if (!badge) return;
+    const tag = document.getElementById('alarmSrcDirectTag');
     const d = activeDevice();
+    if (tag) {
+        if (d && d.audio_mode === 'server') {
+            tag.textContent = 'Perlu Direct';
+            tag.style.background = 'rgba(239,68,68,0.14)';
+            tag.style.color = '#dc2626';
+        } else {
+            tag.textContent = 'Direct Aktif';
+            tag.style.background = 'rgba(16,185,129,0.16)';
+            tag.style.color = '#059669';
+        }
+    }
+    if (!badge) return;
     if (!d) {
         badge.textContent = 'Offline (Tersimpan di Server)';
         badge.style.background = '';
@@ -2319,13 +2540,18 @@ function renderAlarmSyncBadge() {
         return;
     }
     const ver = normalizeVer(d.firmware_version || '');
+    const supportsPlaylistAlarm = ver && compareSemver(ver, '1.7.14') >= 0;
     const supportsLocal = ver && compareSemver(ver, '1.6.5') >= 0;
-    if (supportsLocal) {
-        badge.textContent = `✓ Tersinkron ke Clova v${ver}`;
+    if (supportsPlaylistAlarm) {
+        badge.textContent = `✓ Tersinkron ke Clova v${ver} (Preset + Playlist Direct)`;
         badge.style.background = 'rgba(16,185,129,0.14)';
         badge.style.color = '#059669';
+    } else if (supportsLocal) {
+        badge.textContent = `✓ Tersinkron v${ver} (OTA v1.7.14 utk Alarm Playlist)`;
+        badge.style.background = 'rgba(245,158,11,0.16)';
+        badge.style.color = '#b45309';
     } else {
-        badge.textContent = `Perlu OTA v1.6.5 untuk Timer Lokal${ver ? ' (saat ini v' + ver + ')' : ''}`;
+        badge.textContent = `Perlu OTA v1.7.14 untuk Timer & Playlist Alarm${ver ? ' (saat ini v' + ver + ')' : ''}`;
         badge.style.background = 'rgba(245,158,11,0.16)';
         badge.style.color = '#b45309';
     }
@@ -2339,7 +2565,8 @@ function renderAlarmSlots() {
         : Array.from({ length: 6 }, (_, i) => ({
             slot_no: i + 1, enabled: false, label: `Alarm ${i + 1}`,
             days: ALARM_DAY_META.map(x => x.id), time_hhmm: ['05:00','07:00','12:00','15:00','18:00','21:00'][i],
-            preset_id: 'classic_bell', preset_label: 'Bel Klasik', preset_icon: '🔔', duration_sec: 60
+            preset_id: 'classic_bell', preset_label: 'Bel Klasik', preset_icon: '🔔',
+            sound_source: 'preset', playlist_video_id: '', playlist_title: '', duration_sec: 60
         }));
     const activeCnt = list.filter(s => s && s.enabled).length;
     const cntBadge = document.getElementById('clovaAlarmActiveCount');
@@ -2363,6 +2590,13 @@ function renderAlarmSlots() {
         const cls = ['clova-alarm-slot-card'];
         if (slot.enabled) cls.push('is-enabled');
         if (alarmEditingSlot === slot.slot_no) cls.push('is-editing');
+        const isPl = slot.sound_source === 'playlist' && !!slot.playlist_video_id;
+        const soundBadgeText = isPl
+            ? `🎵 ${slot.playlist_title || slot.playlist_video_id}`
+            : `${slot.preset_icon || '🔔'} ${slot.preset_label || slot.preset_id}`;
+        const soundBadgeStyle = isPl
+            ? 'font-size:10.5px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(16,185,129,0.14);color:#059669;'
+            : 'font-size:10.5px;';
         return `
             <div class="${cls.join(' ')}" data-alarm-slot="${slot.slot_no}">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -2376,12 +2610,12 @@ function renderAlarmSlots() {
                 </div>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                     <div class="clova-alarm-time-readout">${escapeHtml(slot.time_hhmm || '07:00')} <span style="font-size:11px;font-weight:700;color:var(--app-text-muted);">WIB</span></div>
-                    <span class="clova-pill" style="font-size:10.5px;">${escapeHtml(slot.preset_icon || '🔔')} ${escapeHtml(slot.preset_label || slot.preset_id)} · ${formatAlarmDurText(slot.duration_sec)}</span>
+                    <span class="clova-pill" style="${soundBadgeStyle}" title="${escapeHtml(soundBadgeText)}">${escapeHtml(soundBadgeText)} · ${formatAlarmDurText(slot.duration_sec)}</span>
                 </div>
                 <div class="clova-alarm-day-pills">${dayPills}</div>
                 <div style="display:flex;gap:6px;margin-top:2px;">
                     <button type="button" class="app-button" style="flex:1;font-size:11.5px;padding:5px 8px;font-weight:700;" onclick="openAlarmEditor(${slot.slot_no})">Edit</button>
-                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;" onclick="triggerClovaAlarm('${escapeHtml(slot.preset_id || 'classic_bell')}')">🔔 Tes</button>
+                    <button type="button" class="app-button" style="font-size:11.5px;padding:5px 10px;" onclick="triggerClovaAlarmSlot(${slot.slot_no})">${isPl ? '🎵 Tes' : '🔔 Tes'}</button>
                 </div>
             </div>
         `;
@@ -2444,17 +2678,125 @@ function setAlarmDurationQuick(sec) {
     highlightAlarmDurChips();
 }
 
+function updateAlarmPresetHints() {
+    const presetObj = (clovaState.alarmPresets || []).find(p => p.id === alarmEditorPreset);
+    const descEl = document.getElementById('alarmPresetDescHint');
+    if (descEl) {
+        descEl.textContent = presetObj && presetObj.description
+            ? `${presetObj.icon || '🔔'} ${presetObj.label}: ${presetObj.description}`
+            : '';
+    }
+    const fbEl = document.getElementById('alarmFallbackPresetName');
+    if (fbEl) {
+        fbEl.textContent = presetObj ? presetObj.label : alarmEditorPreset;
+    }
+}
+
 function selectAlarmEditorPreset(presetId) {
     alarmEditorPreset = presetId || 'classic_bell';
     document.querySelectorAll('#alarmEditPresetsRow .clova-alarm-preset-chip').forEach(btn => {
         btn.classList.toggle('is-active', btn.dataset.alarmPreset === alarmEditorPreset);
     });
+    updateAlarmPresetHints();
+}
+
+function applyAlarmSoundSourceUI(source) {
+    alarmEditorSource = (source === 'playlist') ? 'playlist' : 'preset';
+    const isPl = alarmEditorSource === 'playlist';
+    const btnPreset = document.getElementById('btnAlarmSrcPreset');
+    const btnPl = document.getElementById('btnAlarmSrcPlaylist');
+    const secPreset = document.getElementById('alarmPresetSection');
+    const secPl = document.getElementById('alarmPlaylistSection');
+    if (btnPreset) btnPreset.classList.toggle('is-active', !isPl);
+    if (btnPl) btnPl.classList.toggle('is-active', isPl);
+    if (secPreset) secPreset.style.display = isPl ? 'none' : 'block';
+    if (secPl) secPl.style.display = isPl ? 'block' : 'none';
+    if (isPl) {
+        if (!clovaState.playlistLoaded) {
+            fetchClovaDirectPlaylist(false);
+        }
+        renderAlarmPlaylistPicker();
+    }
+    updateAlarmPresetHints();
+}
+
+function selectAlarmSoundSource(source) {
+    if (source === 'playlist') {
+        if (!isClovaDirectModeActive()) {
+            applyAlarmSoundSourceUI('preset');
+            openClovaAlarmDirectOverlay();
+            return;
+        }
+    }
+    applyAlarmSoundSourceUI(source);
+}
+
+function getDirectYouTubeTracksForAlarm() {
+    return (clovaState.playlistTracks || []).filter(t => {
+        const vid = String((t && t.video_id) || '').trim();
+        if (!vid) return false;
+        const low = vid.toLowerCase();
+        return !low.startsWith('tt_') && !low.startsWith('radio:');
+    });
+}
+
+function selectAlarmPlaylistTrack(videoId, title) {
+    alarmEditorPlaylistVideoId = String(videoId || '').trim();
+    alarmEditorPlaylistTitle = String(title || '').trim();
+    renderAlarmPlaylistPicker();
+}
+
+function renderAlarmPlaylistPicker() {
+    const listEl = document.getElementById('alarmEditPlaylistList');
+    const hintEl = document.getElementById('alarmSelectedPlaylistHint');
+    if (!listEl) return;
+
+    const ytTracks = getDirectYouTubeTracksForAlarm();
+    if (!clovaState.playlistLoaded) {
+        listEl.innerHTML = '<div style="font-size:12px;color:var(--app-text-muted);padding:8px;">Memuat daftar playlist YouTube...</div>';
+    } else if (!ytTracks.length) {
+        listEl.innerHTML = '<div style="font-size:12px;color:var(--app-text-muted);padding:8px;">Belum ada lagu YouTube di Playlist Anda (lagu TikTok/Radio tidak didukung di mode Direct). Tambahkan lagu YouTube di menu <a href="/playlist" style="font-weight:700;">Playlist</a>.</div>';
+    } else {
+        listEl.innerHTML = ytTracks.map(t => {
+            const vid = String(t.video_id || '');
+            const ttl = String(t.title || vid);
+            const isSel = alarmEditorPlaylistVideoId === vid;
+            const durText = t.duration ? escapeHtml(t.duration) : 'YouTube';
+            return `
+                <button type="button" class="clova-alarm-pl-item ${isSel ? 'is-active' : ''}"
+                    data-pl-vid="${escapeHtml(vid)}" data-pl-title="${escapeHtml(ttl)}"
+                    onclick="selectAlarmPlaylistTrack(this.dataset.plVid, this.dataset.plTitle)">
+                    <span style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                        <span style="font-size:11px;color:var(--app-text-muted);font-weight:800;">#${Number(t.track_number || 0)}</span>
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ttl)}</span>
+                    </span>
+                    <span style="font-size:10.5px;flex-shrink:0;color:${isSel ? '#059669' : 'var(--app-text-muted)'};font-weight:700;">
+                        ${isSel ? '✓ Dipilih' : durText}
+                    </span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    if (hintEl) {
+        if (!isClovaDirectModeActive()) {
+            hintEl.textContent = '⚠️ Speaker sedang di mode Via Server — aktifkan Via Clova (Direct) untuk menyimpan atau mengetes alarm playlist.';
+            hintEl.style.color = '#d97706';
+        } else if (alarmEditorPlaylistVideoId) {
+            hintEl.textContent = `🎵 Terpilih: ${alarmEditorPlaylistTitle || alarmEditorPlaylistVideoId}`;
+            hintEl.style.color = '#059669';
+        } else {
+            hintEl.textContent = 'Pilih salah satu lagu YouTube di atas sebagai nada alarm.';
+            hintEl.style.color = 'var(--app-text-muted)';
+        }
+    }
 }
 
 function openAlarmEditor(slotNo) {
     const slot = (clovaState.alarmSchedules || []).find(s => s.slot_no === slotNo) || {
         slot_no: slotNo, enabled: false, label: `Alarm ${slotNo}`,
-        days: ALARM_DAY_META.map(d => d.id), time_hhmm: '07:00', preset_id: 'classic_bell', duration_sec: 60
+        days: ALARM_DAY_META.map(d => d.id), time_hhmm: '07:00', preset_id: 'classic_bell',
+        sound_source: 'preset', playlist_video_id: '', playlist_title: '', duration_sec: 60
     };
     alarmEditingSlot = slot.slot_no;
     document.getElementById('alarmEditHeading').textContent = `Edit Jadwal Slot #${slot.slot_no}`;
@@ -2464,7 +2806,11 @@ function openAlarmEditor(slotNo) {
     document.getElementById('alarmEditLabel').value = slot.label || '';
     document.getElementById('alarmEditDuration').value = String(slot.duration_sec || 60);
     alarmEditorDays = new Set(Array.isArray(slot.days) && slot.days.length ? slot.days : ALARM_DAY_META.map(d => d.id));
+    alarmEditorPlaylistVideoId = String(slot.playlist_video_id || '').trim();
+    alarmEditorPlaylistTitle = String(slot.playlist_title || '').trim();
     selectAlarmEditorPreset(slot.preset_id || 'classic_bell');
+    const savedSource = (slot.sound_source === 'playlist' && alarmEditorPlaylistVideoId) ? 'playlist' : 'preset';
+    applyAlarmSoundSourceUI(savedSource);
     highlightAlarmDurChips();
     renderAlarmEditorDays();
     document.getElementById('clovaAlarmEditor').classList.add('is-open');
@@ -2508,6 +2854,9 @@ async function submitAlarmSlotUpdate(slotNo, payload) {
         });
         const j = await r.json();
         const ok = !!(r.ok && j.success);
+        if (!ok && j.requires_direct_mode) {
+            openClovaAlarmDirectOverlay(j.message || '');
+        }
         if (ok && Array.isArray(j.alarms)) {
             clovaState.alarmSchedules = j.alarms;
             closeAlarmEditor();
@@ -2529,12 +2878,30 @@ async function submitAlarmSlotUpdate(slotNo, payload) {
 
 async function saveAlarmSlot() {
     if (!alarmEditingSlot) return;
+    const isPl = alarmEditorSource === 'playlist';
+    if (isPl) {
+        if (!isClovaDirectModeActive()) {
+            openClovaAlarmDirectOverlay();
+            return;
+        }
+        if (!alarmEditorPlaylistVideoId) {
+            const stEl = document.getElementById('clovaAlarmStatus');
+            if (stEl) {
+                stEl.textContent = 'Pilih salah satu lagu YouTube dari Playlist terlebih dahulu.';
+                stEl.style.color = '#ef4444';
+            }
+            return;
+        }
+    }
     await submitAlarmSlotUpdate(alarmEditingSlot, {
         enabled: !!document.getElementById('alarmEditEnabled').checked,
         label: document.getElementById('alarmEditLabel').value || '',
         time_hhmm: document.getElementById('alarmEditTime').value || '07:00',
         days: ALARM_DAY_META.map(d => d.id).filter(id => alarmEditorDays.has(id)),
         preset_id: alarmEditorPreset,
+        sound_source: isPl ? 'playlist' : 'preset',
+        playlist_video_id: isPl ? alarmEditorPlaylistVideoId : '',
+        playlist_title: isPl ? alarmEditorPlaylistTitle : '',
         duration_sec: Math.max(5, Math.min(300, parseInt(document.getElementById('alarmEditDuration').value, 10) || 60)),
         tz_offset_sec: 25200
     });
@@ -2543,15 +2910,101 @@ async function saveAlarmSlot() {
 async function toggleAlarmSlotEnabled(slotNo) {
     const slot = (clovaState.alarmSchedules || []).find(s => s.slot_no === slotNo);
     if (!slot) return openAlarmEditor(slotNo);
+    const nextEnabled = !slot.enabled;
+    const isPl = slot.sound_source === 'playlist' && !!slot.playlist_video_id;
+    if (nextEnabled && isPl && !isClovaDirectModeActive()) {
+        openClovaAlarmDirectOverlay();
+        return;
+    }
     await submitAlarmSlotUpdate(slotNo, {
-        enabled: !slot.enabled,
+        enabled: nextEnabled,
         label: slot.label,
         time_hhmm: slot.time_hhmm,
         days: slot.days,
         preset_id: slot.preset_id,
+        sound_source: isPl ? 'playlist' : 'preset',
+        playlist_video_id: isPl ? slot.playlist_video_id : '',
+        playlist_title: isPl ? (slot.playlist_title || '') : '',
         duration_sec: slot.duration_sec,
         tz_offset_sec: slot.tz_offset_sec || 25200
     });
+}
+
+async function triggerClovaAlarmSlot(slotNo) {
+    const slot = (clovaState.alarmSchedules || []).find(s => s.slot_no === slotNo);
+    if (slot && slot.sound_source === 'playlist' && slot.playlist_video_id) {
+        await triggerClovaAlarmPlaylist(
+            slot.playlist_video_id,
+            slot.playlist_title || slot.playlist_video_id,
+            slot.preset_id || 'classic_bell',
+            Math.min(30, Math.max(10, parseInt(slot.duration_sec, 10) || 20))
+        );
+        return;
+    }
+    await triggerClovaAlarm((slot && slot.preset_id) || 'classic_bell');
+}
+
+async function triggerClovaAlarmPlaylistTest() {
+    if (!isClovaDirectModeActive()) {
+        openClovaAlarmDirectOverlay();
+        return;
+    }
+    if (!alarmEditorPlaylistVideoId) {
+        const stEl = document.getElementById('clovaAlarmStatus');
+        if (stEl) {
+            stEl.textContent = 'Pilih lagu YouTube dari Playlist di atas sebelum mengetes.';
+            stEl.style.color = '#ef4444';
+        }
+        return;
+    }
+    const durVal = parseInt((document.getElementById('alarmEditDuration') || {}).value, 10) || 20;
+    await triggerClovaAlarmPlaylist(
+        alarmEditorPlaylistVideoId,
+        alarmEditorPlaylistTitle || alarmEditorPlaylistVideoId,
+        alarmEditorPreset || 'classic_bell',
+        Math.min(30, Math.max(10, durVal))
+    );
+}
+
+async function triggerClovaAlarmPlaylist(videoId, title, fallbackPreset, durationSec) {
+    const d = activeDevice();
+    if (!d) return setMsg('Belum ada Clova ON+ online untuk mengetes alarm playlist.', false);
+    if (!isClovaDirectModeActive()) {
+        openClovaAlarmDirectOverlay();
+        return;
+    }
+    const stEl = document.getElementById('clovaAlarmStatus');
+    if (stEl) { stEl.textContent = `⏳ Memutar tes alarm Playlist Direct (${title})...`; stEl.style.color = '#059669'; }
+    try {
+        const r = await fetch('/api/clova/alarm/play', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                mac: d.mac,
+                sound_source: 'playlist',
+                preset: fallbackPreset || 'classic_bell',
+                playlist_video_id: videoId,
+                playlist_title: title || videoId,
+                duration_sec: durationSec || 20
+            })
+        });
+        const j = await r.json();
+        const ok = !!(r.ok && j.success);
+        if (!ok && j.requires_direct_mode) {
+            openClovaAlarmDirectOverlay(j.message || '');
+        }
+        setMsg(j.message || (ok ? 'Alarm playlist diputar.' : 'Gagal memutar alarm playlist.'), ok, j.request_id || r.headers.get('X-Request-ID'));
+        if (stEl) {
+            stEl.textContent = ok
+                ? `🎵 ${j.title || title} sedang diputar langsung di Clova (klik Hentikan Bunyi Alarm untuk berhenti).`
+                : (j.message || 'Gagal memutar alarm playlist.');
+            stEl.style.color = ok ? '#059669' : '#ef4444';
+        }
+    } catch (e) {
+        if (stEl) { stEl.textContent = 'Gagal menghubungi server.'; stEl.style.color = '#ef4444'; }
+        setMsg('Gagal menghubungi server.', false);
+    }
 }
 
 async function triggerClovaAlarm(presetId) {
@@ -2565,7 +3018,7 @@ async function triggerClovaAlarm(presetId) {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             credentials: 'same-origin',
-            body: JSON.stringify({mac: d.mac, preset: selectedAlarmPreset})
+            body: JSON.stringify({mac: d.mac, sound_source: 'preset', preset: selectedAlarmPreset})
         });
         const j = await r.json();
         const ok = !!(r.ok && j.success);
@@ -3500,7 +3953,7 @@ function renderClovaDirectPlaylistVisibility(audioMode, dev) {
         }
     }
 }
-async function fetchClovaDirectPlaylist() {
+async function fetchClovaDirectPlaylist(forceRefresh) {
     try {
         const r = await fetch('/api/clova/playlist', {credentials: 'same-origin'});
         const j = await r.json();
@@ -3508,6 +3961,7 @@ async function fetchClovaDirectPlaylist() {
             clovaState.playlistTracks = j.tracks || [];
             clovaState.playlistLoaded = true;
             renderClovaDirectPlaylist();
+            if (typeof renderAlarmPlaylistPicker === 'function') renderAlarmPlaylistPicker();
         }
     } catch (e) {}
 }

@@ -10,14 +10,17 @@ import (
 
 // ClovaAlarmSlot mirrors a user's scheduled Clova ON+ alarm slot (max 6 slots, max 300s duration).
 type ClovaAlarmSlot struct {
-	SlotNo      int      `json:"slot_no"`
-	Enabled     bool     `json:"enabled"`
-	Label       string   `json:"label"`
-	Days        []string `json:"days"`
-	TimeHHMM    string   `json:"time_hhmm"`
-	PresetID    string   `json:"preset_id"`
-	DurationSec int      `json:"duration_sec"`
-	TzOffsetSec int      `json:"tz_offset_sec"`
+	SlotNo          int      `json:"slot_no"`
+	Enabled         bool     `json:"enabled"`
+	Label           string   `json:"label"`
+	Days            []string `json:"days"`
+	TimeHHMM        string   `json:"time_hhmm"`
+	PresetID        string   `json:"preset_id"`
+	SoundSource     string   `json:"sound_source"`
+	PlaylistVideoID string   `json:"playlist_video_id"`
+	PlaylistTitle   string   `json:"playlist_title"`
+	DurationSec     int      `json:"duration_sec"`
+	TzOffsetSec     int      `json:"tz_offset_sec"`
 }
 
 // ClovaAlarmStore reads owner-scoped alarm schedules from PostgreSQL so gateway-go can push
@@ -71,7 +74,9 @@ func (s *ClovaAlarmStore) GetOwnerAlarms(ctx context.Context, ownerID int64, mac
 
 	rows, err := tx.Query(
 		ctx,
-		`SELECT slot_no, enabled, COALESCE(label, ''), COALESCE(days_csv, ''), time_hhmm, preset_id, duration_sec, tz_offset_sec
+		`SELECT slot_no, enabled, COALESCE(label, ''), COALESCE(days_csv, ''), time_hhmm, preset_id,
+		        COALESCE(sound_source, 'preset'), COALESCE(playlist_video_id, ''), COALESCE(playlist_title, ''),
+		        duration_sec, tz_offset_sec
 		 FROM public.clova_alarm_schedules
 		 WHERE owner_id = $1 AND (
 		     mac = $2
@@ -99,10 +104,16 @@ func (s *ClovaAlarmStore) GetOwnerAlarms(ctx context.Context, ownerID int64, mac
 			&daysCSV,
 			&slot.TimeHHMM,
 			&slot.PresetID,
+			&slot.SoundSource,
+			&slot.PlaylistVideoID,
+			&slot.PlaylistTitle,
 			&slot.DurationSec,
 			&slot.TzOffsetSec,
 		); err != nil {
 			return nil, fmt.Errorf("scan alarm slot error: %w", err)
+		}
+		if slot.SoundSource != "playlist" || strings.TrimSpace(slot.PlaylistVideoID) == "" {
+			slot.SoundSource = "preset"
 		}
 		slot.Days = parseAlarmDaysCSV(daysCSV)
 		alarms = append(alarms, slot)

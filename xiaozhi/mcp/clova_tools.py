@@ -468,6 +468,9 @@ def _handle_clova_alarm_mcp(owner_id: int, store, sub_action: str, opts: str, re
         "days": days_parsed,
         "time_hhmm": time_hhmm,
         "preset_id": preset_id,
+        "sound_source": cur_slot.get("sound_source") or "preset",
+        "playlist_video_id": cur_slot.get("playlist_video_id") or "",
+        "playlist_title": cur_slot.get("playlist_title") or "",
         "duration_sec": dur_parsed,
     }
 

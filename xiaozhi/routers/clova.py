@@ -1120,9 +1120,30 @@ async def api_clova_alarm_mp3(preset_id: str, request: Request):
     )
 
 
+def _get_owner_clova_audio_mode(owner_id: int, target_mac: str = "", request_id: str = "") -> str:
+    """Return active Clova device audio_mode ('clova' or 'server'), or '' if device offline/unknown."""
+    from xiaozhi.core.utils import normalize_mac_address
+
+    norm = normalize_mac_address((target_mac or "").strip()) or ""
+    try:
+        res = _gateway_get_clova_status(owner_id, request_id=request_id)
+        devs = res.get("devices") or []
+        chosen = None
+        if norm:
+            chosen = next((d for d in devs if (normalize_mac_address(d.get("mac") or "") or "") == norm), None)
+        if chosen is None and devs:
+            chosen = devs[0]
+        if chosen is not None:
+            mode = str(chosen.get("audio_mode") or "clova").strip().lower()
+            return "server" if mode == "server" else "clova"
+    except Exception:
+        pass
+    return ""
+
+
 @router.post("/api/clova/alarm/play")
 async def api_clova_alarm_play(request: Request):
-    """Trigger one of the 6 preset alarm ringtones remotely on the owner's Clova ON+."""
+    """Trigger one of the 6 preset alarm ringtones OR a Direct YouTube playlist track remotely on Clova ON+."""
     user = require_user(request)
     req_id = _req_id(request)
     try:
@@ -1132,14 +1153,92 @@ async def api_clova_alarm_play(request: Request):
     except Exception:
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
-    preset_id = str(body.get("preset") or "classic_bell").strip().lower()
+    sound_source = str(body.get("sound_source") or "preset").strip().lower()
+    if sound_source not in ("preset", "playlist"):
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Sumber suara alarm tidak valid."}, status_code=400)
+
+    preset_id = str(body.get("preset") or body.get("preset_id") or "classic_bell").strip().lower()
     preset = get_clova_alarm_preset(preset_id)
     if not preset:
-        return JSONResponse({"success": False, "request_id": req_id, "message": "Preset alarm tidak dikenal."}, status_code=400)
+        if sound_source == "playlist":
+            preset = CLOVA_ALARM_PRESETS[0]
+        else:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Preset alarm tidak dikenal."}, status_code=400)
+
+    req_mac = str(body.get("mac") or "").strip()
+    if sound_source == "playlist":
+        audio_mode = _get_owner_clova_audio_mode(user["id"], req_mac, request_id=req_id)
+        if audio_mode == "server":
+            return JSONResponse(
+                {
+                    "success": False,
+                    "requires_direct_mode": True,
+                    "request_id": req_id,
+                    "message": "Fitur alarm dari Playlist Musik hanya mendukung mode pemutaran Via Clova (Direct). Silakan aktifkan pemutaran Via Clova (Direct) terlebih dahulu.",
+                },
+                status_code=409,
+            )
+
+        pl_vid = str(body.get("playlist_video_id") or body.get("video_id") or "").strip()
+        if not pl_vid:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Pilih lagu dari Playlist YouTube terlebih dahulu."}, status_code=400)
+        if pl_vid.lower().startswith("tt_") or pl_vid.lower().startswith("radio:"):
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Alarm Playlist Direct hanya mendukung lagu YouTube (bukan TikTok/Radio via Server)."}, status_code=400)
+
+        tracks = _load_clova_direct_playlist_tracks(user["id"])
+        matched = next((t for t in tracks if t.get("video_id") == pl_vid), None)
+        if not matched:
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Lagu tersebut tidak ditemukan di Playlist YouTube akun Anda."}, status_code=404)
+
+        pl_title = str(matched.get("title") or body.get("playlist_title") or pl_vid).strip()[:160]
+        try:
+            dur_sec = max(5, min(CLOVA_ALARM_MAX_DURATION_SEC, int(body.get("duration_sec") or 20)))
+        except (TypeError, ValueError):
+            dur_sec = 20
+
+        payload = {
+            "mac": req_mac,
+            "action": "alarm_play",
+            "sound_source": "playlist",
+            "preset": preset["id"],
+            "video_id": pl_vid,
+            "title": pl_title,
+            "duration_sec": dur_sec,
+            "wait_ack": False,
+        }
+        try:
+            res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+            return JSONResponse({
+                "success": bool(res.get("success")),
+                "request_id": req_id,
+                "mac": res.get("mac", ""),
+                "sound_source": "playlist",
+                "preset": preset["id"],
+                "playlist_video_id": pl_vid,
+                "title": pl_title,
+                "transport": res.get("transport", ""),
+                "message": f"🎵 Tes Alarm Playlist Direct '{pl_title}' diputar langsung di Clova ON+.",
+            })
+        except urllib.error.HTTPError as exc:
+            detail = _extract_gateway_error(exc, "Gagal memutar tes alarm playlist di Clova ON+.")
+            status_code = exc.code if exc.code in (400, 404, 409) else 502
+            return JSONResponse(
+                {
+                    "success": False,
+                    "requires_direct_mode": status_code == 409,
+                    "request_id": req_id,
+                    "message": detail,
+                },
+                status_code=status_code,
+            )
+        except Exception as exc:
+            logger.warning("[%s] clova playlist alarm play error: %s", req_id, exc)
+            return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)
 
     payload = {
-        "mac": str(body.get("mac") or "").strip(),
+        "mac": req_mac,
         "action": "alarm_play",
+        "sound_source": "preset",
         "preset": preset["id"],
         "wait_ack": False,
     }
@@ -1149,6 +1248,7 @@ async def api_clova_alarm_play(request: Request):
             "success": bool(res.get("success")),
             "request_id": req_id,
             "mac": res.get("mac", ""),
+            "sound_source": "preset",
             "preset": preset["id"],
             "title": preset["label"],
             "transport": res.get("transport", ""),
@@ -1211,6 +1311,41 @@ async def api_clova_alarm_save(slot_no: int, request: Request):
         return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
 
     target_mac = _resolve_owner_clova_mac_for_alarm(user["id"], str(body.get("mac") or ""), request_id=req_id)
+    sound_source = str(body.get("sound_source") or "preset").strip().lower()
+    if sound_source == "playlist":
+        audio_mode = _get_owner_clova_audio_mode(user["id"], target_mac, request_id=req_id)
+        if audio_mode == "server":
+            return JSONResponse(
+                {
+                    "success": False,
+                    "requires_direct_mode": True,
+                    "request_id": req_id,
+                    "message": "Fitur alarm dari Playlist Musik hanya mendukung mode pemutaran Via Clova (Direct). Silakan aktifkan pemutaran Via Clova (Direct) terlebih dahulu.",
+                },
+                status_code=409,
+            )
+        pl_vid = str(body.get("playlist_video_id") or "").strip()
+        if not pl_vid:
+            return JSONResponse(
+                {"success": False, "request_id": req_id, "message": "Pilih lagu dari Playlist YouTube terlebih dahulu."},
+                status_code=400,
+            )
+        if pl_vid.lower().startswith("tt_") or pl_vid.lower().startswith("radio:"):
+            return JSONResponse(
+                {"success": False, "request_id": req_id, "message": "Alarm Playlist Direct hanya mendukung lagu YouTube (bukan TikTok/Radio via Server)."},
+                status_code=400,
+            )
+        tracks = _load_clova_direct_playlist_tracks(user["id"])
+        matched = next((t for t in tracks if t.get("video_id") == pl_vid), None)
+        if matched:
+            body = dict(body)
+            body["playlist_title"] = str(matched.get("title") or body.get("playlist_title") or pl_vid).strip()[:160]
+        elif not body.get("playlist_title"):
+            return JSONResponse(
+                {"success": False, "request_id": req_id, "message": "Lagu tidak ditemukan di Playlist YouTube akun Anda."},
+                status_code=404,
+            )
+
     try:
         alarms = get_store().save_clova_alarm_slot(user["id"], slot_no, body, mac=target_mac)
     except ClovaAlarmConflictError as exc:

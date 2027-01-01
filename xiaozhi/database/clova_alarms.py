@@ -12,6 +12,7 @@ CLOVA_ALARM_MAX_SLOTS = 6
 CLOVA_ALARM_MIN_DURATION_SEC = 5
 CLOVA_ALARM_MAX_DURATION_SEC = 300  # Max 5 minutes
 CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC = 25200  # WIB UTC+7
+CLOVA_ALARM_SOUND_SOURCES: tuple[str, ...] = ("preset", "playlist")
 
 CLOVA_ALARM_DAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 CLOVA_ALARM_DAY_LABELS: Dict[str, str] = {
@@ -25,6 +26,7 @@ CLOVA_ALARM_DAY_LABELS: Dict[str, str] = {
 }
 _DEFAULT_SLOT_TIMES: tuple[str, ...] = ("05:00", "07:00", "12:00", "15:00", "18:00", "21:00")
 _HHMM_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+_YT_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 
 
 class ClovaAlarmConflictError(ValueError):
@@ -64,6 +66,13 @@ def _fmt_ts(val: Any) -> str:
     return str(val)
 
 
+def _clean_sound_source(raw: Any) -> str:
+    val = str(raw or "preset").strip().lower()
+    if val not in CLOVA_ALARM_SOUND_SOURCES:
+        return "preset"
+    return val
+
+
 def _default_slot_dict(slot_no: int) -> Dict[str, Any]:
     idx = slot_no - 1
     preset = CLOVA_ALARM_PRESETS[idx % len(CLOVA_ALARM_PRESETS)]
@@ -77,6 +86,9 @@ def _default_slot_dict(slot_no: int) -> Dict[str, Any]:
         "preset_id": preset["id"],
         "preset_label": preset["label"],
         "preset_icon": preset["icon"],
+        "sound_source": "preset",
+        "playlist_video_id": "",
+        "playlist_title": "",
         "duration_sec": 60,
         "tz_offset_sec": CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC,
         "updated_at": "",
@@ -89,6 +101,11 @@ def _row_to_alarm_dict(row: Dict[str, Any]) -> Dict[str, Any]:
     days = parse_alarm_days(row.get("days_csv") or "")
     if not days:
         days = list(CLOVA_ALARM_DAYS)
+    sound_source = _clean_sound_source(row.get("sound_source"))
+    pl_vid = str(row.get("playlist_video_id") or "").strip()
+    pl_title = str(row.get("playlist_title") or "").strip()
+    if sound_source == "playlist" and not pl_vid:
+        sound_source = "preset"
     return {
         "slot_no": slot_no,
         "enabled": bool(row["enabled"]),
@@ -99,6 +116,9 @@ def _row_to_alarm_dict(row: Dict[str, Any]) -> Dict[str, Any]:
         "preset_id": preset["id"],
         "preset_label": preset["label"],
         "preset_icon": preset["icon"],
+        "sound_source": sound_source,
+        "playlist_video_id": pl_vid,
+        "playlist_title": pl_title,
         "duration_sec": int(row.get("duration_sec") or 60),
         "tz_offset_sec": int(row.get("tz_offset_sec") or CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC),
         "updated_at": _fmt_ts(row.get("updated_at")),
@@ -118,6 +138,9 @@ def normalize_alarm_slot_input(
     days: Any = None,
     time_hhmm: Any = "07:00",
     preset_id: Any = "classic_bell",
+    sound_source: Any = "preset",
+    playlist_video_id: Any = "",
+    playlist_title: Any = "",
     duration_sec: Any = 60,
     tz_offset_sec: Any = CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC,
 ) -> Dict[str, Any]:
@@ -148,6 +171,25 @@ def normalize_alarm_slot_input(
     if not preset:
         raise ValueError("Suara alarm tidak dikenal.")
 
+    src = str(sound_source or "preset").strip().lower()
+    if src not in CLOVA_ALARM_SOUND_SOURCES:
+        raise ValueError("Sumber suara alarm tidak valid (harus 'preset' atau 'playlist').")
+
+    clean_vid = str(playlist_video_id or "").strip()[:64]
+    clean_pl_title = re.sub(r"[\r\n\t]+", " ", str(playlist_title or "")).strip()[:160]
+    if src == "playlist":
+        if not clean_vid:
+            raise ValueError("Pilih salah satu lagu dari Playlist YouTube terlebih dahulu.")
+        if clean_vid.lower().startswith("tt_") or clean_vid.lower().startswith("radio:"):
+            raise ValueError("Alarm Playlist Direct hanya mendukung lagu YouTube (bukan TikTok/Radio via Server).")
+        if not _YT_VIDEO_ID_RE.match(clean_vid):
+            raise ValueError("ID lagu YouTube pada playlist tidak valid.")
+        if not clean_pl_title:
+            clean_pl_title = f"YouTube {clean_vid}"
+    else:
+        clean_vid = ""
+        clean_pl_title = ""
+
     try:
         dur = int(duration_sec)
     except (TypeError, ValueError) as exc:
@@ -170,6 +212,9 @@ def normalize_alarm_slot_input(
         "days_csv": ",".join(days_list),
         "time_hhmm": hhmm,
         "preset_id": preset["id"],
+        "sound_source": src,
+        "playlist_video_id": clean_vid,
+        "playlist_title": clean_pl_title,
         "duration_sec": dur,
         "tz_offset_sec": tz,
     }
@@ -221,6 +266,9 @@ class SQLiteClovaAlarmMixin:
                     days_csv TEXT NOT NULL DEFAULT 'mon,tue,wed,thu,fri,sat,sun',
                     time_hhmm TEXT NOT NULL DEFAULT '07:00',
                     preset_id TEXT NOT NULL DEFAULT 'classic_bell',
+                    sound_source TEXT NOT NULL DEFAULT 'preset',
+                    playlist_video_id TEXT NOT NULL DEFAULT '',
+                    playlist_title TEXT NOT NULL DEFAULT '',
                     duration_sec INTEGER NOT NULL DEFAULT 60 CHECK (duration_sec BETWEEN 5 AND 300),
                     tz_offset_sec INTEGER NOT NULL DEFAULT 25200,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -242,6 +290,9 @@ class SQLiteClovaAlarmMixin:
                         days_csv TEXT NOT NULL DEFAULT 'mon,tue,wed,thu,fri,sat,sun',
                         time_hhmm TEXT NOT NULL DEFAULT '07:00',
                         preset_id TEXT NOT NULL DEFAULT 'classic_bell',
+                        sound_source TEXT NOT NULL DEFAULT 'preset',
+                        playlist_video_id TEXT NOT NULL DEFAULT '',
+                        playlist_title TEXT NOT NULL DEFAULT '',
                         duration_sec INTEGER NOT NULL DEFAULT 60 CHECK (duration_sec BETWEEN 5 AND 300),
                         tz_offset_sec INTEGER NOT NULL DEFAULT 25200,
                         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -255,6 +306,13 @@ class SQLiteClovaAlarmMixin:
                     ALTER TABLE clova_alarm_schedules_v2 RENAME TO clova_alarm_schedules;
                     """
                 )
+                cols = {row["name"] for row in conn.execute("PRAGMA table_info(clova_alarm_schedules)").fetchall()}
+            if "sound_source" not in cols:
+                conn.execute("ALTER TABLE clova_alarm_schedules ADD COLUMN sound_source TEXT NOT NULL DEFAULT 'preset'")
+            if "playlist_video_id" not in cols:
+                conn.execute("ALTER TABLE clova_alarm_schedules ADD COLUMN playlist_video_id TEXT NOT NULL DEFAULT ''")
+            if "playlist_title" not in cols:
+                conn.execute("ALTER TABLE clova_alarm_schedules ADD COLUMN playlist_title TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_clova_alarm_owner_mac ON clova_alarm_schedules(owner_id, mac, enabled)"
             )
@@ -265,7 +323,9 @@ class SQLiteClovaAlarmMixin:
         conn = self._get_conn()
         rows = conn.execute(
             """
-            SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+            SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                   sound_source, playlist_video_id, playlist_title,
+                   duration_sec, tz_offset_sec, updated_at
             FROM clova_alarm_schedules
             WHERE owner_id = ? AND mac = ?
             ORDER BY slot_no ASC
@@ -280,7 +340,9 @@ class SQLiteClovaAlarmMixin:
             if not has_named:
                 rows = conn.execute(
                     """
-                    SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                    SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                           sound_source, playlist_video_id, playlist_title,
+                           duration_sec, tz_offset_sec, updated_at
                     FROM clova_alarm_schedules
                     WHERE owner_id = ? AND mac = ''
                     ORDER BY slot_no ASC
@@ -301,6 +363,9 @@ class SQLiteClovaAlarmMixin:
             days=payload.get("days"),
             time_hhmm=payload.get("time_hhmm", "07:00"),
             preset_id=payload.get("preset_id", "classic_bell"),
+            sound_source=payload.get("sound_source", "preset"),
+            playlist_video_id=payload.get("playlist_video_id", ""),
+            playlist_title=payload.get("playlist_title", ""),
             duration_sec=payload.get("duration_sec", 60),
             tz_offset_sec=payload.get("tz_offset_sec", CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC),
         )
@@ -331,14 +396,18 @@ class SQLiteClovaAlarmMixin:
             conn.execute(
                 """
                 INSERT INTO clova_alarm_schedules
-                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                     sound_source, playlist_video_id, playlist_title, duration_sec, tz_offset_sec, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(owner_id, mac, slot_no) DO UPDATE SET
                     enabled = excluded.enabled,
                     label = excluded.label,
                     days_csv = excluded.days_csv,
                     time_hhmm = excluded.time_hhmm,
                     preset_id = excluded.preset_id,
+                    sound_source = excluded.sound_source,
+                    playlist_video_id = excluded.playlist_video_id,
+                    playlist_title = excluded.playlist_title,
                     duration_sec = excluded.duration_sec,
                     tz_offset_sec = excluded.tz_offset_sec,
                     updated_at = excluded.updated_at
@@ -352,6 +421,9 @@ class SQLiteClovaAlarmMixin:
                     norm["days_csv"],
                     norm["time_hhmm"],
                     norm["preset_id"],
+                    norm["sound_source"],
+                    norm["playlist_video_id"],
+                    norm["playlist_title"],
                     norm["duration_sec"],
                     norm["tz_offset_sec"],
                     now,
@@ -367,7 +439,9 @@ class PostgresClovaAlarmMixin:
         with self._get_resource_conn(oid) as conn:
             rows = conn.execute(
                 """
-                SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                       sound_source, playlist_video_id, playlist_title,
+                       duration_sec, tz_offset_sec, updated_at
                 FROM public.clova_alarm_schedules
                 WHERE owner_id = %s AND mac = %s
                 ORDER BY slot_no ASC
@@ -382,7 +456,9 @@ class PostgresClovaAlarmMixin:
                 if not has_named:
                     rows = conn.execute(
                         """
-                        SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at
+                        SELECT slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                               sound_source, playlist_video_id, playlist_title,
+                               duration_sec, tz_offset_sec, updated_at
                         FROM public.clova_alarm_schedules
                         WHERE owner_id = %s AND mac = ''
                         ORDER BY slot_no ASC
@@ -403,6 +479,9 @@ class PostgresClovaAlarmMixin:
             days=payload.get("days"),
             time_hhmm=payload.get("time_hhmm", "07:00"),
             preset_id=payload.get("preset_id", "classic_bell"),
+            sound_source=payload.get("sound_source", "preset"),
+            playlist_video_id=payload.get("playlist_video_id", ""),
+            playlist_title=payload.get("playlist_title", ""),
             duration_sec=payload.get("duration_sec", 60),
             tz_offset_sec=payload.get("tz_offset_sec", CLOVA_ALARM_DEFAULT_TZ_OFFSET_SEC),
         )
@@ -436,14 +515,18 @@ class PostgresClovaAlarmMixin:
             conn.execute(
                 """
                 INSERT INTO public.clova_alarm_schedules
-                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id, duration_sec, tz_offset_sec, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    (owner_id, mac, slot_no, enabled, label, days_csv, time_hhmm, preset_id,
+                     sound_source, playlist_video_id, playlist_title, duration_sec, tz_offset_sec, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                 ON CONFLICT (owner_id, mac, slot_no) DO UPDATE SET
                     enabled = EXCLUDED.enabled,
                     label = EXCLUDED.label,
                     days_csv = EXCLUDED.days_csv,
                     time_hhmm = EXCLUDED.time_hhmm,
                     preset_id = EXCLUDED.preset_id,
+                    sound_source = EXCLUDED.sound_source,
+                    playlist_video_id = EXCLUDED.playlist_video_id,
+                    playlist_title = EXCLUDED.playlist_title,
                     duration_sec = EXCLUDED.duration_sec,
                     tz_offset_sec = EXCLUDED.tz_offset_sec,
                     updated_at = NOW()
@@ -457,6 +540,9 @@ class PostgresClovaAlarmMixin:
                     norm["days_csv"],
                     norm["time_hhmm"],
                     norm["preset_id"],
+                    norm["sound_source"],
+                    norm["playlist_video_id"],
+                    norm["playlist_title"],
                     norm["duration_sec"],
                     norm["tz_offset_sec"],
                 ),
