@@ -38,6 +38,10 @@ from xiaozhi.services.clova_alarm_service import (
     get_clova_alarm_mp3,
     get_clova_alarm_preset,
 )
+from xiaozhi.services.clova_radio_service import (
+    get_clova_radio_station,
+    list_clova_radio_stations,
+)
 from xiaozhi.services.mcp_service import mcp_slots_payload
 
 logger = logging.getLogger("xiaozhi.routers.clova")
@@ -220,6 +224,7 @@ async def clova_page(request: Request):
             "clova_max_tokens": MAX_CLOVA_TOKENS,
             "clova_alarm_presets": list(CLOVA_ALARM_PRESETS),
             "clova_alarm_schedules": alarm_schedules,
+            "clova_radio_stations": list_clova_radio_stations(),
             "gateway_error": snap["gateway_error"],
         },
     )
@@ -1389,3 +1394,71 @@ async def api_clova_alarm_save(slot_no: int, request: Request):
         "alarms": alarms,
         "message": msg,
     })
+
+
+@router.get("/api/clova/radio")
+async def api_clova_radio_list(request: Request):
+    """Return the 25 curated live MP3 radio stations streamed directly on Clova ON+."""
+    require_user(request)
+    req_id = _req_id(request)
+    stations = list_clova_radio_stations()
+    return JSONResponse({
+        "success": True,
+        "request_id": req_id,
+        "count": len(stations),
+        "stations": stations,
+    })
+
+
+@router.post("/api/clova/radio/play")
+async def api_clova_radio_play(request: Request):
+    """Start direct live MP3 radio playback on the owner's Clova ON+ (zero VPS relay)."""
+    user = require_user(request)
+    req_id = _req_id(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("invalid")
+    except Exception:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Payload JSON tidak valid."}, status_code=400)
+
+    station_id = str(body.get("station_id") or "").strip().lower()
+    station = get_clova_radio_station(station_id)
+    if not station:
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Stasiun radio tidak ditemukan dalam katalog Clova."}, status_code=404)
+
+    payload = {
+        "mac": str(body.get("mac") or "").strip(),
+        "action": "radio_play",
+        "station_id": station["id"],
+        "stream_url": station["stream_url"],
+        "title": f"Radio: {station['name']}",
+        "wait_ack": False,
+    }
+    try:
+        res = _gateway_send_clova_payload(user["id"], payload, request_id=req_id)
+        return JSONResponse({
+            "success": bool(res.get("success")),
+            "request_id": req_id,
+            "mac": res.get("mac", ""),
+            "station_id": station["id"],
+            "title": payload["title"],
+            "station_name": station["name"],
+            "transport": res.get("transport", ""),
+            "message": f"📻 Memutar langsung di Clova: {station['name']} ({station['genre']}).",
+        })
+    except urllib.error.HTTPError as exc:
+        detail = _extract_gateway_error(exc, "Gagal memutar radio langsung di Clova ON+.")
+        status_code = exc.code if exc.code in (400, 404, 409) else 502
+        return JSONResponse(
+            {
+                "success": False,
+                "request_id": req_id,
+                "bluetooth_active": status_code == 409,
+                "message": detail,
+            },
+            status_code=status_code,
+        )
+    except Exception as exc:
+        logger.warning("[%s] clova radio play error: %s", req_id, exc)
+        return JSONResponse({"success": False, "request_id": req_id, "message": "Gateway tidak dapat dihubungi."}, status_code=502)

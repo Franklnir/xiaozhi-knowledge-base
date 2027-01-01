@@ -13,6 +13,7 @@
 .clova-card-controls  { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
 .clova-card-telemetry { grid-column: span 5; }
 .clova-card-tokens    { grid-column: span 7; }
+.clova-card-radio     { grid-column: span 12; }
 .clova-card-logs      { grid-column: span 8; }
 .clova-card-ota       { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; }
 
@@ -21,6 +22,7 @@
     .clova-card-controls,
     .clova-card-telemetry,
     .clova-card-tokens,
+    .clova-card-radio,
     .clova-card-logs,
     .clova-card-ota { grid-column: span 12; }
 }
@@ -798,6 +800,145 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
     font-size: 12.5px;
 }
 
+/* ===== Card 5.5: 25 Radio Live Direct Clova (6 visible + scroll) ===== */
+.clova-radio-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.clova-radio-filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.clova-radio-filter-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.clova-radio-filter-btn.is-active {
+    border-color: #059669;
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669;
+    font-weight: 800;
+}
+.clova-radio-now-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 11px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    margin-bottom: 10px;
+}
+.clova-radio-now-bar.is-playing {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.08);
+}
+.clova-radio-now-bar.is-paused {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.08);
+}
+.clova-radio-grid-scroll {
+    max-height: 176px; /* Shows 2 rows x 3 cols = 6 stations; remaining 19 scroll cleanly */
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.clova-radio-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+@media (max-width: 980px) {
+    .clova-radio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .clova-radio-grid-scroll { max-height: 260px; }
+}
+@media (max-width: 600px) {
+    .clova-radio-grid { grid-template-columns: 1fr; }
+    .clova-radio-grid-scroll { max-height: 360px; }
+}
+.clova-radio-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    min-height: 78px;
+    border-radius: 11px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.clova-radio-item:hover {
+    border-color: rgba(16, 185, 129, 0.5);
+    background: var(--app-surface);
+}
+.clova-radio-item.is-active {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.14);
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+}
+.clova-radio-item.is-paused {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+}
+.clova-radio-item-num {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--app-text-muted);
+    min-width: 22px;
+}
+.clova-radio-item-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.clova-radio-item-meta {
+    font-size: 10.5px;
+    color: var(--app-text-muted);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.clova-radio-play-pill {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-text);
+    flex-shrink: 0;
+}
+.clova-radio-item.is-active .clova-radio-play-pill {
+    background: #059669;
+    border-color: #059669;
+    color: #fff;
+}
+.clova-radio-item.is-paused .clova-radio-play-pill {
+    background: #d97706;
+    border-color: #d97706;
+    color: #fff;
+}
+
 /* ===== Card 6: Tabbed Logs ===== */
 .clova-tab-bar {
     display: inline-flex;
@@ -1356,6 +1497,52 @@ body.clova-tab-hidden .clova-card-player.is-playing .clova-wave span {
         </div>
     </div>
 
+    <!-- 5.5. FULL-WIDTH LIVE RADIO DIRECT CARD (span 12, before Logs & OTA): 25 Stasiun Terkenal -->
+    <div id="clovaRadioCard" class="app-card clova-card-radio" style="padding:18px 20px;">
+        <div class="clova-head" style="margin-bottom:8px;">
+            <div>
+                <h2 class="clova-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span>Radio Live Direct Clova</span>
+                    <span id="clovaRadioStatusBadge" class="clova-pill" style="font-size:10.5px;">25 Stasiun · Direct Clova</span>
+                </h2>
+                <div class="clova-sub">
+                    Stream MP3 langsung dari speaker Clova (0% beban server) &middot; Otomatis jeda saat XiaoZhi berbicara &amp; aman dari konflik Wi-Fi/Bluetooth.
+                </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="btnClovaRadioPauseResume" class="app-button" style="font-size:11.5px;padding:6px 12px;font-weight:700;" onclick="toggleClovaRadioPause()">Jeda</button>
+                <button type="button" id="btnClovaRadioStop" class="app-button" style="font-size:11.5px;padding:6px 11px;border-color:#ef4444;color:#ef4444;font-weight:700;" onclick="stopClovaRadio()">Stop</button>
+            </div>
+        </div>
+
+        <div id="clovaRadioNowBar" class="clova-radio-now-bar">
+            <div style="min-width:0;flex:1;">
+                <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:var(--app-text-muted);">Stasiun Radio Aktif / Tersimpan</div>
+                <div id="clovaRadioNowTitle" style="font-size:13px;font-weight:800;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Belum ada radio diputar — pilih dari 25 stasiun di bawah</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="clovaRadioNowStatePill" class="clova-pill" style="font-size:11px;font-weight:800;">IDLE</span>
+                <span id="clovaRadioBtWarnPill" class="clova-pill" style="display:none;font-size:10.5px;background:rgba(6,182,212,0.14);color:#0891b2;font-weight:700;">Bluetooth Aktif — Matikan BT untuk Radio</span>
+            </div>
+        </div>
+
+        <div class="clova-radio-toolbar">
+            <div class="clova-radio-filters" role="tablist" aria-label="Filter Wilayah Radio">
+                <button type="button" class="clova-radio-filter-btn is-active" data-radio-filter="ALL" onclick="setClovaRadioFilter('ALL')">Semua (25)</button>
+                <button type="button" class="clova-radio-filter-btn" data-radio-filter="ID" onclick="setClovaRadioFilter('ID')">Indonesia (13)</button>
+                <button type="button" class="clova-radio-filter-btn" data-radio-filter="INTL" onclick="setClovaRadioFilter('INTL')">Internasional (12)</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <input type="search" id="clovaRadioSearch" class="app-input" placeholder="Cari stasiun / genre..." style="font-size:12px;padding:5px 10px;width:190px;" oninput="renderClovaRadioStations()">
+                <span style="font-size:11px;color:var(--app-text-muted);">6 tampil &middot; scroll untuk lainnya</span>
+            </div>
+        </div>
+
+        <div class="clova-radio-grid-scroll">
+            <div id="clovaRadioGrid" class="clova-radio-grid"></div>
+        </div>
+    </div>
+
     <!-- 6. WIDE TABBED TERMINAL CARD (span 8): Log Kontrol & Log Sistem -->
     <div class="app-card clova-card-logs" style="padding:18px 20px;">
         <div class="clova-head">
@@ -1695,6 +1882,8 @@ let clovaState = {
     plRepeat: 1,
     alarmSchedules: {{ clova_alarm_schedules|default([])|tojson }},
     alarmPresets: {{ clova_alarm_presets|default([])|tojson }},
+    radioStations: {{ clova_radio_stations|default([])|tojson }},
+    radioFilter: 'ALL',
     selectedMac: ({{ clova_devices|tojson }}[0] || {}).mac || ''
 };
 let fallbackPollTimer = null;
@@ -2091,8 +2280,10 @@ function renderSelectedDevice() {
     }
     const mState = d && d.music_state ? d.music_state : 'idle';
     const mTitle = d && d.music_title ? d.music_title : 'Tidak ada lagu diputar';
+    const mVid = d && d.music_video_id ? String(d.music_video_id) : '';
+    const isRadioSession = mVid.startsWith('radio_') || (typeof mTitle === 'string' && mTitle.startsWith('Radio: '));
     const aMode = (d && d.audio_mode === 'server') ? 'server' : 'clova';
-    const isPlayingDirect = (mState === 'playing' && aMode === 'clova');
+    const isPlayingDirect = (mState === 'playing' && (aMode === 'clova' || isRadioSession));
     const mBarEl = document.getElementById('clovaMusicBar');
     const mTitleEl = document.getElementById('statMusicTitle');
     const mBadgeEl = document.getElementById('statMusicBadge');
@@ -2100,12 +2291,13 @@ function renderSelectedDevice() {
     if (mBarEl) mBarEl.classList.toggle('is-playing', isPlayingDirect);
     if (mTitleEl) mTitleEl.textContent = mTitle;
     if (mBadgeEl) {
-        mBadgeEl.textContent = mState.toUpperCase();
+        mBadgeEl.textContent = isRadioSession && mState === 'playing' ? 'RADIO LIVE' : mState.toUpperCase();
         mBadgeEl.style.color = mState === 'playing' ? '#10b981' : mState === 'paused' ? '#f59e0b' : 'var(--app-text-muted)';
     }
     if (mPauseBtn) mPauseBtn.textContent = mState === 'paused' ? 'Lanjut' : 'Jeda';
 
     if (typeof renderClovaDirectPlaylistVisibility === 'function') renderClovaDirectPlaylistVisibility(aMode, d);
+    if (typeof renderClovaRadioStations === 'function') renderClovaRadioStations();
     const btnSrv = document.getElementById('btnAudioModeServer');
     const btnClv = document.getElementById('btnAudioModeClova');
     const modeBadge = document.getElementById('statAudioModeBadge');
@@ -4089,11 +4281,230 @@ function onClovaPlaylistRepeatChange() {
     syncClovaPlaylistModeToServer();
 }
 
+/* ===== 25 Live Radio Direct Clova (Zero VPS Relay, Persistent Pause/Resume, BT/XiaoZhi Safe) ===== */
+const CLOVA_LAST_RADIO_KEY = 'clova_last_radio_station_v1';
+
+function getSavedRadioStationId() {
+    try { return localStorage.getItem(CLOVA_LAST_RADIO_KEY) || ''; } catch (e) { return ''; }
+}
+function saveRadioStationId(stationId) {
+    try {
+        if (stationId) localStorage.setItem(CLOVA_LAST_RADIO_KEY, stationId);
+        else localStorage.removeItem(CLOVA_LAST_RADIO_KEY);
+    } catch (e) {}
+}
+function getLiveRadioPlaybackInfo() {
+    const d = activeDevice();
+    const stations = Array.isArray(clovaState.radioStations) ? clovaState.radioStations : [];
+    const mState = (d && d.music_state) ? String(d.music_state).toLowerCase() : 'idle';
+    const mVid = (d && d.music_video_id) ? String(d.music_video_id) : '';
+    const mTitle = (d && d.music_title) ? String(d.music_title) : '';
+
+    let activeStation = null;
+    if (mVid.startsWith('radio_')) {
+        activeStation = stations.find(s => s.id === mVid) || null;
+    }
+    if (!activeStation && mTitle.startsWith('Radio: ')) {
+        const cleanName = mTitle.slice(7).trim().toLowerCase();
+        activeStation = stations.find(s => (s.name || '').toLowerCase() === cleanName) || null;
+    }
+    const isLiveSession = !!activeStation && (mState === 'playing' || mState === 'paused');
+    if (isLiveSession && activeStation) {
+        saveRadioStationId(activeStation.id);
+    }
+    const savedId = getSavedRadioStationId();
+    const fallbackStation = !isLiveSession && savedId ? (stations.find(s => s.id === savedId) || null) : null;
+    return {
+        device: d,
+        station: activeStation || fallbackStation,
+        stationId: (activeStation && activeStation.id) || (fallbackStation && fallbackStation.id) || '',
+        state: isLiveSession ? mState : 'idle',
+        isLiveSession: isLiveSession,
+        btActive: !!(d && d.bluetooth_active)
+    };
+}
+function setClovaRadioFilter(region) {
+    clovaState.radioFilter = region || 'ALL';
+    document.querySelectorAll('.clova-radio-filter-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.radioFilter === clovaState.radioFilter);
+    });
+    renderClovaRadioStations();
+}
+function renderClovaRadioStations() {
+    const grid = document.getElementById('clovaRadioGrid');
+    if (!grid) return;
+    const stations = Array.isArray(clovaState.radioStations) ? clovaState.radioStations : [];
+    const info = getLiveRadioPlaybackInfo();
+    const q = ((document.getElementById('clovaRadioSearch') || {}).value || '').trim().toLowerCase();
+    const flt = clovaState.radioFilter || 'ALL';
+
+    const nowBar = document.getElementById('clovaRadioNowBar');
+    const nowTitle = document.getElementById('clovaRadioNowTitle');
+    const nowPill = document.getElementById('clovaRadioNowStatePill');
+    const btWarn = document.getElementById('clovaRadioBtWarnPill');
+    const pauseBtn = document.getElementById('btnClovaRadioPauseResume');
+    const stopBtn = document.getElementById('btnClovaRadioStop');
+    const badgeEl = document.getElementById('clovaRadioStatusBadge');
+
+    if (nowBar) {
+        nowBar.classList.toggle('is-playing', info.state === 'playing');
+        nowBar.classList.toggle('is-paused', info.state === 'paused');
+    }
+    if (btWarn) {
+        btWarn.style.display = info.btActive ? 'inline-flex' : 'none';
+    }
+    if (nowTitle) {
+        if (info.station && info.state === 'playing') {
+            nowTitle.textContent = `📻 ${info.station.name} · ${info.station.genre} (${info.station.location})`;
+        } else if (info.station && info.state === 'paused') {
+            nowTitle.textContent = `⏸ ${info.station.name} (Dijeda & tersimpan di Clova — klik Lanjut)`;
+        } else if (info.station) {
+            nowTitle.textContent = `Tersimpan terakhir: ${info.station.name} — klik stasiun atau Lanjut untuk memutar`;
+        } else {
+            nowTitle.textContent = 'Belum ada radio diputar — pilih dari 25 stasiun di bawah';
+        }
+    }
+    if (nowPill) {
+        if (info.state === 'playing') {
+            nowPill.textContent = 'LIVE · CLOVA DIRECT';
+            nowPill.style.background = '#059669';
+            nowPill.style.color = '#fff';
+        } else if (info.state === 'paused') {
+            nowPill.textContent = 'DIJEDA (HEMAT WI-FI)';
+            nowPill.style.background = '#d97706';
+            nowPill.style.color = '#fff';
+        } else {
+            nowPill.textContent = 'IDLE';
+            nowPill.style.background = '';
+            nowPill.style.color = '';
+        }
+    }
+    if (pauseBtn) {
+        pauseBtn.textContent = info.state === 'playing' ? 'Jeda' : 'Lanjut';
+        pauseBtn.disabled = !info.device || (!info.isLiveSession && !info.station) || info.btActive;
+    }
+    if (stopBtn) {
+        stopBtn.disabled = !info.device || !info.isLiveSession;
+    }
+    if (badgeEl && info.device) {
+        const ver = normalizeVer(info.device.fw_version || info.device.firmware_version || '');
+        if (ver && compareSemver(ver, '1.7.15') >= 0) {
+            badgeEl.textContent = `25 Stasiun · Clova v${ver} Ready`;
+            badgeEl.style.background = 'rgba(16,185,129,0.14)';
+            badgeEl.style.color = '#059669';
+        } else if (ver) {
+            badgeEl.textContent = `25 Stasiun · Perlu OTA v1.7.15 (saat ini v${ver})`;
+            badgeEl.style.background = 'rgba(245,158,11,0.16)';
+            badgeEl.style.color = '#b45309';
+        }
+    }
+
+    const filtered = stations.filter(s => {
+        if (flt !== 'ALL' && s.region !== flt) return false;
+        if (q) {
+            const hay = `${s.name} ${s.genre} ${s.location} ${s.region}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+
+    if (!filtered.length) {
+        grid.innerHTML = '<div style="grid-column:1/-1;font-size:12px;color:var(--app-text-muted);padding:12px;">Tidak ada stasiun radio yang cocok dengan pencarian Anda.</div>';
+        return;
+    }
+
+    grid.innerHTML = filtered.map(s => {
+        const isCurrent = info.isLiveSession && info.stationId === s.id;
+        const isPlaying = isCurrent && info.state === 'playing';
+        const isPaused = isCurrent && info.state === 'paused';
+        const cls = ['clova-radio-item'];
+        if (isPlaying) cls.push('is-active');
+        else if (isPaused) cls.push('is-paused');
+        const pillText = isPlaying ? '⏸ Jeda' : isPaused ? '▶ Lanjut' : '▶ Putar';
+        const flag = s.region === 'ID' ? 'ID' : 'INTL';
+        return `
+            <button type="button" class="${cls.join(' ')}" data-radio-id="${escapeHtml(s.id)}" onclick="onClovaRadioCardClick('${escapeHtml(s.id)}')" title="${escapeHtml(s.name)} — ${escapeHtml(s.genre)} (${escapeHtml(s.location)})">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                    <span class="clova-radio-item-num">#${Number(s.index || 0)}</span>
+                    <div style="min-width:0;flex:1;">
+                        <div class="clova-radio-item-title">${escapeHtml(s.name)}</div>
+                        <div class="clova-radio-item-meta">${flag} · ${escapeHtml(s.location)} · ${escapeHtml(s.genre)}</div>
+                    </div>
+                </div>
+                <span class="clova-radio-play-pill">${pillText}</span>
+            </button>
+        `;
+    }).join('');
+}
+async function onClovaRadioCardClick(stationId) {
+    const info = getLiveRadioPlaybackInfo();
+    if (!info.device) {
+        return setMsg('Clova ON+ belum online. Sambungkan speaker terlebih dahulu.', false);
+    }
+    if (info.btActive) {
+        return setMsg('Mode Bluetooth sedang aktif. Matikan Mode Bluetooth terlebih dahulu sebelum memutar radio.', false);
+    }
+    if (info.isLiveSession && info.stationId === stationId) {
+        await toggleClovaRadioPause();
+        return;
+    }
+    await playClovaRadio(stationId);
+}
+async function playClovaRadio(stationId) {
+    const d = activeDevice();
+    if (!d) return setMsg('Clova ON+ belum online.', false);
+    if (d.bluetooth_active) {
+        return setMsg('Mode Bluetooth sedang aktif. Matikan Mode Bluetooth terlebih dahulu sebelum memutar radio.', false);
+    }
+    const station = (clovaState.radioStations || []).find(s => s.id === stationId);
+    setMsg(`📻 Menghubungkan radio langsung di Clova: ${station ? station.name : stationId}...`, null);
+    try {
+        const r = await fetch('/api/clova/radio/play', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify({ mac: d.mac, station_id: stationId })
+        });
+        const j = await r.json();
+        const ok = !!(r.ok && j.success);
+        if (ok) {
+            saveRadioStationId(stationId);
+            d.music_state = 'playing';
+            d.music_video_id = stationId;
+            d.music_title = j.title || (station ? `Radio: ${station.name}` : stationId);
+            renderSelectedDevice();
+        }
+        setMsg(j.message || (ok ? 'Radio diputar langsung di Clova.' : 'Gagal memutar radio.'), ok, j.request_id || r.headers.get('X-Request-ID'));
+    } catch (e) {
+        setMsg('Gagal menghubungi server untuk memutar radio.', false);
+    }
+}
+async function toggleClovaRadioPause() {
+    const info = getLiveRadioPlaybackInfo();
+    if (!info.device) return setMsg('Clova ON+ belum online.', false);
+    if (info.btActive) {
+        return setMsg('Mode Bluetooth sedang aktif. Matikan Bluetooth untuk melanjutkan radio.', false);
+    }
+    if (info.state === 'playing') {
+        await sendCommand({action: 'audio_pause'});
+    } else if (info.state === 'paused') {
+        await sendCommand({action: 'audio_resume'});
+    } else if (info.stationId) {
+        await playClovaRadio(info.stationId);
+    }
+}
+async function stopClovaRadio() {
+    const info = getLiveRadioPlaybackInfo();
+    if (!info.device) return setMsg('Clova ON+ belum online.', false);
+    await sendCommand({action: 'audio_stop'});
+}
+
 renderEqCurve();
 renderCustomEqSlots();
 updateActiveEqPresetHighlight();
 renderMqttTokens();
 renderAlarmSlots();
+renderClovaRadioStations();
 renderSelectedDevice();
 renderUnclaimed();
 syncClovaGateState(false);

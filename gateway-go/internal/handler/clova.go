@@ -179,6 +179,8 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 		VideoID      string               `json:"video_id,omitempty"`
 		Title        string               `json:"title,omitempty"`
 		DurationSec  int                  `json:"duration_sec,omitempty"`
+		StationID    string               `json:"station_id,omitempty"`
+		StreamURL    string               `json:"stream_url,omitempty"`
 		Tracks       []ClovaPlaylistTrack `json:"tracks,omitempty"`
 		StartTrackID int64                `json:"start_track_id,omitempty"`
 		StartIndex   int                  `json:"start_index,omitempty"`
@@ -343,6 +345,97 @@ func (h *ClovaHandler) HandleClovaCommand(w http.ResponseWriter, r *http.Request
 			"preset":       presetID,
 			"title":        alarmTitle,
 			"transport":    transport,
+		})
+		return
+	}
+	// Clova Direct Live Radio (streams MP3 directly on Clova ON+, zero VPS bandwidth, BT-safe)
+	if action == "radio_play" {
+		targetMAC := store.NormalizeMAC(req.MAC)
+		ownedDev, owned := h.deviceHub.FindOwnedClova(req.OwnerID, targetMAC)
+		if !owned {
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"success":    false,
+				"error":      "clova device not connected for this owner",
+				"request_id": reqID,
+			})
+			return
+		}
+		if ownedDev.BluetoothActive {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"success":          false,
+				"bluetooth_active": true,
+				"error":            "Mode Bluetooth sedang aktif. Matikan Mode Bluetooth terlebih dahulu sebelum memutar radio agar Wi-Fi dan audio tidak bentrok.",
+				"request_id":       reqID,
+			})
+			return
+		}
+		stationID := strings.ToLower(strings.TrimSpace(req.StationID))
+		if stationID == "" {
+			stationID = strings.ToLower(strings.TrimSpace(req.VideoID))
+		}
+		streamURL := strings.TrimSpace(req.StreamURL)
+		if !strings.HasPrefix(stationID, "radio_") || (!strings.HasPrefix(streamURL, "https://") && !strings.HasPrefix(streamURL, "http://")) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"success":    false,
+				"error":      "station_id atau stream_url radio tidak valid",
+				"request_id": reqID,
+			})
+			return
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = stationID
+		}
+		// Stop any active YouTube Direct playlist auto-advance so it never hijacks live radio
+		h.StopClovaPlaylist(req.OwnerID, ownedDev.MAC)
+
+		audioPayload, _ := json.Marshal(map[string]any{
+			"type":       "audio_command",
+			"action":     "play",
+			"mode":       "radio_direct",
+			"is_radio":   true,
+			"video_id":   stationID,
+			"stream_url": streamURL,
+			"title":      title,
+		})
+		transport := ""
+		sent := false
+		if _, ok := h.deviceHub.EnqueueCommandForOwner(req.OwnerID, ownedDev.MAC, "clova", audioPayload); ok {
+			sent = true
+			transport = "ws"
+		}
+		if h.mqttPub != nil {
+			if err := h.mqttPub.PublishClovaCommand(req.OwnerID, ownedDev.MAC, audioPayload); err == nil {
+				sent = true
+				if transport == "" {
+					transport = "mqtt"
+				} else {
+					transport = "ws+mqtt"
+				}
+			}
+		}
+		if !sent {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": "gagal mengirim perintah radio ke Clova", "request_id": reqID})
+			return
+		}
+		entry := h.deviceHub.AppendClovaLogWithSource(ownedDev.MAC, "control", "cmd", fmt.Sprintf("→ Radio Direct (%s) dikirim (%s)", title, transport), reqID)
+		if h.userEventHub != nil {
+			h.userEventHub.Broadcast(req.OwnerID, "clova_log", map[string]any{
+				"mac":    ownedDev.MAC,
+				"source": "control",
+				"entry":  entry,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":    true,
+			"verified":   false,
+			"ack_status": "sent",
+			"request_id": reqID,
+			"mac":        ownedDev.MAC,
+			"action":     action,
+			"station_id": stationID,
+			"title":      title,
+			"transport":  transport,
 		})
 		return
 	}
