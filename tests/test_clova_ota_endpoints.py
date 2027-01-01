@@ -175,6 +175,7 @@ def test_clova_templates_have_step3_download_ota_online_and_mode_lock():
     assert "stopOtaFlowTimers()" in clova_tpl
     assert "}, 4000);" in clova_tpl
     assert "prevConnectedAt" in clova_tpl
+    assert "function compareSemver(" in clova_tpl
 
     from xiaozhi.mcp.clova_tools import _gateway_command_timeout
     assert _gateway_command_timeout({"action": "set_bluetooth", "enabled": True}) == 25
